@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { alertes, colonnes, envelopper, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from '../hooks/rendu'
+import { alertes, cleGardees, colonnes, envelopper, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from '../hooks/rendu'
 import { SYNTHESE } from './donnees'
 
 describe('rendu', () => {
@@ -96,5 +96,11 @@ describe('rendu', () => {
     const fini = { ...SYNTHESE, reste: 0, faites: 25 }
     expect(alertes(fini, [])).toEqual([{ cle: 'slm|fin', texte: 'slm : run terminé (25 / 25 stories)' }])
     expect(alertes(fini, ['slm|fin'])).toEqual([])
+    expect(cleGardees(s, ['slm|fin', 'slm|2.11|bloquée', 'slm|1.1|bloquée', 'autre|fin'])).toEqual(['slm|2.11|bloquée', 'autre|fin'])
+  })
+
+  test('script : index avec BOM', () => {
+    const index = JSON.stringify({ plugins: { 'agent-cost-kit@agent-cost-kit': [{ installPath: '/kit', lastUpdated: '2026-10-27T10:00:00Z' }] } })
+    expect(scriptInstalle(`﻿${index}`)).toBe('/kit/scripts/avancement_run.py')
   })
 })

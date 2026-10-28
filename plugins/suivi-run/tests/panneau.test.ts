@@ -21,6 +21,8 @@ type Monde = {
   fermetures: string[]
   notifications: string[]
   agents: string[]
+  /** Faux : le moteur garde le panneau ouvert non dessiné (ouverture non demandée sous 144 colonnes). */
+  place: boolean
 }
 
 /** Le moteur sous le mod : projet, fichiers, script (process.run), panneaux, store, notifications. */
@@ -35,13 +37,18 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     fermetures: [],
     notifications: [],
     agents: [],
+    place: true,
     ...init,
   }
   on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'engine', ref: 0 }) as RenderElement)
   on('store.get', (_$, e) => ({ value: m.store[e.key] }))
   on('store.set', (_$, e) => ((m.store[e.key] = e.value), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('ui.open', (_$, e) => (m.ouvertures.push({ id: e.id, focus: e.focus }), { value: { isPlaced: true } }))
+  on('ui.open', (_$, e) => (m.ouvertures.push({ id: e.id, focus: e.focus }), { value: m.place ? { isPlaced: true } : { isPlaced: false, reason: 'narrow' } }) as never)
+  on('ui.panes', () => {
+    const ouvert = m.ouvertures.length > 0 && m.fermetures.length < m.ouvertures.length
+    return { value: ouvert ? [{ id: 'suivi-run', title: 'Run', isShown: m.place, isFocused: false, isPlaced: m.place }] : [] }
+  })
   on('ui.close', (_$, e) => (m.fermetures.push(e.id), { value: undefined }))
   // `ui.notify` n'existe qu'après 2.1.280 (version de la CI) : le nom littéral y empêcherait ce
   // fichier de charger. Là où il manque, le mod se replie sur un toast, compté pareil.
@@ -220,6 +227,86 @@ describe('panneau et bande', () => {
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: 'A1' } as never)
     lignes = await textes(pane)
     expect(lignes).toContain('aucun sous-agent en cours')
+  })
+
+  test('notifications : une alerte close puis revenue, et le run suivant du même projet, sont notifiés de nouveau', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const bloquee = { ...SYNTHESE, a_agir: [{ id: '2.4', motif: 'bloquée' }] }
+    const m = monde($, on, { synthese: bloquee })
+    await demarrer($, horloge)
+    const relire = async (s: Synthese) => {
+      m.synthese = s
+      m.mtime += 1
+      await horloge.advance(30_000)
+    }
+    await relire({ ...SYNTHESE, reste: 0, fin_texte: 'terminé', faites: 25 })
+    await relire({ ...SYNTHESE, reste: 0, fin_texte: 'terminé', faites: 25 })
+    expect(m.notifications).toEqual(['slm : 2.4 bloquée', 'slm : run terminé (25 / 25 stories)'])
+    expect(m.store['notifiees']).toEqual(['slm|fin'])
+    // nouveau run dans le même projet : la fin d'avant est oubliée, la nouvelle sera notifiée
+    await relire(bloquee)
+    await relire({ ...SYNTHESE, reste: 0, fin_texte: 'terminé', faites: 25 })
+    expect(m.notifications).toEqual([
+      'slm : 2.4 bloquée',
+      'slm : run terminé (25 / 25 stories)',
+      'slm : 2.4 bloquée',
+      'slm : run terminé (25 / 25 stories)',
+    ])
+  })
+
+  test('les clés des autres projets restent dans le store', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { store: { notifiees: ['autre|fin', 'slm|2.4|bloquée'] } })
+    await demarrer($, horloge)
+    expect(m.store['notifiees']).toEqual(['autre|fin'])
+  })
+
+  test('run retiré en cours de session : plus rien de périmé dans la bande ni le panneau', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { store: { replie: true } })
+    await demarrer($, horloge)
+    expect(await (await $.ui.mount(BANDE('terminal'))).find({ key: 'replie' })).toBeDefined()
+    m.run = false
+    await horloge.advance(30_000)
+    expect(await (await $.ui.mount(BANDE('terminal'))).find({ key: 'replie' })).toBeUndefined()
+    expect(await textes(await $.ui.mount(PANE('terminal')))).toContain('Aucun run autonome dans ce projet.')
+  })
+
+  test('panneau ouvert au démarrage mais non dessiné (terminal étroit) : la ligne repliée le remplace', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { place: false })
+    await demarrer($, horloge)
+    expect(m.ouvertures).toEqual([{ id: 'suivi-run', focus: undefined }])
+    const bande = await $.ui.mount(BANDE('terminal', false))
+    expect(JSON.stringify(await bande.find({ key: 'replie' }))).toContain('▸ Run slm · 🟡 · 52 % · fin 04:40 (touche 3)')
+    m.place = true
+    await bande.press({ key: 'replie' })
+    expect(m.ouvertures).toHaveLength(2)
+    expect(m.store['replie']).toBeUndefined()
+    expect(await (await $.ui.mount(BANDE('terminal'))).find({ key: 'replie' })).toBeUndefined()
+  })
+
+  test('sous-agent réveillé après sa fin de tour : de nouveau en cours', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    on('turn.start', (_$, e) => ({ turnId: e.turnId }) as never)
+    monde($, on, { agents: ['A1'] })
+    await demarrer($, horloge)
+    await $.agent.spawn({
+      tool_use_id: 'tu1',
+      prompt: 'x',
+      description: 'Revue de la story 2.4',
+      subagentType: 'reviewer',
+      provider: { plugin: 'engine', tier: 'core' as const },
+      parentModel: 'claude-opus-5-5',
+      background: true,
+      fork: false,
+    } as never)
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: 'A1' } as never)
+    const pane = await $.ui.mount(PANE('terminal'))
+    expect(await textes(pane)).toContain('aucun sous-agent en cours')
+    await horloge.advance(60_000)
+    await $.turn.start({ text: 'suite', turnId: 't2', agentId: 'A1' } as never)
+    expect(await textes(pane)).toContain('🤖 reviewer · sonnet-5-5 · 0 s · story 2.4')
   })
 
   test('sans run : silencieux, la commande le dit', async ($, on) => {

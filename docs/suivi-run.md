@@ -71,12 +71,12 @@ Le choix est gardé d'une session à l'autre. Au démarrage, le panneau s'ouvre 
 - **Avancement, météo, fin estimée, epics, à savoir** : la clé `synthese` de `avancement_run.py --json`. Le script reste la seule source de vérité : mêmes chiffres que `/agent-cost-kit:avancement-run`. Le mod le trouve dans l'installation la plus récente d'`agent-cost-kit` (`~/.claude/plugins/installed_plugins.json`, ou `CLAUDE_CONFIG_DIR`). La variable `SUIVI_RUN_SCRIPT` impose un autre chemin.
 - **Rafraîchissement** : toutes les 30 s, le mod regarde si le journal ou `sprint-status.yaml` a changé, et relance le script si oui. Il le relance aussi toutes les 5 min, car la fin estimée dépend de l'heure.
 - **Orchestrateur** : en direct. Les sous-agents lancés dans la session (type, modèle, durée, story lue dans la description), les `gh run watch` (CI attendue) et `gh pr merge` (fusion) en cours. Le contexte, la limite des 5 h et le coût viennent de la session elle-même, sans frais.
-- **Notifications** : une notification à chaque nouvelle action en attente, et une à la fin du run. Jamais deux fois la même : les alertes déjà envoyées sont gardées. Sans notification possible (Claude Code 2.1.280), un toast la remplace.
+- **Notifications** : une notification à chaque nouvelle action en attente, et une à la fin du run. Jamais deux fois la même tant qu'elle dure : une alerte close (action traitée, run suivant dans le même projet) est oubliée, et notifiée de nouveau si elle revient. Une question « décision pour Anaël » du journal est close par une ligne `décision` plus loin qui cite sa story (ou par toute ligne `décision` plus loin si elle n'en cite aucune), ou quand sa story est terminée. Sans notification possible (Claude Code 2.1.280), un toast la remplace.
 
 Si le script échoue, une ligne `⚠` le dit dans le panneau. La session n'est jamais gênée.
 
 ## Limites
 
-- Le panneau ouvert seul au démarrage attend un terminal d'au moins 144 colonnes (110 une fois que vous l'avez ouvert vous-même). Ouvert par un clic ou par `/suivi-run`, il s'affiche à toute largeur.
+- Le panneau ouvert seul au démarrage attend un terminal d'au moins 144 colonnes (110 une fois que vous l'avez ouvert vous-même). En attendant, la ligne repliée le remplace au-dessus du prompt ; ouvert par un clic sur elle ou par `/suivi-run`, il s'affiche à toute largeur.
 - Les sous-agents et la CI ne sont vus que dans la session où le mod tourne.
 - Rien n'est bloqué ni réécrit : le mod observe seulement. Des garde-fous (refus ou réécriture d'outils) sont prévus en 0.2.

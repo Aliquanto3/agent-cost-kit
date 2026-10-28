@@ -119,7 +119,7 @@ export function lireSynthese(stdout: string): Synthese {
 export function scriptInstalle(texte: string): string | undefined {
   let brut: unknown
   try {
-    brut = JSON.parse(texte)
+    brut = JSON.parse(texte.replace(/^﻿/, ''))
   } catch {
     return undefined
   }
@@ -235,14 +235,22 @@ export function panneau(e: Entree): Ligne[] {
  */
 export function alertes(s: Synthese, deja: readonly string[]): { cle: string; texte: string }[] {
   const vues = new Set(deja)
-  const sortie: { cle: string; texte: string }[] = []
-  for (const x of s.a_agir) {
-    const cle = `${s.projet}|${x.id}|${x.motif}`
-    if (!vues.has(cle)) sortie.push({ cle, texte: `${s.projet} : ${nomAgir(x.id)} ${x.motif}` })
-  }
-  if (s.reste === 0) {
-    const cle = `${s.projet}|fin`
-    if (!vues.has(cle)) sortie.push({ cle, texte: `${s.projet} : run terminé (${s.faites} / ${s.total} stories)` })
-  }
+  return enCours(s).filter(a => !vues.has(a.cle))
+}
+
+/** Les alertes que la synthèse porte en ce moment (actions en attente, fin du run). */
+function enCours(s: Synthese): { cle: string; texte: string }[] {
+  const sortie = s.a_agir.map(x => ({ cle: `${s.projet}|${x.id}|${x.motif}`, texte: `${s.projet} : ${nomAgir(x.id)} ${x.motif}` }))
+  if (s.reste === 0) sortie.push({ cle: `${s.projet}|fin`, texte: `${s.projet} : run terminé (${s.faites} / ${s.total} stories)` })
   return sortie
+}
+
+/**
+ * Les clés à garder : celles des autres projets, et pour ce projet celles des alertes encore en cours.
+ * Une alerte close (action traitée, nouveau run qui n'est plus terminé) oublie sa clé : si elle revient
+ * (nouveau blocage, fin du run suivant dans le même projet), elle est notifiée de nouveau.
+ */
+export function cleGardees(s: Synthese, deja: readonly string[]): string[] {
+  const actuelles = new Set(enCours(s).map(a => a.cle))
+  return deja.filter(k => !k.startsWith(`${s.projet}|`) || actuelles.has(k))
 }

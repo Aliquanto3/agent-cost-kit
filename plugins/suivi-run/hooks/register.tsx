@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import { alertes, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from './rendu'
+import { alertes, cleGardees, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from './rendu'
 import type { Operation, SousAgent, Synthese, Usage } from './rendu'
 
 /**
@@ -34,6 +34,8 @@ let dernierLancement = 0
 let lecture: Promise<void> | undefined
 let maintenant = 0
 const agents = new Map<string, SousAgent>()
+/** Tous les sous-agents lancés dans le processus : un sous-agent réveillé (SendMessage) y reprend sa fiche. */
+const fiches = new Map<string, SousAgent>()
 const operations = new Map<string, Operation>()
 let minuteur: Timer | undefined
 
@@ -94,8 +96,9 @@ async function ouvrir($: EngineInterface, focus = false): Promise<void> {
 async function notifier($: EngineInterface): Promise<void> {
   if (!synthese) return
   const nouvelles = alertes(synthese, notifiees)
-  if (nouvelles.length === 0) return
-  notifiees = [...notifiees, ...nouvelles.map(n => n.cle)].slice(-NOTIFIEES_GARDEES)
+  const gardees = cleGardees(synthese, notifiees)
+  if (nouvelles.length === 0 && gardees.length === notifiees.length) return
+  notifiees = [...gardees, ...nouvelles.map(n => n.cle)].slice(-NOTIFIEES_GARDEES)
   await $.store.set('notifiees', notifiees)
   for (const n of nouvelles) {
     try {
@@ -103,7 +106,11 @@ async function notifier($: EngineInterface): Promise<void> {
     } catch (e) {
       // `$.ui.notify` n'existe pas en 2.1.280 (ni ailleurs sans canal) : repli sur un toast.
       $.ui.log(`suivi-run : notification non envoyée (${message(e)}), toast à la place`)
-      $.ui.toast(`suivi-run · ${n.texte}`)
+      try {
+        $.ui.toast(`suivi-run · ${n.texte}`)
+      } catch {
+        // sans toast non plus : la bande et le panneau montrent l'action en attente
+      }
     }
   }
 }
@@ -121,6 +128,10 @@ function rafraichir($: EngineInterface, force: boolean): Promise<void> {
     const avant = actif
     actif = presents.every(Boolean)
     if (!actif) {
+      // Run retiré (fichiers déplacés ou supprimés) : rien de périmé ne reste affiché.
+      synthese = null
+      erreur = undefined
+      empreinte = ''
       if (avant) await $.ui.invalidate('ui.render')
       return
     }
@@ -169,6 +180,15 @@ async function basculer($: EngineInterface): Promise<void> {
   })
 }
 
+/** Le panneau est-il ouvert et dessiné ? Dans le doute (API en échec), oui : rien ne change. */
+async function paneDessine($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.ui.panes()).some(p => p.id === PANE && p.isPlaced)
+  } catch {
+    return true
+  }
+}
+
 async function lireUsage($: EngineInterface): Promise<Usage> {
   try {
     const u = await $.session.usage()
@@ -212,7 +232,7 @@ export const register: Register = on => {
   // Fermé à la main (marque ou touche de fermeture) : c'est un repli, la bande garde la ligne.
   on('ui.close', async ($, e, next) => {
     const result = await next(e)
-    if (e.id === PANE && e.origin.kind === 'person' && !replie) {
+    if (e.id === PANE && e.origin?.kind === 'person' && !replie) {
       await sansEchec($, async () => {
         replie = true
         await $.store.set('replie', true)
@@ -228,13 +248,29 @@ export const register: Register = on => {
     if (agentId) {
       await sansEchec($, async () => {
         const debut = await $.clock.now()
-        agents.set(agentId, { type: e.subagentType, modele: result.model, debut, story: idStory(e.description) })
+        const fiche = { type: e.subagentType, modele: result.model, debut, story: idStory(e.description) }
+        agents.set(agentId, fiche)
+        fiches.set(agentId, fiche)
         maintenant = debut
         await $.ui.invalidate('ui.render')
       })
     }
     return result
   }).catch(($, e, next) => next(e))
+
+  // Un sous-agent réveillé (SendMessage) après sa fin de tour revient dans « Orchestrateur ».
+  on('turn.start', async ($, e, next) => {
+    const result = await next(e)
+    const fiche = e.agentId ? fiches.get(e.agentId) : undefined
+    if (e.agentId && fiche && !agents.has(e.agentId)) {
+      const id = e.agentId
+      await sansEchec($, async () => {
+        agents.set(id, { ...fiche, debut: await $.clock.now() })
+        await $.ui.invalidate('ui.render')
+      })
+    }
+    return result
+  })
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
@@ -303,9 +339,12 @@ export const register: Register = on => {
     // Hors plein écran, le clic n'est pas rapporté : on rappelle la touche.
     const aide = e.viewport?.isFullscreen === false ? ' (touche 3)' : ''
     let bouton
-    if (replie) {
+    // Déplié mais non dessiné (ouvert au démarrage sous 144 colonnes, ou fermé par le moteur) : la ligne
+    // repliée le remplace, et le clic l'ouvre (une ouverture demandée se place à toute largeur).
+    const cache = !replie && !(await paneDessine($))
+    if (replie || cache) {
       bouton = (
-        <Button key="replie" plain hotkey="3" dimColor onPress={() => basculer($)}>
+        <Button key="replie" plain hotkey="3" dimColor onPress={() => (cache ? sansEchec($, () => ouvrir($)) : basculer($))}>
           {`${tete(synthese, true, erreur, largeur - aide.length)}${aide}`}
         </Button>
       )

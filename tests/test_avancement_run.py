@@ -691,9 +691,8 @@ def test_synthese_coherente_avec_le_rapport(projet, capsys):
     act = {x["id"]: x for x in sy["actives"]}
     assert act["2.4"] == {"id": "2.4", "pivot": False, "etape": "dev en cours", "pct": 30, "emoji": "🛠️"}
     assert act["2.6"]["pivot"] is True and act["2.6"]["emoji"] == "🧪" and len(act) == c
-    # la décision du journal (« décision pour Anaël ») ne cite aucune story : rattachée au run
-    assert [x["id"] for x in sy["a_agir"]] == ["run"]
-    assert sy["a_agir"][0]["motif"].startswith("attend une décision : ajouter httpx==0.28.1")
+    # la question du journal (« décision pour Anaël », l. 136) a reçu une réponse (« décision Anaël », l. 141)
+    assert sy["a_agir"] == [] and len(a["decisions"]) == 1
     assert ar.main([str(projet), "--json", "--maintenant", "2026-10-18 20:30"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["synthese"] == json.loads(json.dumps(sy, ensure_ascii=False))
@@ -716,6 +715,32 @@ def test_synthese_a_agir_bloquee_attente_et_fin(tmp_path, monkeypatch):
     r = mini(tmp_path / "c", monkeypatch, {"1.1": "in-progress"}, ["- 2026-10-19 11:00 · 1.1 · dev · lancé · —"])
     sans = ar.synthese(ar.analyser(r, NOW))
     assert (sans["fin"], sans["fin_texte"]) == (None, "indisponible")
+
+
+def test_synthese_decisions_closes_par_reponse_ou_story_finie(tmp_path, monkeypatch):
+    journal = [
+        "- 2026-10-19 10:00 · — · décision pour Anaël · garder 1.2 dans le run ? · —",
+        "- 2026-10-19 10:05 · 1.3 · décision pour Anaël · seuil à 80 % ? · —",
+        "- 2026-10-19 10:10 · — · décision pour Anaël · relais du sprint 2 ? · —",
+        "- 2026-10-19 10:15 · 1.1 · décision pour Anaël · garder ? · —",
+        "- 2026-10-19 10:20 · 1.1 · fusion · ok · —",
+        "- 2026-10-19 10:30 · — · décision Anaël · 1.2 gardée · —"]
+    p = mini(tmp_path, monkeypatch, {"1.1": "done", "1.2": "ready-for-dev", "1.3": "in-progress"}, journal)
+    sy = ar.synthese(ar.analyser(p, NOW))
+    # 1.1 finie, 1.2 et le run tranchés l. 6 ; 1.3 sans réponse qui la cite
+    assert sy["a_agir"] == [{"id": "1.3", "motif": "attend une décision : seuil à 80 % ?"}]
+    q = mini(tmp_path / "b", monkeypatch, {"1.1": "in-progress"}, [
+        "- 2026-10-19 10:30 · — · décision Anaël · rien · —",
+        "- 2026-10-19 10:40 · — · décision pour Anaël · relais ? · —"])
+    # une réponse antérieure à la question ne la clôt pas
+    assert [x["id"] for x in ar.synthese(ar.analyser(q, NOW))["a_agir"]] == ["run"]
+
+
+def test_json_garde_le_reste_si_la_synthese_echoue(projet, monkeypatch, capsys):
+    monkeypatch.setattr(ar, "synthese", lambda _a: 1 / 0)
+    assert ar.main([str(projet), "--json", "--maintenant", "2026-10-18 20:30"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["synthese"] == {"erreur": "ZeroDivisionError: division by zero"} and data["stories"]["2.4"]["pct"] == 30
 
 
 def test_heure_courte_autre_jour():
