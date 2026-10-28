@@ -14,6 +14,11 @@
       "name": "couts-session",
       "source": "./plugins/couts-session",
       "description": "Mod : bande au-dessus du prompt avec le coût API estimé, les tokens et l'impact carbone estimé (ImpactIA expérimental, entrée comptée) de la session, par modèle et par sous-agent, et le remplissage du contexte."
+    },
+    {
+      "name": "suivi-run",
+      "source": "./plugins/suivi-run",
+      "description": "Mod : panneau d'avancement d'un run autonome BMAD (stories, météo, fin estimée, sous-agents, CI) qui se replie en une ligne au-dessus du prompt, en un clic. Aucun appel de modèle ni de réseau."
     }
   ]
 }

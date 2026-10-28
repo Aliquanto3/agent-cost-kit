@@ -667,3 +667,57 @@ def test_puce_menage_a_faire_seulement_quand_tout_est_termine(tmp_path, monkeypa
     enc = " ".join(ar.rapport(ar.analyser(mini(tmp_path / "b", monkeypatch, {"1.1": "done", "1.2": "backlog"},
                                                JOURNAL_FINI), NOW)).split())
     assert "Ménage de clôture" not in enc
+
+
+def test_synthese_coherente_avec_le_rapport(projet, capsys):
+    a = ar.analyser(projet, MAINTENANT)
+    sy = ar.synthese(a)
+    assert set(sy) == {"projet", "maintenant", "pct", "faites", "total", "en_cours", "a_faire", "reste", "meteo",
+                       "fin", "fin_texte", "puces", "epics", "actives", "a_agir"}
+    f, c, r, pct = ar.agregat(list(a["stories"].values()))
+    md = ar.rapport(a)
+    assert (sy["faites"], sy["total"], sy["en_cours"], sy["a_faire"]) == (13, 62, c, r) and c + r + 13 == 62
+    assert f"{sy['pct']} %** · 13 / 62 stories terminées" in md and sy["pct"] == int(f"{pct:.0f}")
+    assert sy["meteo"] == a["meteo"] == {"emoji": "🟢", "mot": "dans les temps", "raisons": []}
+    assert sy["puces"] == ar.puces(a) and sy["maintenant"] == "2026-10-18 20:30"
+    es = a["estimation"]["fin"]
+    assert sy["fin"] == {k: ar.fmt_t(es[k]) for k in ("centrale", "optimiste", "pessimiste")}
+    assert f"**Fin estimée : {sy['fin']['centrale']}**" in md
+    centrale = ar.heure_courte(es["centrale"], MAINTENANT)
+    assert sy["fin_texte"].startswith(f"{centrale} (") and " – " in sy["fin_texte"] and sy["fin_texte"].endswith(")")
+    ep1 = sy["epics"][0]
+    assert ep1 == {"id": 1, "nom": "Installer, lancer et diagnostiquer…", "pct": 100, "faites": 7, "en_cours": 0,
+                   "a_faire": 0, "statut": "✅"}
+    act = {x["id"]: x for x in sy["actives"]}
+    assert act["2.4"] == {"id": "2.4", "pivot": False, "etape": "dev en cours", "pct": 30, "emoji": "🛠️"}
+    assert act["2.6"]["pivot"] is True and act["2.6"]["emoji"] == "🧪" and len(act) == c
+    # la décision du journal (« décision pour Anaël ») ne cite aucune story : rattachée au run
+    assert [x["id"] for x in sy["a_agir"]] == ["run"]
+    assert sy["a_agir"][0]["motif"].startswith("attend une décision : ajouter httpx==0.28.1")
+    assert ar.main([str(projet), "--json", "--maintenant", "2026-10-18 20:30"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["synthese"] == json.loads(json.dumps(sy, ensure_ascii=False))
+    assert data["stories"]["2.4"]["pct"] == 30  # le reste du JSON ne change pas
+
+
+def test_synthese_a_agir_bloquee_attente_et_fin(tmp_path, monkeypatch):
+    p = mini(tmp_path, monkeypatch, {"1.1": "in-progress", "1.2": "ready-for-dev", "1.3": "done"}, [
+        "- 2026-10-19 11:00 · 1.1 · blocked · test rouge · —",
+        "- 2026-10-19 11:05 · 1.2 · attente humaine · clé API · —",
+        "- 2026-10-19 11:10 · 1.3 · fusion · ok · —",
+        "- 2026-10-19 11:20 · — · décision pour Anaël · garder 2.11 dans le run ? · —"])
+    sy = ar.synthese(ar.analyser(p, NOW))
+    assert sy["a_agir"] == [{"id": "1.1", "motif": "bloquée"}, {"id": "1.2", "motif": "attend Anaël"},
+                            {"id": "2.11", "motif": "attend une décision : garder 2.11 dans le run ?"}]
+    assert sy["meteo"]["emoji"] == "🔴" and sy["reste"] == 2
+    q = mini(tmp_path / "b", monkeypatch, {"1.1": "done"}, ["- 2026-10-19 11:10 · 1.1 · fusion · ok · —"])
+    fini = ar.synthese(ar.analyser(q, NOW))
+    assert (fini["reste"], fini["fin_texte"], fini["pct"], fini["a_agir"], fini["actives"]) == (0, "terminé", 100, [], [])
+    r = mini(tmp_path / "c", monkeypatch, {"1.1": "in-progress"}, ["- 2026-10-19 11:00 · 1.1 · dev · lancé · —"])
+    sans = ar.synthese(ar.analyser(r, NOW))
+    assert (sans["fin"], sans["fin_texte"]) == (None, "indisponible")
+
+
+def test_heure_courte_autre_jour():
+    assert ar.heure_courte(datetime(2026, 10, 19, 4, 40), datetime(2026, 10, 19, 1, 0)) == "04:40"
+    assert ar.heure_courte(datetime(2026, 10, 20, 4, 40), datetime(2026, 10, 19, 23, 0)) == "20/10 04:40"

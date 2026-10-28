@@ -1,0 +1,100 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { alertes, colonnes, envelopper, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from '../hooks/rendu'
+import { SYNTHESE } from './donnees'
+
+describe('rendu', () => {
+  test('identifiant de story tiré d’une description', () => {
+    expect(idStory('Implémente la story 2.11 (banc)')).toBe('2.11')
+    expect(idStory('story 3.1b')).toBe('3.1b')
+    expect(idStory('relit la v0.17.0')).toBeUndefined()
+    expect(idStory('aucune story')).toBeUndefined()
+  })
+
+  test('script : installation la plus récente, chemin Windows', () => {
+    const index = JSON.stringify({
+      version: 2,
+      plugins: {
+        'agent-cost-kit@agent-cost-kit': [
+          { scope: 'user', installPath: 'C:\\kit\\0.16.0\\', version: '0.16.0', lastUpdated: '2026-10-20T10:00:00Z' },
+          { scope: 'project', installPath: 'C:\\kit\\0.17.0', version: '0.17.0', lastUpdated: '2026-10-27T10:00:00Z' },
+          { scope: 'user', installPath: '', lastUpdated: '2026-10-28T10:00:00Z' },
+        ],
+      },
+    })
+    expect(scriptInstalle(index)).toBe('C:\\kit\\0.17.0/scripts/avancement_run.py')
+    expect(scriptInstalle('{"version":2,"plugins":{}}')).toBeUndefined()
+    expect(scriptInstalle('pas du json')).toBeUndefined()
+  })
+
+  test('sortie du script : synthèse exigée', () => {
+    expect(lireSynthese(JSON.stringify({ stories: {}, synthese: SYNTHESE })).pct).toBe(52)
+    expect(() => lireSynthese('{"stories":{}}')).toThrow('agent-cost-kit 0.17.0 ou plus récent requis')
+    expect(() => lireSynthese('Traceback')).toThrow('sortie du script illisible')
+  })
+
+  test('en-tête déplié et ligne repliée', () => {
+    expect(tete(SYNTHESE, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40')
+    const agir = { ...SYNTHESE, a_agir: [{ id: '2.11', motif: 'attend une décision : garder ?' }] }
+    expect(tete(agir, true, undefined, 100)).toBe('▸ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ 1')
+    expect(tete({ ...SYNTHESE, reste: 0, fin_texte: 'terminé' }, true, undefined, 100)).toBe('▸ Run slm · 🟡 · 52 % · terminé')
+    expect(tete({ ...SYNTHESE, fin: null, fin_texte: 'indisponible' }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin ?')
+    expect(tete(null, true, 'script en échec : boom', 100)).toBe('▸ Run · ⚠ script en échec : boom')
+    expect(tete(SYNTHESE, false, 'boom', 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ données non rafraîchies')
+    expect(colonnes(tete(SYNTHESE, false, 'boom', 20))).toBeLessThanOrEqual(20)
+  })
+
+  test('bande dépliée : rien sans action, sinon la première et le compte', () => {
+    expect(ligneAgir(SYNTHESE, 100)).toBeUndefined()
+    const deux = {
+      ...SYNTHESE,
+      a_agir: [
+        { id: '2.11', motif: 'attend une décision : garder ?' },
+        { id: 'run', motif: 'attend une décision : httpx ?' },
+      ],
+    }
+    expect(ligneAgir(deux, 100)).toBe('🔴 2.11 attend une décision : garder ? (+1) · [voir]')
+    expect(ligneAgir({ ...deux, a_agir: [deux.a_agir[1]] }, 100)).toBe('🔴 le run attend une décision : httpx ? · [voir]')
+    const etroit = ligneAgir(deux, 30)!
+    expect(etroit.endsWith('(+1) · [voir]')).toBe(true)
+    expect(colonnes(etroit)).toBeLessThanOrEqual(30)
+  })
+
+  test('panneau : sections, sous-agents, CI, usage, largeur', () => {
+    const lignes = panneau({
+      synthese: SYNTHESE,
+      agents: [{ type: 'dev-story', modele: 'claude-sonnet-5-5', debut: 0, story: '2.4' }],
+      operations: [{ genre: 'CI', debut: 60_000 }],
+      usage: { contexte: 42.4, limite5h: 63, cout: 1.5 },
+      maintenant: 750_000,
+      largeur: 60,
+    })
+    const textes = lignes.map(l => l.texte)
+    expect(lignes.filter(l => l.titre).map(l => l.texte)).toEqual(['Avancement', 'En cours', 'À savoir', 'Epics', 'Orchestrateur'])
+    expect(textes).toContain('█████░░░░░ 52 % · 13 / 25 stories')
+    expect(textes).toContain('Fin estimée : 04:40 (03:50 – 06:10)')
+    expect(textes).toContain('Météo : 🟡 vigilance')
+    expect(textes).toContain('· story 2.4 reprise')
+    expect(textes).toContain('🧪 2.6★ · review finie · 90 %')
+    expect(textes).toContain('✅ 1 · Socle · ██████ 100 %')
+    expect(textes).toContain('🤖 dev-story · sonnet-5-5 · 12 min · story 2.4')
+    expect(textes).toContain('⏳ CI attendue depuis 11 min')
+    expect(textes).toContain('🧠 contexte 42 % · ⏱ 5 h : 63 % · 💰 1,50 $')
+    for (const t of textes) expect(colonnes(t)).toBeLessThanOrEqual(60)
+    const vide = panneau({ synthese: null, erreur: 'script en échec : boom', agents: [], operations: [], usage: {}, maintenant: 0, largeur: 60 })
+    expect(vide.map(l => l.texte)).toEqual(['⚠ script en échec : boom', 'Orchestrateur', 'aucun sous-agent en cours'])
+  })
+
+  test('enveloppe aux espaces avec retrait', () => {
+    expect(envelopper('• un deux trois quatre', 12, '  ')).toEqual(['• un deux', '  trois', '  quatre'])
+  })
+
+  test('alertes : nouvelles seulement, puis fin du run', () => {
+    const s = { ...SYNTHESE, a_agir: [{ id: '2.11', motif: 'bloquée' }] }
+    expect(alertes(s, [])).toEqual([{ cle: 'slm|2.11|bloquée', texte: 'slm : 2.11 bloquée' }])
+    expect(alertes(s, ['slm|2.11|bloquée'])).toEqual([])
+    const fini = { ...SYNTHESE, reste: 0, faites: 25 }
+    expect(alertes(fini, [])).toEqual([{ cle: 'slm|fin', texte: 'slm : run terminé (25 / 25 stories)' }])
+    expect(alertes(fini, ['slm|fin'])).toEqual([])
+  })
+})

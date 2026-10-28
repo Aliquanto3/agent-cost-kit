@@ -939,6 +939,43 @@ def rapport(a: dict, detail: bool = False, stories: bool = False) -> str:
 
 
 
+def heure_courte(t: datetime, maintenant: datetime) -> str:
+    """« 04:40 » le jour même, « 19/10 04:40 » un autre jour."""
+    return t.strftime("%H:%M") if t.date() == maintenant.date() else t.strftime("%d/%m %H:%M")
+
+
+def synthese(a: dict) -> dict:
+    """Vue prête à afficher (mod `suivi-run`) : mêmes chiffres que `rapport`, sans mise en page."""
+    S, N, es, now = a["stories"], a["noms"], a["estimation"], a["maintenant"]
+    f, c, r, pct = agregat(list(S.values()))
+    fin = es.get("fin")
+    if es["reste"] == 0:
+        fin_texte = "terminé"
+    elif fin:
+        fin_texte = (f"{heure_courte(fin['centrale'], now)} ({heure_courte(fin['optimiste'], now)}"
+                     f" – {heure_courte(fin['pessimiste'], now)})")
+    else:
+        fin_texte = "indisponible"
+    epics = []
+    for ep in sorted({s["epic"] for s in S.values()}):
+        liste = [s for s in S.values() if s["epic"] == ep]
+        fe, ce, re_, pe = agregat(liste)
+        epics.append({"id": ep, "nom": court(N["epics"].get(ep, ""), 38), "pct": int(f"{pe:.0f}"), "faites": fe,
+                      "en_cours": ce, "a_faire": re_, "statut": statut_epic(liste)})
+    actives = [{"id": k, "pivot": s["pivot"], "etape": s["etape"], "pct": s["pct"], "emoji": emoji_story(s)}
+               for k, s in S.items() if s["etat"] == "en cours"]
+    a_agir = [{"id": k, "motif": "bloquée"} for k, s in S.items() if "bloquée" in s["drapeaux"]]
+    a_agir += [{"id": k, "motif": "attend Anaël"} for k, s in S.items()
+               if "attente humaine" in s["drapeaux"] and "bloquée" not in s["drapeaux"]]
+    for d in a["decisions"]:
+        m = ID.search(d)
+        a_agir.append({"id": m[0] if m else "run", "motif": "attend une décision : " + court(d, 80)})
+    return {"projet": a["projet"], "maintenant": fmt_t(now), "pct": int(f"{pct:.0f}"), "faites": f, "total": len(S),
+            "en_cours": c, "a_faire": r, "reste": es["reste"], "meteo": a["meteo"],
+            "fin": {k: fmt_t(fin[k]) for k in ("centrale", "optimiste", "pessimiste")} if fin else None,
+            "fin_texte": fin_texte, "puces": puces(a), "epics": epics, "actives": actives, "a_agir": a_agir}
+
+
 def serialisable(o):
     if isinstance(o, datetime):
         return o.strftime("%Y-%m-%d %H:%M")
@@ -964,7 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.json:
-        print(json.dumps(a, default=serialisable, ensure_ascii=False, indent=1))
+        print(json.dumps({**a, "synthese": synthese(a)}, default=serialisable, ensure_ascii=False, indent=1))
     else:
         print(rapport(a, args.detail, args.stories), end="")
     return 0

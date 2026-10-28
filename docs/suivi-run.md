@@ -1,0 +1,82 @@
+# Mod `suivi-run` : l'avancement du run, sans token
+
+[← README](../README.md) · [avancement-run](avancement-run.md)
+
+Le mod montre l'état d'un run autonome d'un coup d'œil, sans relancer `/agent-cost-kit:avancement-run`. Chaque relance coûte un tour d'orchestrateur (environ 0,05 $ sur Opus) et ajoute 2 à 4 k tokens au contexte. Le mod, lui, ne coûte rien : il n'appelle aucun modèle, ne fait aucun appel réseau et n'ajoute rien au prompt.
+
+## Installation
+
+```
+/plugin install suivi-run@agent-cost-kit
+```
+
+Il faut aussi le kit (`/plugin install agent-cost-kit@agent-cost-kit`) : le mod lance son script `scripts/avancement_run.py`, en 0.17.0 ou plus récent. Comme `couts-session`, il exige les mods de code de Claude Code : `"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1"` dans le bloc `env` de `~/.claude/settings.json`, puis un redémarrage. Il faut aussi `uv` dans le `PATH`.
+
+Le mod n'agit que dans un projet qui a `_bmad-output/implementation-artifacts/run-autonome.md` et `sprint-status.yaml`. Ailleurs, il se tait.
+
+## Ce qu'on voit
+
+Déplié, un panneau `Run` à côté de la conversation :
+
+```
+▾ Run slm · 🟡 · 52 % · fin 04:40
+Avancement
+█████░░░░░ 52 % · 13 / 25 stories
+2 en cours, 10 à faire
+Fin estimée : 04:40 (03:50 – 06:10)
+Météo : 🟡 vigilance
+· story 2.4 reprise
+Données du 2026-10-28 01:10
+En cours
+🛠️ 2.4 · dev en cours · 30 %
+🧪 2.6★ · review finie · 90 %
+À savoir
+• 13 stories sur 25 sont livrées.
+• Points d'attention : rien de bloquant.
+Epics
+✅ 1 · Socle · ██████ 100 %
+🔄 2 · Banc · ██░░░░ 40 %
+Orchestrateur
+🤖 dev-story · sonnet-5-5 · 12 min · story 2.4
+⏳ CI attendue depuis 3 min
+🧠 contexte 42 % · ⏱ 5 h : 63 % · 💰 1,50 $
+```
+
+Quand une action vous attend (story bloquée, attente humaine, décision), une ligne s'ajoute au-dessus du prompt :
+
+```
+🔴 2.11 attend une décision : garder 2.11 dans le run ? · [voir]
+```
+
+Replié, le panneau est fermé. Il ne reste qu'une ligne au-dessus du prompt :
+
+```
+▸ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ 1
+```
+
+`⚠ 1` compte les actions qui vous attendent.
+
+## Replier et déplier
+
+- Un clic sur l'en-tête `▾ Run …` replie : le panneau se ferme et la colonne est libre.
+- Un clic sur la ligne `▸ Run …` déplie : le panneau rouvre.
+- La touche `3` fait de même (`couts-session` utilise `1` et `2`). Hors plein écran, le clic n'est pas rapporté : la ligne rappelle `(touche 3)`.
+- Fermer le panneau à la main compte comme un repli.
+- `/suivi-run` ouvre ou déplie le panneau.
+
+Le choix est gardé d'une session à l'autre. Au démarrage, le panneau s'ouvre seul s'il n'était pas replié.
+
+## D'où viennent les chiffres
+
+- **Avancement, météo, fin estimée, epics, à savoir** : la clé `synthese` de `avancement_run.py --json`. Le script reste la seule source de vérité : mêmes chiffres que `/agent-cost-kit:avancement-run`. Le mod le trouve dans l'installation la plus récente d'`agent-cost-kit` (`~/.claude/plugins/installed_plugins.json`, ou `CLAUDE_CONFIG_DIR`). La variable `SUIVI_RUN_SCRIPT` impose un autre chemin.
+- **Rafraîchissement** : toutes les 30 s, le mod regarde si le journal ou `sprint-status.yaml` a changé, et relance le script si oui. Il le relance aussi toutes les 5 min, car la fin estimée dépend de l'heure.
+- **Orchestrateur** : en direct. Les sous-agents lancés dans la session (type, modèle, durée, story lue dans la description), les `gh run watch` (CI attendue) et `gh pr merge` (fusion) en cours. Le contexte, la limite des 5 h et le coût viennent de la session elle-même, sans frais.
+- **Notifications** : une notification à chaque nouvelle action en attente, et une à la fin du run. Jamais deux fois la même : les alertes déjà envoyées sont gardées. Sans notification possible (Claude Code 2.1.280), un toast la remplace.
+
+Si le script échoue, une ligne `⚠` le dit dans le panneau. La session n'est jamais gênée.
+
+## Limites
+
+- Le panneau ouvert seul au démarrage attend un terminal d'au moins 144 colonnes (110 une fois que vous l'avez ouvert vous-même). Ouvert par un clic ou par `/suivi-run`, il s'affiche à toute largeur.
+- Les sous-agents et la CI ne sont vus que dans la session où le mod tourne.
+- Rien n'est bloqué ni réécrit : le mod observe seulement. Des garde-fous (refus ou réécriture d'outils) sont prévus en 0.2.

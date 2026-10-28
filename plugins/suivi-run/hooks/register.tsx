@@ -1,0 +1,328 @@
+import type { EngineInterface, Register, Timer } from 'claude-code'
+
+import { alertes, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from './rendu'
+import type { Operation, SousAgent, Synthese, Usage } from './rendu'
+
+/**
+ * Le mod observe et affiche, sans réseau ni appel de modèle, et n'injecte rien dans le prompt :
+ * toute la logique d'avancement reste dans `scripts/avancement_run.py` (agent-cost-kit), lancé par
+ * `$.process.run`. Comme dans couts-session, l'état vit dans des variables de module (`atom`/`read`/
+ * `update` n'existent plus depuis 2.1.280) et ce qui doit survivre au processus dans `$.store`
+ * (`replie`, `notifiees`).
+ */
+const PANE = 'suivi-run'
+const TITRE = 'Run'
+const DOSSIER = '_bmad-output/implementation-artifacts'
+/** Comparaison des dates de modification du journal et de sprint-status. */
+const PERIODE_MS = 30_000
+/** Relance quoi qu'il arrive : la fin estimée dépend de l'heure. */
+const RELANCE_MS = 5 * 60_000
+/** Un sous-agent absent de `$.agent.list()` depuis ce délai est tenu pour fini. */
+const ABSENT_MS = 2 * PERIODE_MS
+const NOTIFIEES_GARDEES = 200
+const FINIS = ['completed', 'failed', 'killed']
+
+let synthese: Synthese | null = null
+let erreur: string | undefined
+let actif = false
+let replie = false
+let prefsChargees = false
+let notifiees: string[] = []
+/** Dates de modification des deux fichiers lors du dernier lancement du script. */
+let empreinte = ''
+let dernierLancement = 0
+let lecture: Promise<void> | undefined
+let maintenant = 0
+const agents = new Map<string, SousAgent>()
+const operations = new Map<string, Operation>()
+let minuteur: Timer | undefined
+
+/** Ne laisse jamais une erreur du mod gêner le tour ou la session. */
+async function sansEchec($: EngineInterface, travail: () => Promise<void>): Promise<void> {
+  try {
+    await travail()
+  } catch (e) {
+    $.ui.log(`suivi-run : ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+async function chargerPrefs($: EngineInterface): Promise<void> {
+  if (prefsChargees) return
+  prefsChargees = true
+  replie = (await $.store.get('replie')) === true
+  const n = await $.store.get('notifiees')
+  if (Array.isArray(n)) notifiees = n.filter((x): x is string => typeof x === 'string')
+}
+
+/** Le script : `SUIVI_RUN_SCRIPT`, sinon l'installation d'agent-cost-kit la plus récente. */
+async function localiserScript($: EngineInterface): Promise<string> {
+  const force = await $.env.get('SUIVI_RUN_SCRIPT')
+  if (force) return force
+  const config = await $.env.get('CLAUDE_CONFIG_DIR')
+  const maison = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+  const absent = 'agent-cost-kit introuvable : /plugin install agent-cost-kit@agent-cost-kit, ou poser SUIVI_RUN_SCRIPT'
+  if (!config && !maison) throw new Error(absent)
+  const index = `${config || `${maison}/.claude`}/plugins/installed_plugins.json`
+  if (!(await $.fs.exists(index))) throw new Error(absent)
+  const script = scriptInstalle(String(await $.fs.read(index)))
+  if (!script || !(await $.fs.exists(script))) throw new Error(absent)
+  return script
+}
+
+async function lancer($: EngineInterface, racine: string): Promise<void> {
+  try {
+    const script = await localiserScript($)
+    const r = await $.process.run(['uv', 'run', '--no-project', 'python', script, racine, '--json'], { timeoutMs: 30_000 })
+    if (r.exitCode !== 0) {
+      const raison = r.stderr.trim().split(/\r?\n/).pop() || `code de sortie ${r.exitCode}`
+      throw new Error(`script en échec : ${raison}`)
+    }
+    synthese = lireSynthese(r.stdout)
+    erreur = undefined
+  } catch (e) {
+    erreur = message(e)
+  }
+}
+
+async function ouvrir($: EngineInterface, focus = false): Promise<void> {
+  await $.ui.open(focus ? { id: PANE, title: TITRE, focus: true } : { id: PANE, title: TITRE })
+}
+
+/** Notifie chaque nouvelle action en attente et la fin du run, une seule fois (clés dans `$.store`). */
+async function notifier($: EngineInterface): Promise<void> {
+  if (!synthese) return
+  const nouvelles = alertes(synthese, notifiees)
+  if (nouvelles.length === 0) return
+  notifiees = [...notifiees, ...nouvelles.map(n => n.cle)].slice(-NOTIFIEES_GARDEES)
+  await $.store.set('notifiees', notifiees)
+  for (const n of nouvelles) {
+    try {
+      await $.ui.notify(n.texte, { title: 'suivi-run' })
+    } catch (e) {
+      // `$.ui.notify` n'existe pas en 2.1.280 (ni ailleurs sans canal) : repli sur un toast.
+      $.ui.log(`suivi-run : notification non envoyée (${message(e)}), toast à la place`)
+      $.ui.toast(`suivi-run · ${n.texte}`)
+    }
+  }
+}
+
+/**
+ * Relance le script si le journal ou sprint-status a changé, au moins toutes les 5 min, ou si
+ * `force`. Sans run dans le projet, le mod se tait. Une seule lecture à la fois.
+ */
+function rafraichir($: EngineInterface, force: boolean): Promise<void> {
+  if (lecture) return lecture
+  lecture = (async () => {
+    const racine = await $.session.root()
+    const fichiers = [`${racine}/${DOSSIER}/run-autonome.md`, `${racine}/${DOSSIER}/sprint-status.yaml`]
+    const presents = await Promise.all(fichiers.map(f => $.fs.exists(f)))
+    const avant = actif
+    actif = presents.every(Boolean)
+    if (!actif) {
+      if (avant) await $.ui.invalidate('ui.render')
+      return
+    }
+    const stats = await Promise.all(fichiers.map(f => $.fs.stat(f)))
+    const e = stats.map(s => s.mtimeMs).join('|')
+    const instant = await $.clock.now()
+    if (force || e !== empreinte || instant - dernierLancement >= RELANCE_MS) {
+      empreinte = e
+      dernierLancement = instant
+      await lancer($, racine)
+      await notifier($)
+    }
+    if (!avant && !replie) await ouvrir($)
+    await $.ui.invalidate('ui.render')
+  })().finally(() => {
+    lecture = undefined
+  })
+  return lecture
+}
+
+/** Un battement : relecture si besoin, sous-agents finis retirés, durées redessinées. */
+async function battre($: EngineInterface): Promise<void> {
+  await sansEchec($, async () => {
+    await rafraichir($, false)
+    const instant = await $.clock.now()
+    if (agents.size > 0) {
+      const statuts = new Map((await $.agent.list()).map(a => [a.id, a.status as string]))
+      for (const [id, a] of agents) {
+        const st = statuts.get(id)
+        if ((st === undefined && instant - a.debut >= ABSENT_MS) || (st !== undefined && FINIS.includes(st))) agents.delete(id)
+      }
+    }
+    maintenant = instant
+    await $.ui.invalidate('ui.render')
+  })
+}
+
+/** Le clic (ou la touche 3) : replié, le panneau se ferme et la bande garde une ligne ; déplié, il rouvre. */
+async function basculer($: EngineInterface): Promise<void> {
+  await sansEchec($, async () => {
+    replie = !replie
+    await $.store.set('replie', replie)
+    if (replie) await $.ui.close({ id: PANE })
+    else await ouvrir($)
+    await $.ui.invalidate('ui.render')
+  })
+}
+
+async function lireUsage($: EngineInterface): Promise<Usage> {
+  try {
+    const u = await $.session.usage()
+    return {
+      contexte: u.context.percent,
+      limite5h: u.rateLimits.find(l => l.kind === 'five_hour')?.percentUsed,
+      cout: u.cost?.usd,
+    }
+  } catch {
+    return {}
+  }
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    await sansEchec($, async () => {
+      await chargerPrefs($)
+      await $.command.register({ name: 'suivi-run', description: "Ouvre ou déplie le panneau d'avancement du run autonome" })
+      maintenant = await $.clock.now()
+      if (!minuteur) minuteur = $.clock.every(PERIODE_MS, () => void battre($))
+      // Sans attendre le script : la session démarre tout de suite.
+      void sansEchec($, () => rafraichir($, true))
+    })
+    return result
+  })
+
+  on('command.run', { command: 'suivi-run' }, async $ => {
+    await chargerPrefs($)
+    await rafraichir($, true)
+    if (!actif) {
+      return { text: `suivi-run : aucun run autonome ici (${DOSSIER}/run-autonome.md et sprint-status.yaml introuvables).` }
+    }
+    replie = false
+    await $.store.set('replie', false)
+    await ouvrir($)
+    await $.ui.invalidate('ui.render')
+    return { text: 'suivi-run : panneau ouvert.' }
+  }).catch(($, _e) => ({ text: 'suivi-run : le panneau ne s’ouvre pas (voir claude --debug).' }))
+
+  // Fermé à la main (marque ou touche de fermeture) : c'est un repli, la bande garde la ligne.
+  on('ui.close', async ($, e, next) => {
+    const result = await next(e)
+    if (e.id === PANE && e.origin.kind === 'person' && !replie) {
+      await sansEchec($, async () => {
+        replie = true
+        await $.store.set('replie', true)
+        await $.ui.invalidate('ui.render')
+      })
+    }
+    return result
+  }).catch(($, e, next) => next(e))
+
+  on('agent.spawn', async ($, e, next) => {
+    const result = await next(e)
+    const { agentId } = result
+    if (agentId) {
+      await sansEchec($, async () => {
+        const debut = await $.clock.now()
+        agents.set(agentId, { type: e.subagentType, modele: result.model, debut, story: idStory(e.description) })
+        maintenant = debut
+        await $.ui.invalidate('ui.render')
+      })
+    }
+    return result
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    if (e.agentId && agents.delete(e.agentId)) await sansEchec($, () => $.ui.invalidate('ui.render'))
+    return result
+  })
+
+  // `gh run watch` (attente d'une CI) et `gh pr merge` (fusion) en cours, le temps de l'appel Bash.
+  on('tool.call', async ($, e, next) => {
+    const commande = e.tool === 'Bash' ? String((e as unknown as { command?: unknown }).command ?? '') : ''
+    const genre = /\bgh\s+run\s+watch\b/.test(commande) ? 'CI' : /\bgh\s+pr\s+merge\b/.test(commande) ? 'fusion' : undefined
+    if (!genre) return next(e)
+    const id = e.tool_use_id
+    await sansEchec($, async () => {
+      operations.set(id, { genre, debut: await $.clock.now() })
+      await $.ui.invalidate('ui.render')
+    })
+    try {
+      return await next(e)
+    } finally {
+      operations.delete(id)
+      await sansEchec($, () => $.ui.invalidate('ui.render'))
+    }
+  }).catch(($, e, next) => next(e))
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const largeur = Math.max(20, e.props.bodyColumns)
+    if (!actif && !synthese && !erreur) {
+      return (
+        <Box flexDirection="column">
+          <Text dimColor>Aucun run autonome dans ce projet.</Text>
+        </Box>
+      )
+    }
+    const lignes = panneau({
+      synthese,
+      erreur,
+      agents: [...agents.values()],
+      operations: [...operations.values()],
+      usage: await lireUsage($),
+      maintenant: maintenant || (await $.clock.now()),
+      largeur,
+    })
+    return (
+      <Box flexDirection="column">
+        {/* Un <Button> prend soit `label`, soit un seul enfant texte, jamais les deux. */}
+        <Button key="entete" plain hotkey="3" onPress={() => basculer($)}>
+          {tete(synthese, false, erreur, largeur)}
+        </Button>
+        {lignes.map((l, i) => (
+          <Text key={`l${i}`} bold={l.titre === true} dimColor={l.titre !== true} wrap="truncate-end">
+            {l.texte}
+          </Text>
+        ))}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+    const dessous = await next(e)
+    if (!actif && !synthese) return dessous
+    const { Box, Button } = $.ui.resolve(e)
+    const largeur = Math.max(20, e.props.bodyColumns)
+    // Hors plein écran, le clic n'est pas rapporté : on rappelle la touche.
+    const aide = e.viewport?.isFullscreen === false ? ' (touche 3)' : ''
+    let bouton
+    if (replie) {
+      bouton = (
+        <Button key="replie" plain hotkey="3" dimColor onPress={() => basculer($)}>
+          {`${tete(synthese, true, erreur, largeur - aide.length)}${aide}`}
+        </Button>
+      )
+    } else {
+      const agir = ligneAgir(synthese, largeur - aide.length)
+      if (!agir) return dessous
+      bouton = (
+        <Button key="agir" plain hotkey="3" onPress={() => sansEchec($, () => ouvrir($, true))}>
+          {`${agir}${aide}`}
+        </Button>
+      )
+    }
+    return (
+      <Box flexDirection="column">
+        {bouton}
+        {dessous}
+      </Box>
+    )
+  })
+}
