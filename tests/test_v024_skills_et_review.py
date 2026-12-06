@@ -91,6 +91,7 @@ def test_aiguillage_global_et_install():
     g = _lire("modeles/CLAUDE.global.md")
     assert "/agent-cost-kit:orienter" in g and "/agent-cost-kit:audit-derive" in g
     assert "`epics.md`" in g  # règle BMAD conservée
+    assert "ni à risque ni transverse → `dev-story` direct" in g  # exclusion du risque
     inst = _lire("skills/cost-kit-install/SKILL.md")
     assert "3 bis." in inst and "modeles/REVIEW.md" in inst
     assert "/agent-cost-kit:audit-derive" in inst

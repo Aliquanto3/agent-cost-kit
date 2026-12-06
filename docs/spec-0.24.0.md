@@ -24,7 +24,7 @@ Quatre bras, deux tâches (T1 simple, T2 en 5 couches et 7 à 9 fichiers), chaî
 ## Choix
 
 - `modeles/REVIEW.md` : canevas neutre de 60 lignes au plus, 5 rubriques (invariants, points d'accroche partagés, tests exclus de la boucle rapide, concurrence, hygiène des tests), lisible hors Claude Code. Il vise les deux défauts du bras B et les oublis inter-couches des bras C et D.
-- `reviewer` (+3 puces), `second-avis` (+2), `dev-story` (+2) lisent `REVIEW.md` s'il existe ; le reviewer cherche aussi les tests lents ou exclus et la concurrence. `dev-story` n'écrit une spec que s'il existe un dossier de specs ou si le prompt en demande une.
+- `reviewer` (+3 puces), `second-avis` (+2), `dev-story` (+1, et livrable 1 précisé) lisent `REVIEW.md` s'il existe ; le reviewer cherche aussi les tests lents ou exclus et la concurrence. `dev-story` n'écrit une spec que s'il existe un dossier de specs ou si le prompt en demande une.
 - `skills/audit-derive` : lecture seule, collecte déléguée à `lookup`, rapport en 3 rubriques, aucun `disable-model-invocation`.
 - `skills/orienter` : diagnostic greenfield ou brownfield, aiguillage (cadrage flou, audit, petit besoin, fiche courte, gros démarrage, contexte audité), proposition de `REVIEW.md` avec confirmation avant écriture.
 - `cost-kit-install` : étape 3 bis ; `modeles/CLAUDE.global.md` : règle d'aiguillage généralisée hors BMAD, en 30 lignes (plafond 36). `docs/aiguillage-stories.md` et la règle `epics.md` sont inchangés.
@@ -42,4 +42,15 @@ Quatre bras, deux tâches (T1 simple, T2 en 5 couches et 7 à 9 fichiers), chaî
 
 ## Revue
 
-À compléter par le reviewer.
+### Passe 1 (2026-12-06, SHA revu 76b6e65, CI absente)
+
+Base 6f2bc7b = `origin/master`, pas de retard. Plafonds tenus : `REVIEW.md` 46/60, `reviewer` 35/40, `second-avis` 20/24, `dev-story` 34/38, `CLAUDE.global.md` 30/36. `claude plugin validate .` : passé.
+
+- Important, medium, second avis 1 : la nouvelle règle d'aiguillage de `modeles/CLAUDE.global.md` envoyait tout petit besoin (au plus 3 fichiers) en `dev-story` direct, sans l'exclusion « ni à risque ni transverse » de la règle `epics.md` ni celle d'`orienter` : une petite story de sécurité sautait la relecture de spec. Corrigé : clause ajoutée, sans fusionner les deux lignes (la règle `epics.md` reste inchangée, rétro-compatibilité) ; test.
+- Nit, low, second avis 2 : tests lents à exécuter par le reviewer contre la limite de suite locale en run parallèle. Rejeté : la puce vise les tests ciblés des fonctions touchées, pas la suite.
+- Nit, low, second avis 3 : `audit-derive` « lis seulement les extraits retournés » contre « vérifie chaque écart ». Corrigé : la vérification autorise la lecture des lignes citées du fichier source.
+- Nit, low, second avis 4 : tests de présence de chaînes seulement. Rejeté : livrables en Markdown, style de `tests/test_modele_verif_front.py` demandé par le cahier des charges.
+- Nit, low, second avis 5 : CHANGELOG et spec annonçaient `dev-story` (+2) pour une ligne ajoutée et une reformulée. Corrigé dans les deux.
+- Nit, low, second avis 6 : `claude plugin validate` non exécuté. Rejeté : exécuté par dev-story et par la revue (« Validation passed ») ; pas de ruff configuré.
+
+Décision : aucun constat Important restant ; pas de seconde passe nécessaire.

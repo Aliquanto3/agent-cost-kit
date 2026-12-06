@@ -9,7 +9,7 @@ Tu audites la dérive entre la documentation et le code, en lecture seule. Tu ne
 
 2. **Collecte déléguée à `agent-cost-kit:lookup` (Haiku).** Demande-lui d'extraire de ces documents les affirmations vérifiables (routes, contrats, constantes, jetons CSS, commandes, versions, invariants) et de localiser les fichiers de code et de tests correspondants, sans lire de fichier de plus de 100 k tokens. Si `lookup` n'est pas disponible (hors Claude Code), fais la même recherche ciblée avec `Grep` et `Glob`.
 
-3. **Vérification croisée et rapport.** Lis seulement les extraits retournés. Vérifie chaque écart avant de le rapporter : aucune supposition sur un nom de fichier ou de ligne. Rends un rapport court en 3 rubriques :
+3. **Vérification croisée et rapport.** Lis seulement les extraits retournés et, pour vérifier chaque écart avant de le rapporter, les lignes citées du fichier source : aucune supposition sur un nom de fichier ou de ligne. Rends un rapport court en 3 rubriques :
    - **Doc périmée à réaligner** : `doc:ligne` ↔ `code:ligne` ;
    - **Écart ou bug potentiel dans le code** : deux jetons confondus, règle documentée mais non appliquée ;
    - **Couverture de test manquante** sur un invariant documenté.
