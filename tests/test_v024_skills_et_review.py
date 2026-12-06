@@ -39,6 +39,7 @@ def test_audit_derive_lecture_seule_et_lookup():
     assert "ne modifies, ne crées et ne commites aucun fichier" in corps
     assert "`.env`" in corps
     assert "agent-cost-kit:lookup" in corps
+    assert "par document (ou par thème)" in corps and "jamais un seul appel global" in corps
     for rubrique in ("Doc périmée à réaligner", "Écart ou bug potentiel dans le code",
                      "Couverture de test manquante"):
         assert rubrique in corps
@@ -51,6 +52,8 @@ def test_orienter_regles_cles():
     assert "N'écris jamais sans l'accord explicite" in corps
     assert "/agent-cost-kit:audit-derive" in corps
     assert "5 questions" in corps
+    assert "ni à risque ni transverse" in corps and "sans risque transverse" not in corps
+    assert "dans la conversation" in corps and "jamais en fichier `.md` isolé" in corps
 
 
 def test_review_modele():

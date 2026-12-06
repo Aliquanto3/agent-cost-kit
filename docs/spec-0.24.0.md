@@ -14,7 +14,7 @@ Surface : `modeles/REVIEW.md`, `agents/reviewer.md`, `agents/second-avis.md`, `a
 Quatre bras, deux tâches (T1 simple, T2 en 5 couches et 7 à 9 fichiers), chaîne aval du kit constante, oracles cachés et contre-revue aveugle.
 
 - La chaîne aval (`dev-story`, `second-avis` Haiku, `reviewer` Opus) tient l'essentiel de la qualité : les 14 runs passent 100 % des assertions fonctionnelles des oracles cachés (hors un bug d'oracle). `second-avis` coûte 0,02 à 0,11 $.
-- Bras A (BMAD + kit) : 4/4 en réussite stricte, 0 défaut Important ; T1 à 1,67 $ en moyenne parce que la règle d'aiguillage a court-circuité BMAD (+0 à +50 lignes `.md`) ; T2 à 4,95 $.
+- Bras A (BMAD + kit) : 4/4 en réussite stricte, 0 défaut Important ; T1 à 1,67 $ en moyenne parce que la règle d'aiguillage a court-circuité BMAD (+0 à +50 lignes `.md`) ; T2 à 4,95 $ (sur T2, A a escaladé `dev-story` sur Opus, B a tourné sur Sonnet).
 - Bras B (voie légère + `REVIEW.md` + kit) : T2 à 3,00 $ en moyenne (-39 % contre A), +0 ligne `.md`, mais 1/2 en réussite stricte sur T1 et T2. Les deux seuls défauts Important : un verrou manquant (`run_lock` relu hors verrou, `B-T1-r2`) et deux tests `@pytest.mark.slow` non réalignés après le durcissement d'un parser (`B-T2-r2`, reproduit : FAILED).
 - Bras C (OpenSpec v2.3) : 3,63 $ en T1 (2,17 fois A) et 5,17 $ en T2, +237 à +268 lignes `.md` par changement, sans éviter les oublis inter-couches (`views.js`, `projections/links.py` oubliés en `C-T2-r1`, 2 Important à 6,42 $). Gardé en option pour un client qui exige des delta-specs versionnées.
 - Bras D (EGM-lite) : 6,13 $ en T2, 0/2 en réussite stricte, 3 Important, +216 lignes `.md`, bloqué par `disable-model-invocation: true` en `claude -p`. Écarté.
@@ -54,3 +54,9 @@ Base 6f2bc7b = `origin/master`, pas de retard. Plafonds tenus : `REVIEW.md` 46/6
 - Nit, low, second avis 6 : `claude plugin validate` non exécuté. Rejeté : exécuté par dev-story et par la revue (« Validation passed ») ; pas de ruff configuré.
 
 Décision : aucun constat Important restant ; pas de seconde passe nécessaire.
+
+### Contre-revue externe (2026-12-06)
+
+- Important : `audit-derive` pouvait confier tous les documents à un seul appel `lookup`, plafonné à 10 lignes de réponse. Corrigé : un appel par document ou par thème.
+- Important : `orienter` disait « sans risque transverse » et ne situait pas la fiche courte. Corrigé : « ni à risque ni transverse », fiche dans la conversation ou dans un dossier de specs existant.
+- Nits corrigés : aiguillage « moyen, à risque ou multi-couches » dans `CLAUDE.global.md`, coût d'`audit-derive` marqué estimé, voie légère dans le README et `plugin.json`, routage de `dev-story` précisé sur T2.
