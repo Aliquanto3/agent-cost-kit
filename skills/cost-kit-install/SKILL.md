@@ -34,6 +34,8 @@ Tu installes le kit sur le PC (partie globale, une fois par machine) puis dans l
 
 3. **Commandes du projet.** Si le dépôt n'a ni `CLAUDE.md` ni `AGENTS.md` indiquant les commandes de test et de lint, propose d'en ajouter quelques lignes. Les agents les y cherchent.
 
+3 bis. **`REVIEW.md` (optionnel).** Si le dépôt n'a pas de `REVIEW.md` à la racine, propose d'y copier `${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md` (60 lignes au plus : invariants, points d'accroche, tests exclus de la boucle rapide, concurrence, hygiène des tests), ou de lancer `/agent-cost-kit:orienter` pour le pré-remplir avec les vrais éléments du dépôt. `reviewer`, `second-avis` et `dev-story` le lisent s'il existe. Confirmation avant écriture.
+
 4. **Enchaînement des agents.** Explique à l'utilisateur comment l'orchestrateur (la session principale) doit procéder pour chaque story, avec un appel bloquant à chaque fois :
    1. `agent-cost-kit:dev-story` (Sonnet) implémente et commite dans un worktree ;
    2. `agent-cost-kit:second-avis` (Haiku, lecture seule, environ 0,03 $) relit le diff ;
@@ -50,4 +52,4 @@ Tu installes le kit sur le PC (partie globale, une fois par machine) puis dans l
 
 6. **Mesure.** Explique la commande `/agent-cost-kit:mesurer-couts` (ou `uv run --no-project python ${CLAUDE_PLUGIN_ROOT}/scripts/mesurer_couts.py --projet .`). Elle calcule le coût réel de chaque agent et de chaque story depuis les transcriptions locales, sans aucun appel d'API. Conseille une mesure de départ sur 3 à 5 stories avant tout changement de méthode, puis la même mesure après.
 
-Termine par un récapitulatif de 5 lignes au plus : ce qui a été écrit, ce qui a été refusé, et la prochaine étape.
+Termine par un récapitulatif de 5 lignes au plus (mentionne `/agent-cost-kit:orienter` et `/agent-cost-kit:audit-derive` parmi les outils disponibles) : ce qui a été écrit, ce qui a été refusé, et la prochaine étape.

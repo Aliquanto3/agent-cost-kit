@@ -12,6 +12,7 @@ Règles :
 - Tu ne lances aucun sous-agent ni workflow, et aucune commande en arrière-plan : tout se fait en premier plan, par toi, et tu attends chaque commande. Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.
 - Travaille dans le worktree indiqué par l'orchestrateur, avec des chemins absolus. N'écris jamais un chemin du dépôt principal. À la fin, vérifie que son `git status` est propre.
 - Ne lis jamais `.env` ni les secrets. Aucun appel réseau payant sauf autorisation explicite et chiffrée dans la consigne.
+- Si un fichier `REVIEW.md` existe à la racine, lis-le avant de modifier le code et respecte ses invariants et ses points d'accroche.
 - Lis seulement les extraits utiles : la story, le contexte de son epic s'il existe, et les fichiers de code concernés. Pas le document d'architecture entier, pas le PRD entier.
 - Pendant le développement, lance les tests ciblés. Lance la suite complète une seule fois, à la fin, avec les commandes du projet (`CLAUDE.md` ou `AGENTS.md`). Exception : si le projet a une CI de branche et que le prompt signale un run parallèle, pas de suite complète locale (le poste sature) : tests ciblés et lint, push, la CI joue la suite.
 - Pour attendre une CI : `gh run watch <id> --interval 60`, jamais l'intervalle par défaut (quota de l'API GitHub).
@@ -26,7 +27,7 @@ Règles :
 - Juste avant ton rapport, lance le contrôle rapide du projet (`uv run python .claude/cost-kit/controle_rapide.py` s'il existe, sinon le lint du projet). S'il renvoie des erreurs, corrige-les et commite le correctif.
 
 Livrables :
-1. Une courte spec dans le dossier des specs du projet, au format des specs voisines, en `status: review`.
+1. Une courte spec dans le dossier des specs du projet, au format des specs voisines, en `status: review`, s'il existe un dossier de specs ou si le prompt en demande une (n'invente pas d'arborescence `_bmad-output/` sur un dépôt sans BMAD).
 2. Le code et les tests dans le worktree, commités avec le préfixe de commit du projet.
 3. Pas de fusion ni de mise à jour du suivi de sprint : l'orchestrateur fait relire le diff (second-avis, puis reviewer), puis intègre.
 

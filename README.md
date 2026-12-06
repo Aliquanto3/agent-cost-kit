@@ -69,6 +69,7 @@ Mesurez votre point de départ avant de changer de méthode : `/agent-cost-kit:m
 - [Bilan mensuel des tokens](docs/bilan-tokens.md) : le script, la page HTML et ses trois langues, la consolidation de plusieurs PC, le détail par projet, étape et rôle.
 - [Pièges vus en run autonome](docs/pieges-runs.md) : tests instables sous charge, extension SQLite, push refusé, `python` nu sous Windows.
 - [Catalogue d'essais](docs/experimental.md) (expérimental) : outils de la veille à essayer avec le skill `/agent-cost-kit:essai-outil`, commit épinglé et critère de sortie par fiche.
+- [Voie légère, `orienter` et `audit-derive`](docs/spec-0.24.0.md) : modèle `REVIEW.md` à copier dans le dépôt (lu par `reviewer`, `second-avis` et `dev-story`), skill `/agent-cost-kit:orienter` (aiguillage d'entrée) et skill `/agent-cost-kit:audit-derive` (dérive doc ↔ code, lecture seule), chiffres de l'essai A/B.
 - [Mutation guidée](docs/mutation-guidee.md) (expérimental) : étape optionnelle après dev-story, script `scripts/mutation_story.py`, chiffres de la veille (T4, T10, T10b).
 - [Vérification front](docs/verif-front.md) (expérimental) : sous-agent `verif-front` (Playwright MCP) copié par l'installation, chiffres de la veille (T12).
 - [Aiguillage sans cadrage](docs/aiguillage-stories.md) (expérimental) : règle de l'orchestrateur pour les petites stories, chiffres de la veille (T13, T13 bis).
