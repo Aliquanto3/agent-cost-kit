@@ -35,6 +35,7 @@ Le mod exige les mods de code de Claude Code, en accès anticipé : ajoutez `"CL
 | `scripts/menage_run.py` | Le ménage de clôture d'un run : worktrees, verrous et branches des stories fusionnées, en simulation par défaut ([doc](docs/menage-run.md)). |
 | `scripts/relancer_run.py` | Expérimental : pilote un run autonome en sessions `claude -p` successives, nouvelle session seulement au-delà d'un seuil de contexte, avec un `## Brief` de reprise ([doc](docs/relancer-run.md)). |
 | `/bilan-tokens` | Le bilan mensuel des tokens par modèle (coût API équivalent, impact ImpactIA ou EcoLogits), en page HTML en français, anglais et allemand, avec consolidation de plusieurs PC, période en jours et, avec `--detail`, détail par projet, étape et rôle avec recommandations chiffrées. |
+| Voie légère : `modeles/REVIEW.md`, `/agent-cost-kit:orienter`, `/agent-cost-kit:audit-derive` | Aiguiller un besoin vers la voie la plus sobre et vérifier la doc contre le code ([doc](docs/spec-0.24.0.md)). |
 | `bancs/` | Les protocoles pour refaire les mesures quand de nouveaux modèles sortent ([bancs/README.md](bancs/README.md)). |
 
 ## L'enchaînement par story
@@ -69,6 +70,7 @@ Mesurez votre point de départ avant de changer de méthode : `/agent-cost-kit:m
 - [Bilan mensuel des tokens](docs/bilan-tokens.md) : le script, la page HTML et ses trois langues, la consolidation de plusieurs PC, le détail par projet, étape et rôle.
 - [Pièges vus en run autonome](docs/pieges-runs.md) : tests instables sous charge, extension SQLite, push refusé, `python` nu sous Windows.
 - [Catalogue d'essais](docs/experimental.md) (expérimental) : outils de la veille à essayer avec le skill `/agent-cost-kit:essai-outil`, commit épinglé et critère de sortie par fiche.
+- [Voie légère, `orienter` et `audit-derive`](docs/spec-0.24.0.md) : modèle `REVIEW.md` à copier dans le dépôt (lu par `reviewer`, `second-avis` et `dev-story`), skill `/agent-cost-kit:orienter` (aiguillage d'entrée) et skill `/agent-cost-kit:audit-derive` (dérive doc ↔ code, lecture seule), chiffres de l'essai A/B.
 - [Mutation guidée](docs/mutation-guidee.md) (expérimental) : étape optionnelle après dev-story, script `scripts/mutation_story.py`, chiffres de la veille (T4, T10, T10b).
 - [Vérification front](docs/verif-front.md) (expérimental) : sous-agent `verif-front` (Playwright MCP) copié par l'installation, chiffres de la veille (T12).
 - [Aiguillage sans cadrage](docs/aiguillage-stories.md) (expérimental) : règle de l'orchestrateur pour les petites stories, chiffres de la veille (T13, T13 bis).
