@@ -152,7 +152,8 @@ def lire_plan(texte: str) -> dict:
     for ligne in lignes:
         if ligne.startswith("#"):
             m = re.search(r"Sprint\s+(\d+)", ligne)
-            sprint = m[0] if m else ""
+            if m or not ligne.startswith("###"):  # un sous-titre (« ### Vagues ») ne quitte pas le sprint en cours
+                sprint = m[0] if m else ""
             mt = re.match(r"#+\s*(Sprint\s+\d+)\s*(?:[—–:-])\s*(\S.*)$", ligne)
             if mt:
                 titre = re.sub(r"\s*\(epics?\s+\d+[^)]*\)\s*$", "", mt[2], flags=re.IGNORECASE).strip()
@@ -1000,7 +1001,9 @@ def puces(a: dict) -> list[str]:
     if a["ecarts"]:
         att.append(f"sprint-status en retard sur le journal pour {', '.join(a['ecarts'])}")
     if a["plan"]["multi_vagues"]:
-        att.append(f"{', '.join(a['plan']['multi_vagues'])} listée dans plusieurs vagues (comptée une fois)")
+        mv = a["plan"]["multi_vagues"]
+        att.append(f"{', '.join(mv)} listée{'s' if len(mv) > 1 else ''} dans plusieurs vagues "
+                   f"(comptée{'s' if len(mv) > 1 else ''} une fois)")
     futures = sorted({s for fu in a["futures"] for s in fu["stories"]}, key=cle_id)
     if a["futures"]:
         att.append("heure future au journal" + (f" pour {', '.join(futures)}" if futures else ""))

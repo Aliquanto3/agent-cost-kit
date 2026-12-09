@@ -1022,3 +1022,28 @@ def test_vagues_continues_sortie_identique_a_la_0_24_0(tmp_path, monkeypatch, ca
     shutil.copy(FIXTURES / "epics-titres.md", plan_dir / "epics.md")
     assert ar.main([str(d), *args, "--maintenant", "2026-10-18 20:30"]) == 0
     assert capsys.readouterr().out == (ATTENDU / f"{nom}.md").read_text(encoding="utf-8")
+
+
+def test_trois_sprints_repartant_de_v0_chaque_story_comptee_une_fois(tmp_path, monkeypatch):
+    sprint3 = ("| V1 | 2.3 | 2.3 ← 2.1, 2.2 |\n\n## Sprint 3 — Finition\n\n### Vagues\n\n"
+               "| Vague | Stories en parallèle | Après |\n|---|---|---|\n| V0 | 3.1 · 3.2 | Epics 2 à 2 |\n")
+    p = projet_sprints(tmp_path, monkeypatch, {"| V1 | 2.3 | 2.3 ← 2.1, 2.2 |\n": sprint3})
+    plan = ar.lire_plan((p / ar.DOSSIER / "run-autonome.md").read_text(encoding="utf-8"))
+    assert plan["ordre"] == ["Sprint 1 · V0", "Sprint 1 · V1", "Sprint 2 · V0", "Sprint 2 · V1", "Sprint 3 · V0"]
+    assert plan["vagues"]["Sprint 3 · V0"] == ["3.1", "3.2"] and plan["sprint"]["3.1"] == "Sprint 3"
+    a = ar.analyser(p, NOW)
+    assert list(a["stories"]) == ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2"]
+    assert "2 / 8 stories terminées" in ar.rapport(a)
+
+
+def test_sous_titre_entre_sprint_et_table_ne_quitte_pas_le_sprint():
+    texte = "## Sprint 1 — A\n### Vagues\n| V0 | 1.1 | |\n## Sprint 2 — B\n### Vagues\n| V0 | 2.1 | |\n## Journal\n"
+    plan = ar.lire_plan(texte)
+    assert plan["ordre"] == ["Sprint 1 · V0", "Sprint 2 · V0"]
+    assert plan["sprint"] == {"1.1": "Sprint 1", "2.1": "Sprint 2"}
+
+
+def test_accord_pluriel_stories_dans_plusieurs_vagues(tmp_path, monkeypatch):
+    p = projet_sprints(tmp_path, monkeypatch, {LIGNE_V0_S2: "| V0 | 2.1 · 2.2 · 1.1 · 1.2 | Epics 1 à 1 |"})
+    synthese = " ".join(ar.rapport(ar.analyser(p, NOW)).split())
+    assert "1.1, 1.2 listées dans plusieurs vagues (comptées une fois)" in synthese
