@@ -926,3 +926,99 @@ def test_story_numerique_absente_de_sprint_status_suit_le_journal(tmp_path, monk
     f.write_text("last_updated: 10-19-2026 10:00\ndevelopment_status:\n  2-2-x: backlog\n", encoding="utf-8")
     S = ar.analyser(p, NOW)["stories"]
     assert S["2.1"]["etat"] == "fait" and S["2.2"]["etat"] == "à faire"
+
+
+# --- vagues de même nom d'un sprint à l'autre ---
+
+FIXTURES_SPRINTS = Path(__file__).parent / "fixtures" / "avancement-sprints"
+ATTENDU = Path(__file__).parent / "fixtures" / "avancement-attendu"
+LIGNE_V0_S2 = "| V0 | 2.1 · 2.2 | Epics 1 à 1 |"
+
+
+def projet_sprints(tmp_path, monkeypatch, remplace=None):
+    monkeypatch.setattr(ar, "commits_git", lambda _p: [])
+    monkeypatch.setattr(ar, "heures_commit_lignes", lambda _p, _f: {})
+    d = tmp_path / "projet"
+    cible = d / ar.DOSSIER
+    cible.mkdir(parents=True)
+    texte = (FIXTURES_SPRINTS / "run-autonome.md").read_text(encoding="utf-8")
+    for avant, apres in (remplace or {}).items():
+        assert avant in texte
+        texte = texte.replace(avant, apres)
+    (cible / "run-autonome.md").write_text(texte, encoding="utf-8")
+    shutil.copy(FIXTURES_SPRINTS / "sprint-status.yaml", cible)
+    plan_dir = d / "_bmad-output" / "planning-artifacts"
+    plan_dir.mkdir(parents=True)
+    shutil.copy(FIXTURES_SPRINTS / "epics.md", plan_dir / "epics.md")
+    return d
+
+
+def test_vagues_repetees_qualifiees_par_sprint(tmp_path, monkeypatch, capsys):
+    p = projet_sprints(tmp_path, monkeypatch)
+    plan = ar.lire_plan((p / ar.DOSSIER / "run-autonome.md").read_text(encoding="utf-8"))
+    assert plan["ordre"] == ["Sprint 1 · V0", "Sprint 1 · V1", "Sprint 2 · V0", "Sprint 2 · V1"]
+    assert plan["vagues"]["Sprint 2 · V0"] == ["2.1", "2.2"] and plan["multi_vagues"] == {}
+    assert plan["deps"]["2.1"] == {"1.1", "1.2", "1.3"} and plan["deps"]["2.3"] == {"2.1", "2.2"}
+    assert plan["deps"]["1.3"] == {"1.1", "1.2"}
+    a = ar.analyser(p, NOW)
+    assert list(a["stories"]) == ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3"]
+    assert a["stories"]["2.2"]["vague"] == "Sprint 2 · V0"
+    assert sum(s["etat"] == "fait" for s in a["stories"].values()) == 2
+    assert ar.main([str(p), "--stories", "--detail", "--maintenant", "2026-10-19 22:00"]) == 0
+    sortie = capsys.readouterr().out
+    assert "2 / 6 stories terminées" in sortie and "33 %" in sortie
+    assert "| Sprint 2 · V0 |" in sortie and "| V0 |" not in sortie
+    assert sortie.count("| 2.1 |") == 1 and sortie.count("| 1.1 |") == 1  # une ligne par story, sans doublon
+
+
+def test_nom_epic_avec_tiret_long_ou_court(tmp_path, monkeypatch):
+    p = projet_sprints(tmp_path, monkeypatch)
+    n = ar.lire_titres(p, ar.lire_statuts(p / ar.DOSSIER / "sprint-status.yaml"))
+    assert n["epics"] == {1: "Installer et lancer", 2: "Taper du git"}
+    assert n["stories"]["1.1"] == "Installer" and n["stories"]["2.1"] == "Taper"
+    assert ar.main([str(p), "--detail", "--maintenant", "2026-10-19 22:00"]) == 0
+
+
+def test_nom_epic_rempli_dans_le_tableau_par_epic(tmp_path, monkeypatch):
+    p = projet_sprints(tmp_path, monkeypatch)
+    rapport = ar.rapport(ar.analyser(p, NOW), detail=True)
+    assert "| 1 | Installer et lancer |" in rapport and "| 2 | Taper du git |" in rapport
+
+
+def test_story_dans_deux_vagues_comptee_une_fois_avec_alerte(tmp_path, monkeypatch):
+    p = projet_sprints(tmp_path, monkeypatch, {LIGNE_V0_S2: "| V0 | 2.1 · 2.2 · 1.1 | Epics 1 à 1 |"})
+    a = ar.analyser(p, NOW)
+    assert list(a["stories"]) == ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3"]
+    assert a["stories"]["1.1"]["vague"] == "Sprint 1 · V0"
+    assert a["plan"]["multi_vagues"] == {"1.1": ["Sprint 1 · V0", "Sprint 2 · V0"]}
+    detail = " ".join(ar.rapport(a, detail=True).split())
+    assert "- 1.1 figure dans plusieurs vagues (Sprint 1 · V0, Sprint 2 · V0) : comptée une fois." in detail
+    assert "1.1 listée dans plusieurs vagues (comptée une fois)" in " ".join(ar.rapport(a).split())
+
+
+def test_vague_en_double_sans_titre_de_sprint_suffixee():
+    texte = "\n".join(["| V0 | 1.1 | |", "| V0 | 1.2 | |", "| V0 | 1.3 | |"])
+    plan = ar.lire_plan(texte)
+    assert plan["ordre"] == ["V0", "V0 (2)", "V0 (3)"] and plan["vagues"]["V0 (3)"] == ["1.3"]
+
+
+def test_vagues_uniques_gardent_leur_nom_brut():
+    plan = ar.lire_plan("## Sprint 1\n| V0 | 1.1 | |\n## Sprint 2\n| V1 | 2.1 | |\n")
+    assert plan["ordre"] == ["V0", "V1"]
+
+
+@pytest.mark.parametrize("nom,args", [("synthese", []), ("detail", ["--detail"]), ("stories", ["--stories"])])
+def test_vagues_continues_sortie_identique_a_la_0_24_0(tmp_path, monkeypatch, capsys, nom, args):
+    monkeypatch.setattr(ar, "commits_git", lambda _p: commits_exemple())
+    monkeypatch.setattr(ar, "heures_commit_lignes", lambda _p, _f: {})
+    d = tmp_path / "projet"
+    cible = d / ar.DOSSIER
+    cible.mkdir(parents=True)
+    for f in FIXTURES.glob("*.*"):
+        if f.name not in ("epics-titres.md", "commits.txt"):
+            shutil.copy(f, cible / f.name)
+    plan_dir = d / "_bmad-output" / "planning-artifacts"
+    plan_dir.mkdir(parents=True)
+    shutil.copy(FIXTURES / "epics-titres.md", plan_dir / "epics.md")
+    assert ar.main([str(d), *args, "--maintenant", "2026-10-18 20:30"]) == 0
+    assert capsys.readouterr().out == (ATTENDU / f"{nom}.md").read_text(encoding="utf-8")
