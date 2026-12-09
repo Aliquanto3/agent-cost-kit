@@ -60,6 +60,8 @@ Reprise d'une nouvelle session (`scripts/relancer_run.py`, `/clear`) : 40 lignes
 
 « Après » ne lit que `x ← y` ou `Epics N à M` : une phrase libre (« toutes les stories ») ne crée aucune dépendance.
 
+Les vagues peuvent repartir de `V0` à chaque `## Sprint N — …` : `avancement-run` les distingue alors par sprint (« Sprint 2 · V0 »). Une story ne figure que dans une vague ; listée deux fois, elle est comptée une fois, avec une alerte.
+
 ## Journal
 
 Une ligne par étape : `- AAAA-MM-JJ HH:MM · story · étape · résultat · commit`. Étapes : `dev` (« lancé », puis « fini »), `second-avis`, `review`, `PR`, `fusion` (MERGED vérifié), `CI` (« rouge » si échec), `blocked`, `attente humaine`, `décision`, `report`, `clôture` (story terminée sans PR, par exemple poussée sur main : `- 2026-11-06 18:00 · 3.6 · clôture · terminée sans PR (raison) · abc1234`), `ménage` (ménage de fin de run, colonne story `run`). Une story est terminée quand sa PR est fusionnée, ou à sa ligne `clôture`.
