@@ -142,17 +142,18 @@ def lire_plan(texte: str) -> dict:
     lignes = texte.splitlines()
     plan = {"vagues": {}, "ordre": [], "sprint": {}, "deps": {}, "pivot": set(), "type": {},
             "parallelisme": 3, "hors_run": set(), "sprint_titres": {}, "sprints_story": {}, "titres": {},
-            "perimetre": []}
+            "perimetre": [], "multi_vagues": {}}
     m = re.search(r"Au plus\s+(\d+)\s+stories", texte)
     if m:
         plan["parallelisme"] = int(m[1])
     sprint = ""
-    bruts: dict[str, str] = {}
+    lignes_vagues: list[tuple[str, str, list[str], str]] = []  # (sprint, nom brut, stories, cellule « Après »)
     brief = False  # section `## Brief` (relanceur) : texte libre, un tableau de vagues y serait un doublon du plan
     for ligne in lignes:
         if ligne.startswith("#"):
             m = re.search(r"Sprint\s+(\d+)", ligne)
-            sprint = m[0] if m else ""
+            if m or not ligne.startswith("###"):  # un sous-titre (« ### Vagues ») ne quitte pas le sprint en cours
+                sprint = m[0] if m else ""
             mt = re.match(r"#+\s*(Sprint\s+\d+)\s*(?:[—–:-])\s*(\S.*)$", ligne)
             if mt:
                 titre = re.sub(r"\s*\(epics?\s+\d+[^)]*\)\s*$", "", mt[2], flags=re.IGNORECASE).strip()
@@ -171,23 +172,45 @@ def lire_plan(texte: str) -> dict:
         if len(c) >= 2 and "Hors run" in c[0]:
             plan["hors_run"] = plage_epics(c[1]) or set(ids_perimetre(c[1])) or plan["hors_run"]  # « C5 à C7 » aussi
         if len(c) >= 3 and re.fullmatch(r"[VW]\d+[a-z]?", c[0]):
-            vague = c[0]
             ids = []
             for part in c[1].split("·"):
                 m = ID.search(part)
                 if not m:
                     continue
                 sid = m[0]
-                ids.append(sid)
-                if "★" in part:
-                    plan["pivot"].add(sid)
-                t = re.search(r"\((mixte|humaine)\)", part)
-                plan["type"][sid] = t[1] if t else "dev"
-                plan["sprint"][sid] = sprint
-                plan["sprints_story"].setdefault(sid, {})[sprint] = True  # dict ordonné : sérialisable en JSON
-            plan["vagues"][vague] = ids
-            plan["ordre"].append(vague)
-            bruts[vague] = c[2]
+                ids.append((sid, part))
+            lignes_vagues.append((sprint, c[0], ids, c[2]))
+    # Noms de vague : bruts s'ils sont uniques dans le fichier ; sinon qualifiés par le sprint (« Sprint 2 · V0 »),
+    # avec un suffixe d'occurrence « (2) » si le sprint ne suffit pas à distinguer deux vagues.
+    noms_bruts = [n for _, n, _, _ in lignes_vagues]
+    qualifier = len(set(noms_bruts)) < len(noms_bruts)
+    vus_noms: dict[str, int] = {}
+    vagues_de: dict[str, list[str]] = {}
+    bruts: dict[str, str] = {}
+    for sprint_v, nom, ids, cellule in lignes_vagues:
+        vague = f"{sprint_v} · {nom}" if qualifier and sprint_v else nom
+        vus_noms[vague] = vus_noms.get(vague, 0) + 1
+        if vus_noms[vague] > 1:
+            vague = f"{vague} ({vus_noms[vague]})"
+        propres = []
+        for sid, part in ids:
+            plan["sprints_story"].setdefault(sid, {})[sprint_v] = True  # dict ordonné : sérialisable en JSON
+            if vague not in vagues_de.setdefault(sid, []):
+                vagues_de[sid].append(vague)
+            elif sid in propres:  # répétée dans la même vague
+                continue
+            if len(vagues_de[sid]) > 1:  # déjà comptée dans une vague précédente : on garde la première
+                continue
+            propres.append(sid)
+            if "★" in part:
+                plan["pivot"].add(sid)
+            t = re.search(r"\((mixte|humaine)\)", part)
+            plan["type"][sid] = t[1] if t else "dev"
+            plan["sprint"][sid] = sprint_v
+        plan["vagues"][vague] = propres
+        plan["ordre"].append(vague)
+        bruts[vague] = cellule
+    plan["multi_vagues"] = {sid: vs for sid, vs in vagues_de.items() if len(vs) > 1}
     tous = [s for v in plan["ordre"] for s in plan["vagues"][v]]
     reste = [s for s in plan["perimetre"] if s not in tous]
     if reste:  # stories du périmètre absentes des vagues : une vague « — » sans dépendance
@@ -794,6 +817,8 @@ def rapport_detail(a: dict) -> str:
         L.append(f"- Ménage de clôture fait le {fmt_t(a['menage']['t'])}.")
     if a["ecarts"]:
         L.append(f"- sprint-status en retard sur le journal : {', '.join(a['ecarts'])}.")
+    for sid, vs in plan["multi_vagues"].items():
+        L.append(f"- {sid} figure dans plusieurs vagues ({', '.join(vs)}) : comptée une fois.")
     if not a.get("maj_lisible", True):
         L.append("- `last_updated` de sprint-status.yaml absent ou illisible : le journal ne prime pas sur les statuts.")
     for fu in a["futures"]:
@@ -835,10 +860,10 @@ def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None =
     fichier = projet / "_bmad-output" / "planning-artifacts" / "epics.md"
     if fichier.exists():
         for ligne in fichier.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"##\s+Epic\s+(\d+)\s*:\s*(.+)", ligne)
+            m = re.match(r"##\s+Epic\s+(\d+)\s*[:—–-]\s*(.+)", ligne)
             if m:
                 epics[int(m[1])] = m[2].strip()
-            m = re.match(r"###\s+Story\s+(\d+\.\d+[a-z]?)\s*:\s*(.+)", ligne)
+            m = re.match(r"###\s+Story\s+(\d+\.\d+[a-z]?)\s*[:—–-]\s*(.+)", ligne)
             if m:
                 stories[m[1]] = m[2].strip()
     plan_md = projet / DOSSIER / "run-autonome.md"
@@ -975,6 +1000,10 @@ def puces(a: dict) -> list[str]:
         att.append(f"goulot CI / fusion : {n_pr} PR attendent")
     if a["ecarts"]:
         att.append(f"sprint-status en retard sur le journal pour {', '.join(a['ecarts'])}")
+    if a["plan"]["multi_vagues"]:
+        mv = a["plan"]["multi_vagues"]
+        att.append(f"{', '.join(mv)} listée{'s' if len(mv) > 1 else ''} dans plusieurs vagues "
+                   f"(comptée{'s' if len(mv) > 1 else ''} une fois)")
     futures = sorted({s for fu in a["futures"] for s in fu["stories"]}, key=cle_id)
     if a["futures"]:
         att.append("heure future au journal" + (f" pour {', '.join(futures)}" if futures else ""))

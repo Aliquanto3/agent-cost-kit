@@ -102,5 +102,5 @@ def test_aiguillage_global_et_install():
 
 def test_version():
     plugin = json.loads(_lire(".claude-plugin/plugin.json"))
-    assert plugin["version"] == "0.24.0"
+    assert tuple(map(int, plugin["version"].split("."))) >= (0, 24, 0)  # version courante, 0.24.0 ou suivante
     assert "- **0.24.0**" in _lire("CHANGELOG.md")
