@@ -1,7 +1,7 @@
-description = "Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. À utiliser par l'orchestrateur pour le code courant ; pour une story transverse multi-couches ou à risque, monter l'effort de l'alias `cost-kit-dev` dans `config.toml` avant le spawn (grille du kit, `docs/banc-vibe.md`)."
+description = "Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. À utiliser par l'orchestrateur pour le code courant ; pour une story transverse multi-couches ou à risque, monter l'effort de l'alias `cost-kit-dev` dans `config.toml` avant le spawn (grille du kit)."
 agent_type = "subagent"
 active_model = "cost-kit-dev"
-enabled_tools = ["read_file", "edit", "write_file", "bash"]
+enabled_tools = ["read_file", "edit", "write_file", "bash", "git_bash"]
 disabled_skills = ["*"]
 
 instructions = '''

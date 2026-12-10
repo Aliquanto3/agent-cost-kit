@@ -14,6 +14,12 @@ ALIAS = {
     "lookup": "cost-kit-lookup",
 }
 PLAFONDS = {"dev-story": 38, "second-avis": 24, "reviewer": 40, "lookup": 12}
+OUTILS_AGENTS = {
+    "dev-story": ["read_file", "edit", "write_file", "bash", "git_bash"],
+    "second-avis": ["read_file", "bash", "git_bash"],
+    "reviewer": ["read_file", "edit", "write_file", "bash", "git_bash"],
+    "lookup": ["read_file", "bash", "git_bash"],
+}
 
 # Divergences acceptées entre le corps de agents/<nom>.md et les instructions du
 # TOML Vibe (traductions de vibe/OUTILS.md) : appliquées à la ligne du `.md` par
@@ -65,7 +71,7 @@ def test_plugin_json():
 
 def test_outils_md():
     outils = _lire("vibe/OUTILS.md")
-    for nom_vibe in ("read_file", "edit", "write_file", "bash"):
+    for nom_vibe in ("read_file", "edit", "write_file", "bash", "git_bash"):
         assert f"`{nom_vibe}`" in outils
     assert "aucun outil dédié" in outils
     assert "search_replace" not in outils  # table corrigée d'après les essais de la story 1
@@ -81,14 +87,17 @@ def test_agent_structure(nom):
     assert len(donnees["description"]) > 40
     assert len(donnees["instructions"]) <= 65536
     assert donnees["disabled_skills"] == ["*"]
-    assert set(donnees["enabled_tools"]) <= {"read_file", "edit", "write_file", "bash"}
+    assert donnees["enabled_tools"] == OUTILS_AGENTS[nom]
     if nom == "reviewer":
-        assert donnees["tools"]["bash"]["max_timeout_seconds"] == 600.0
+        for shell in ("bash", "git_bash"):
+            assert donnees["tools"][shell]["max_timeout_seconds"] == 600.0
 
 
 @pytest.mark.parametrize("nom", ["second-avis", "lookup"])
-def test_lecture_seule(nom):
-    assert _toml(nom)["enabled_tools"] == ["read_file", "bash"]
+def test_sans_outil_edition(nom):
+    outils = _toml(nom)["enabled_tools"]
+    assert "edit" not in outils and "write_file" not in outils
+    assert outils == ["read_file", "bash", "git_bash"]
 
 
 @pytest.mark.parametrize("nom", AGENTS)

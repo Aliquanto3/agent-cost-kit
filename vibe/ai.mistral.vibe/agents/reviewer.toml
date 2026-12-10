@@ -1,7 +1,7 @@
-description = "Relit un commit ou un diff de story, corrige les constats Important (medium ou high) réels et consigne la revue. À utiliser par l'orchestrateur après dev-story et second-avis, une passe par story par défaut, relancée seulement après correction d'un constat Important, 3 passes au plus au total, en lui transmettant la liste du second avis. Modèle et effort sont ceux de l'alias `cost-kit-review` (grille du kit, `docs/banc-vibe.md`)."
+description = "Relit un commit ou un diff de story, corrige les constats Important (medium ou high) réels et consigne la revue. À utiliser par l'orchestrateur après dev-story et second-avis, une passe par story par défaut, relancée seulement après correction d'un constat Important, 3 passes au plus au total, en lui transmettant la liste du second avis. Modèle et effort sont ceux de l'alias `cost-kit-review` (grille du kit)."
 agent_type = "subagent"
 active_model = "cost-kit-review"
-enabled_tools = ["read_file", "edit", "write_file", "bash"]
+enabled_tools = ["read_file", "edit", "write_file", "bash", "git_bash"]
 disabled_skills = ["*"]
 
 instructions = '''
@@ -35,4 +35,7 @@ Rapport final, 4 lignes au plus : numéro de passe, constats par étiquette et s
 '''
 
 [tools.bash]
+max_timeout_seconds = 600.0
+
+[tools.git_bash]
 max_timeout_seconds = 600.0

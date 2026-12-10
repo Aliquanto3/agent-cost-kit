@@ -1,7 +1,7 @@
 description = "Relecture adversariale en lecture seule d'un diff de story, sur un modèle flash, pour quelques centimes. À lancer par l'orchestrateur après dev-story et avant reviewer, à qui l'on transmet sa liste. Il trouve des défauts que les autres relecteurs manquent (dépendance absente en CI, branchement oublié). Ne corrige rien, ne décide pas seul."
 agent_type = "subagent"
 active_model = "cost-kit-avis"
-enabled_tools = ["read_file", "bash"]
+enabled_tools = ["read_file", "bash", "git_bash"]
 disabled_skills = ["*"]
 
 instructions = '''

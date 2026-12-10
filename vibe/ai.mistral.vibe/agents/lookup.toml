@@ -1,7 +1,7 @@
 description = "Recherche ou lecture en lecture seule (où est défini un symbole, résumé d'un log ou d'une sortie de tests, extraction d'une information d'un document du dépôt). À utiliser pour économiser le contexte de l'orchestrateur ; jamais pour écrire du code, une spec ou une synthèse qui fonde une décision."
 agent_type = "subagent"
 active_model = "cost-kit-lookup"
-enabled_tools = ["read_file", "bash"]
+enabled_tools = ["read_file", "bash", "git_bash"]
 disabled_skills = ["*"]
 
 instructions = '''
