@@ -23,8 +23,9 @@ Source : ``<CODEX_HOME ou ~/.codex>/sessions/AAAA/MM/JJ/rollout-*.jsonl`` (forma
 - **Impact** : ``null`` (aucune méthode du kit n'a de paramètres pour ces modèles OpenAI).
 
 Confidentialité : seuls les compteurs, le modèle, l'horodatage, les identifiants de réponse et de session (en mémoire,
-pour le dédoublonnage) et la version de la CLI sont lus ; aucun texte (prompt, réponse, sortie d'outil, ``cwd``,
-``git``, instructions) n'est copié. Stdlib seulement.
+pour le dédoublonnage) et la version de la CLI sont lus ; aucun texte (prompt, réponse, sortie d'outil, ``git``,
+instructions) n'est copié. Le ``cwd`` de ``session_meta`` est lu en mémoire ; il n'est joint aux appels qu'à la demande
+(``collecter(avec_cwd=True)``, filtre ``--projet`` de ``mesurer_couts.py --codex``) et n'est écrit nulle part. Stdlib seulement.
 """
 
 from __future__ import annotations
@@ -142,7 +143,7 @@ def _lignes(chemin: Path, anomalies: Counter):
 
 def lire_session(chemin: Path, anomalies: Counter) -> dict:
     """Appels (``token_usage_record``) et cumuls (``token_count``) d'un journal, sans aucun texte."""
-    session = cli = None
+    session = cli = cwd = None
     modele_courant = None
     records: list[dict] = []
     cumuls: list[dict] = []
@@ -154,6 +155,7 @@ def lire_session(chemin: Path, anomalies: Counter) -> dict:
         if genre == "session_meta":
             session = session or _cle(payload.get("session_id")) or _cle(payload.get("id"))
             cli = _identifiant(payload.get("cli_version")) or cli
+            cwd = cwd or _cle(payload.get("cwd"))
         elif genre == "turn_context":
             modele_courant = _identifiant(payload.get("model")) or modele_courant
         elif genre == "token_usage_record" or (genre == "event_msg" and payload.get("type") == "token_count"):
@@ -187,7 +189,7 @@ def lire_session(chemin: Path, anomalies: Counter) -> dict:
     for entree in records:
         entree["session"] = entree["session"] or session
     totaux = [c["usage"]["total"] for c in sorted(cumuls, key=lambda c: c["ts"]) if c["usage"]["total"] is not None]
-    return {"session": session, "cli": cli, "records": records, "cumuls": cumuls,
+    return {"session": session, "cli": cli, "cwd": cwd, "records": records, "cumuls": cumuls,
             "dernier_cumul": totaux[-1] if totaux else None}
 
 
@@ -249,8 +251,11 @@ def _cle_record(r: dict) -> tuple:
     return ("reponse", r["reponse"]) if r["reponse"] else (r["session"], r["ts"], tuple(sorted(r["usage"].items())))
 
 
-def collecter(racine: Path) -> tuple[list[dict], dict]:
-    """Appels Codex de tous les ``*.jsonl`` sous ``racine``, dédoublonnés, en ordre chronologique, et infos de lecture."""
+def collecter(racine: Path, avec_cwd: bool = False) -> tuple[list[dict], dict]:
+    """Appels Codex de tous les ``*.jsonl`` sous ``racine``, dédoublonnés, en ordre chronologique, et infos de lecture.
+
+    ``avec_cwd`` (``mesurer_couts.py --codex``, filtre ``--projet``) ajoute à chaque appel la clé ``cwd`` (dossier de travail
+    de sa session, ``None`` si inconnu) ; sans lui, les appels sont inchangés. Le ``cwd`` n'est jamais écrit dans une sortie."""
     anomalies: Counter = Counter()
     try:
         chemins = sorted(racine.rglob("*.jsonl"))
@@ -299,6 +304,14 @@ def collecter(racine: Path) -> tuple[list[dict], dict]:
         appels.extend(deduits)
         doublons += repetitions
     appels.sort(key=lambda a: a["ts"])
+    if avec_cwd:
+        dossiers = {s["session"]: s["cwd"] for s in sessions if s["cwd"]}
+        for s in sessions:  # identifiant d'un record différent de celui de session_meta : cwd de son fichier
+            if s["cwd"]:
+                for r in s["records"]:
+                    dossiers.setdefault(r["session"], s["cwd"])
+        for a in appels:
+            a["cwd"] = dossiers.get(a["session"])
     return appels, {"doublons_ignores": doublons, "anomalies": dict(sorted(anomalies.items())), "versions_cli": versions}
 
 
