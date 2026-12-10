@@ -339,3 +339,48 @@ def test_bilan_vibe_non_regression_attribution(tmp_path, monkeypatch):
     assert {a["modele"] for a in bruts} == {"zai-glm-5-3", "zai-glm-5-3-flash"}
     assert len(bruts) == 2  # un appel parent, un appel enfant : l'écho core_input dédoublonné
     assert all(a["session"] for a in bruts)
+
+
+def test_alias_inconnu_au_nom_de_famille_jamais_chiffre(tmp_path, monkeypatch):
+    """Un config_name inconnu qui contient un nom de famille de prix (« opus », « glm ») ne retombe pas
+    sur le tarif de cette famille : il reste non chiffré, regroupé sous son étiquette."""
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(tmp_path, alias={}, agents={})))
+    racine = _session_avec_enfant(tmp_path, config_name="relecteur-opus-glm")
+    _, _, _, _, liste = next(l for l in mc.agents_vibe(racine) if l[1] == "relecteur-opus-glm")
+    assert mc.famille("relecteur-opus-glm") is not None  # l'étiquette tomberait sur une famille
+    c = mc.couts(liste)
+    assert c["cout"] == 0 and c["non_chiffres"]["appels"] == len(liste)
+    assert {a["fam"] for a in liste} == {"relecteur-opus-glm"}
+
+
+def test_journal_illisible_signale_sans_faire_echouer(tmp_path, monkeypatch, capsys):
+    racine = session_vibe(tmp_path)
+    journal = racine / "sess-0001" / "journal" / "0000000000000001.jsonl"
+    lire = Path.read_text
+
+    def lecture(self, *args, **kwargs):
+        if self == journal:
+            raise PermissionError("verrouillé")
+        return lire(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", lecture)
+    assert mc.appels_vibe(racine / "sess-0001") == []
+    assert "illisible" in capsys.readouterr().err
+
+
+def test_journal_elague_hors_contexte_de_pic(tmp_path, monkeypatch):
+    """L'appel « journal-élagué » cumule des tours : le pic de contexte d'agents.csv ne le prend pas
+    pour une requête (sinon pic de plusieurs millions sur une session à quelques dizaines de milliers)."""
+    racine = session_vibe(tmp_path)
+    (racine / "sess-0001" / "listing-summary.json").write_text(json.dumps({"entry": {"session": {
+        "tokenUsage": {"inputTokens": 503000, "outputTokens": 1130, "cachedInputTokens": 400300}}}}), encoding="utf-8")
+    liste = mc.appels_vibe(racine / "sess-0001")
+    assert any(a.get("elague") for a in liste)
+    sortie = tmp_path / "mesures"
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--racine", str(tmp_path / "claude-absent"),
+                                      "--vibe", str(racine), "--out", str(sortie)])
+    assert mc.main() == 0
+    import csv
+    with open(sortie / "agents.csv", encoding="utf-8") as f:
+        ligne = next(csv.DictReader(f))
+    assert int(ligne["pic_ctx"]) == 2000  # plus gros tour du journal (input 2000, cache compris)

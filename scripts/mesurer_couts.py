@@ -484,7 +484,9 @@ def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bo
     nc_appels = nc_entree = nc_lu = nc_sortie = 0
     nc_modeles: set[str] = set()
     for a in liste:
-        tarif = prix(a["modele"], strict=strict_prix and a.get("source") not in ("antigravity", "vibe-alias-inconnu"))
+        # Alias Vibe non résolu : jamais chiffré, même si son étiquette contient un nom de famille
+        # (config_name « opus-helper », alias « mon-glm ») — aucun repli.
+        tarif = None if a.get("source") == "vibe-alias-inconnu" else prix(a["modele"], strict=strict_prix and a.get("source") != "antigravity")
         ecrit = a["ecrit_5m"] + a["ecrit_1h"]
         ctx = a["entree"] + ecrit + a["lu"]
         if compter is not None and a["id"] not in compter:
@@ -773,7 +775,14 @@ def appels_vibe(dossier_session: Path, modele: str | None = None) -> list[dict]:
     journal = dossier_session / "journal"
     if journal.is_dir():
         for fichier in sorted(journal.glob("*.jsonl")):
-            for ligne in fichier.read_text(encoding="utf-8").splitlines():
+            try:
+                lignes = fichier.read_text(encoding="utf-8").splitlines()
+            except (OSError, ValueError) as erreur:
+                # Fichier verrouillé (session ouverte sous Windows) ou illisible : signalé ; le
+                # recomptage depuis le listing-summary ci-dessous couvre alors la part non lue.
+                print(f"Vibe : journal {fichier} illisible ({erreur}) : ignoré.", file=sys.stderr)
+                continue
+            for ligne in lignes:
                 try:
                     record = json.loads(ligne)
                 except ValueError:
@@ -832,6 +841,7 @@ def appels_vibe(dossier_session: Path, modele: str | None = None) -> list[dict]:
                 "modele": modele,
                 "geo": None,
                 "source": "vibe-journal-elague",
+                "elague": True,  # cumul des tours perdus, pas une requête : hors métriques de contexte
                 "ts": debut,
                 "entree": max(0, manque_entree - manque_lu),  # entrée fraîche et écriture (sans surcoût)
                 "ecrit_5m": 0,
@@ -934,6 +944,7 @@ def agents_vibe(racine: Path, sessions: list[str] | None = None):
         if non_resolu:
             for a in liste:
                 a["source"] = "vibe-alias-inconnu"
+                a["fam"] = non_resolu  # regroupement sous son étiquette, jamais sous une famille de prix
         description = identite["apercu"] or f"sous-agent {config_name or 'Vibe'}"
         suffixe = f"{modele}/{effort}" if modele and effort else (modele or f"alias inconnu : {non_resolu}")
         yield (
@@ -1488,7 +1499,11 @@ def main() -> int:
             for g in GRANDEURS:
                 for b in ("min", "max"):
                     par_modele[(est_main, fam)][g][b] += part[g][b]
-        ctxs = [a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste]
+        # L'appel « journal-élagué » de Vibe cumule les tours perdus : il ne dit rien du contexte
+        # d'une requête (pic de 24 M sur une session réelle à 31 k de contexte). Contexte inconnu : 0.
+        ctxs = [
+            a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste if not a.get("elague")
+        ] or [0]
         familles = sorted({a["fam"] for a in liste})
         lignes.append(
             {
