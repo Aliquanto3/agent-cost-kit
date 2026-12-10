@@ -506,7 +506,11 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
         if "impact_non_estime" in couv:
             i = couv["impact_non_estime"]
             part_i = f" ({i['tokens'] / total_tok:.1%})" if total_tok else ""
-            print(f"Impact non estimé (absent d'EcoLogits) : {i['tokens']:,} tokens{part_i} ({', '.join(i['modeles'])})")
+            # Blocs OpenCode : impact pas encore calculé (story 4a), qu'EcoLogits connaisse le modèle ou non.
+            opencode_ne = {m["modele"] for m in modeles if m.get("source") == mo.SOURCE} & set(i["modeles"])
+            cause = ("non calculé pour OpenCode" if opencode_ne == set(i["modeles"])
+                     else "absent d'EcoLogits ou non calculé pour OpenCode" if opencode_ne else "absent d'EcoLogits")
+            print(f"Impact non estimé ({cause}) : {i['tokens']:,} tokens{part_i} ({', '.join(i['modeles'])})")
     for ligne_codex in mcx.lignes_console(modeles, entete_codex):
         print(ligne_codex)
     for ligne_opencode in mo.lignes_console(modeles, entete_opencode):

@@ -233,3 +233,18 @@ def test_detail_n_inclut_pas_opencode_et_ne_plante_pas(base, tmp_path):
     assert bt.commande_collecte(opts) == 0
     bilan = lire(opts)
     assert "detail" in bilan and "opencode" in bilan["sources"]
+
+
+def test_console_impact_opencode_non_calcule_pas_absent_d_ecologits(base, tmp_path, capsys):
+    """Revue passe 1 : l'impact OpenCode n'est pas calculé (story 4a) ; la console ne l'attribue pas à EcoLogits."""
+    assert bt.commande_collecte(options(tmp_path, opencode=remplir(base))) == 0
+    sortie = capsys.readouterr().out
+    assert "Impact non estimé (non calculé pour OpenCode) : 6,430 tokens" in sortie
+    assert "absent d'EcoLogits" not in sortie
+
+
+def test_page_echappe_les_modeles_opencode_sans_cout(tmp_path):
+    """Revue passe 1 : un nom de modèle venu d'un bilan JSON (``--fusionner`` sur un fichier forgé) est échappé."""
+    gabarit = (Path(bt.__file__).resolve().parent.parent / "skills" / "bilan-tokens" / "gabarit.html").read_text(encoding="utf-8")
+    ligne_js = next(l for l in gabarit.splitlines() if 'm.source==="opencode"&&m.cout==null' in l)
+    assert "map(m=>esc(m.modele))" in ligne_js

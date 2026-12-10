@@ -388,6 +388,21 @@ Périmètre : correctifs de la passe 1 (`git diff 7b659c7 c6cd78b`). Aucun const
 - Nit · low · reviewer · noté : la ligne « Écriture par TTL : `5m`, sinon le TTL le plus court » de la Réalisation est périmée ; la ligne « Revue passe 1 » qui la suit donne la règle en vigueur.
 - Complexité : 0 constat.
 
+### Story 3, passe 1 (2026-12-10, SHA revu 649cf11, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Pas de rebase (branche empilée sur `feat/0.25.0-agents-tiers`, à jour). Aucun constat Important.
+
+- Nit · low (second avis : medium) · second avis 1 · corrigé : `sansCout.join` du bloc OpenCode du gabarit sans `esc()`. Par la base, pas d'injection possible : `_identifiant` (`^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,119}$`) filtre modèle et fournisseur à la lecture. Reste un bilan JSON forgé passé à `--fusionner` : échappé par `map(m=>esc(m.modele))` (fragment i18n inchangé). Test `test_page_echappe_les_modeles_opencode_sans_cout`.
+- Second avis 2 · medium · rejeté : `table_prix` est calculé avant `modeles.extend(mo.par_modele(...))`, et donc sur les seuls blocs Claude, Vibe et Antigravity. Le prix des blocs OpenCode ne vient que du catalogue models.dev (`tarif_modele`, jamais `mc.prix`). Vérifié par exécution : un modèle `opencode/acme-opus-7` absent du catalogue donne `cout: null` et `prix == {"claude-opus-5-5": …}`, sans tarif Opus.
+- Nit · low · second avis 3 · noté : le chemin affiché est celui de `SOURCES_PAGE` (base par défaut), pas celui de `--opencode <chemin>` ni `OPENCODE_DB`. C'est la même convention que Codex. L'en-tête ne garde que `repertoire_type`, et aucun chemin absolu ne passe dans la page partagée. Le critère est tenu : la page montre la base OpenCode, pas `~/.claude/projects`.
+- Nit · low · second avis 4 · rejeté : `mesure_codex` ne peut pas importer `mesure_opencode`, qui l'importe déjà (import circulaire). La chaîne `"opencode"` de `SOURCES_BLOCS` et de `SOURCES_PAGE` est donc voulue.
+- Nit · low · second avis 5 · rejeté : la raison « modele gratuit (prix declares a zero dans le catalogue) » est exacte, puisque le catalogue déclare bien zéro. Elle ne change pas `statut` et la page ne l'affiche pas. Le coût stocké fait foi (décision 4, déjà tranché en story 2, passe 1).
+- Écart développeur `--detail` · validé : A4 ne demande l'agent OpenCode dans `agent_type` que « si `bilan_detail` l'accepte ». Or `bd.construire` chiffre au tarif Claude et exige `fichier`. Vérifié par exécution : un bilan OpenCode seul avec `--detail` aboutit (code 0).
+- Pre-existing · low : Codex reste absent de `couverture_modeles` (oubli de la 0.25.0, hors périmètre).
+- Nit · low · orchestrateur (écart 3) · corrigé : en console, « Impact non estimé (absent d'EcoLogits) » était trompeur pour OpenCode, dont l'impact n'est pas encore calculé (story 4a), même pour un modèle connu d'EcoLogits. La cause affichée est désormais « non calculé pour OpenCode », ou « absent d'EcoLogits ou non calculé pour OpenCode » en bilan mixte. La page était déjà neutre (« Impact non estimé pour … tokens ») et `p-opencode` le dit. Test `test_console_impact_opencode_non_calcule_pas_absent_d_ecologits`.
+- Vérifié sans constat : mois sans session OpenCode (JSON et pages identiques, test), base absente seule (code 1) ou en bilan mixte (source écartée), fusion par clé (source, modèle), coût des blocs égal au total de `resume.md` (oracle écrit à la main : 0,01 + 0,00425), `couverture` recalculée après l'ajout des blocs OpenCode (elle ne peut que grandir).
+- Complexité : 0 constat (`_parts_retenues` et `par_modele` linéaires, `sommer_blocs` en dictionnaire).
+
 ## Réalisation
 
 ### Story 2 (2026-12-10) : coût et analyse par projet, en revue
@@ -400,7 +415,7 @@ Périmètre : correctifs de la passe 1 (`git diff 7b659c7 c6cd78b`). Aucun const
   Revue passe 1 : aligné sur la fonction de coût d'OpenCode 2.4.5 (lue dans `opencode-cli.exe`) : `context.gte` lu comme `gt`, paliers communs aux deux côtés, `cache.explicit.write` en repli, unité autre que `token` = prix absent, TTL sans `5m` = première valeur du catalogue.
 - Report story 4a : l'impact reste `null`.
 
-### Story 3 (2026-12-10) : bilan mensuel et page, en revue
+### Story 3 (2026-12-10) : bilan mensuel et page, revue passe 1 faite
 
 `bilan_tokens.py --opencode [base]` branché comme Codex (`SOURCES_PAGE`, étiquette, mois UTC, `bilan["opencode"]`, marques partielles), page fr/en/de (`p-opencode` dans le gabarit, deux phrases au catalogue en/de). Choix et écarts :
 

@@ -838,7 +838,7 @@ if((BILAN.sources||[]).includes("codex")){
 }
 // --- OpenCode : coût stocké par OpenCode, impact non calculé ; null exclu des totaux ---
 if((BILAN.sources||[]).includes("opencode")){
-  const sansCout=BILAN.modeles.filter(m=>m.source==="opencode"&&m.cout==null).map(m=>m.modele);
+  const sansCout=BILAN.modeles.filter(m=>m.source==="opencode"&&m.cout==null).map(m=>esc(m.modele));
   const p=document.getElementById("p-opencode");p.hidden=false;
   p.innerHTML=`<b>⚠️ OpenCode.</b> Coût OpenCode : lu dans la base d'OpenCode (coût stocké par message), contrôlé par un recalcul sur le catalogue models.dev.`
     +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
