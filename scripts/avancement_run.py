@@ -31,7 +31,9 @@ DOSSIER = Path("_bmad-output") / "implementation-artifacts"
 # Identifiant de story « 17.5 » ou à suffixe lettre « 17.5b » ; ni « v0.3.0 » ni « 17.5bis » ne sont des identifiants.
 # Run hors epics : « C1 », « O4a », « E1b » (hors « v14 », « #12 », « a1b2c3d »).
 ID_NUM = re.compile(r"(?<![\w.])\d+\.\d+[a-z]?(?!\w|\.\d)")
-ID = re.compile(ID_NUM.pattern + r"|(?<![\w.#/-])[A-Z]{1,3}\d+[a-z]?(?!\w)")
+# Palier : « P1.0 », « P1.9b » (préfixe lettres, numéro, point, numéro), prioritaire sur « P1 ».
+ID = re.compile(ID_NUM.pattern + r"|(?<![\w.#/-])[A-Z]{1,3}\d+\.\d+[a-z]?(?!\w|\.\d)"
+                r"|(?<![\w.#/-])[A-Z]{1,3}\d+[a-z]?(?!\w|\.\d)")
 HORS_EPIC = -1  # epic des stories hors epics (l'Epic 0 existe)
 FENETRE_SUIVI_H = 12.0  # lignes du journal « récentes » pour le contrôle de suivi incomplet
 FENETRE_H = 3.0
@@ -92,6 +94,8 @@ def ids_statut(statuts: dict[str, str]) -> dict[str, str]:
         m = re.match(r"(\d+)-(\d+)([a-z]?)-", cle)
         if m:
             sortie[f"{m[1]}.{m[2]}{m[3]}"] = val
+        elif m := re.match(r"([A-Za-z]{1,3})(\d+)-(\d+)([a-z]?)-", cle):
+            sortie[f"{m[1].upper()}{m[2]}.{m[3]}{m[4]}"] = val
         elif m := re.match(r"([A-Za-z]{1,3})(\d+)([a-z]?)-", cle):
             sortie[f"{m[1].upper()}{m[2]}{m[3]}"] = val
     return sortie
@@ -111,6 +115,13 @@ def ids_perimetre(texte: str) -> list[str]:
     ids = set(ID.findall(texte))
     for m in re.finditer(r"\b(\d+)\.(\d+)\s+à\s+\1\.(\d+)\b", texte):
         ids |= {f"{m[1]}.{n}" for n in range(int(m[2]), int(m[3]) + 1)}
+    # plage pointée à préfixe : « P1.0 à P1.9 » (même préfixe et même palier)
+    for m in re.finditer(r"(?<![\w.#/-])([A-Z]{1,3})(\d+)\.(\d+)\s+à\s+\1(\d+)\.(\d+)(?!\w|\.\d)", texte):
+        if m[2] == m[4]:
+            ids |= {f"{m[1]}{m[2]}.{n}" for n in range(int(m[3]), int(m[5]) + 1)}
+        else:
+            print(f"avertissement : plage « {m[0]} » non développée (paliers différents), extrémités seules",
+                  file=sys.stderr)
     # plage alphanumérique : « C1 à C9 » ; avec suffixe, seule « O4a à O4c » (même numéro) est développée
     for m in re.finditer(r"(?<![\w.#/-])([A-Z]{1,3})(\d+)([a-z]?)\s+à\s+\1(\d+)([a-z]?)(?!\w)", texte):
         pre, n1, s1, n2, s2 = m[1], int(m[2]), m[3], int(m[4]), m[5]
@@ -123,9 +134,15 @@ def ids_perimetre(texte: str) -> list[str]:
     return sorted(ids - exclus, key=cle_id)
 
 
+def rattacher(sid: str, connus: set[str]) -> str:
+    """« E12.3 » inconnu, mais « E12 » story connue : sous-numéro d'une story à préfixe, ramené à la story."""
+    m = re.fullmatch(r"([A-Z]{1,3}\d+)\.\d+[a-z]?", sid)
+    return m[1] if m and sid not in connus and m[1] in connus else sid
+
+
 def ids_deps(texte: str, connus: set[str]) -> set[str]:
     """Dépendances d'une cellule : numériques telles quelles, alphanumériques seulement si ce sont des stories du run."""
-    return {i for i in ID.findall(texte) if est_numerique(i) or i in connus}
+    return {j for i in ID.findall(texte) if est_numerique(j := rattacher(i, connus)) or j in connus}
 
 
 def cellules(ligne: str) -> list[str]:
@@ -162,9 +179,12 @@ def lire_plan(texte: str) -> dict:
                 brief = ligne.strip("# ").lower().startswith("brief")
             continue
         if brief or not ligne.startswith("|"):
-            m = None if brief else re.match(r"-\s+([A-Z]{1,3}\d+[a-z]?)\s*:\s*(.+)", ligne)
-            if m:  # liste de titres sous la table des vagues : « - C1 : titre »
-                plan["titres"][m[1]] = m[2].strip()
+            # liste de titres sous la table des vagues : « - C1 : titre », ou en gras « - **P1.0 ★** titre » ou « - **C1 :** titre »
+            # (sans gras, le « : » reste exigé : « - W3 garde la règle » est de la prose)
+            m = None if brief else re.match(r"-\s+(?:\*\*([A-Z]{1,3}\d+(?:\.\d+)?[a-z]?)\s*★?\s*:?\s*\*\*\s*:?"
+                                            r"|([A-Z]{1,3}\d+(?:\.\d+)?[a-z]?)\s*★?\s*:)\s*(.+)", ligne)
+            if m:
+                plan["titres"].setdefault(m[1] or m[2], m[3].strip())  # le premier compte (prose en gras plus bas)
             continue
         c = cellules(ligne)
         if len(c) >= 2 and "Dans le run" in c[0] and re.search(r"\bStories?\b", c[1]):
@@ -345,12 +365,13 @@ def commits_git(projet: Path) -> list[tuple[str, datetime, str]]:
 
 # ----------------------------------------------------------------------------- horodatage
 
-def dater(evts: list[dict], commits: list[tuple[str, datetime, str]], repli: datetime | None) -> None:
+def dater(evts: list[dict], commits: list[tuple[str, datetime, str]], repli: datetime | None,
+          connus: set[str] | None = None) -> None:
     """Renseigne ``t`` et ``source`` : journal > suivi du run > commit cité > interpolation > mtime."""
     suivi: dict[str, datetime] = {}
     for _, d, sujet in commits:
         if "suivi du run" in sujet and "fusionn" in sujet:
-            for sid in ID.findall(sujet):
+            for sid in (rattacher(i, connus or set()) for i in ID.findall(sujet)):
                 suivi[sid] = min(d, suivi.get(sid, d))  # le plus ancien (le suivi initial)
     par_hash = {h: d for h, d, _ in commits}
     for e in evts:
@@ -459,11 +480,16 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
     texte = fichier_plan.read_text(encoding="utf-8")
     plan = lire_plan(texte)
     statuts_bruts = lire_statuts(fichier_statut)
-    statuts = ids_statut(statuts_bruts)
+    vagues_ids = {x for v in plan["vagues"].values() for x in v}
+    # « c1-2-slug » lu C1.2 ; si le plan ne connaît que C1, c'est C1 (slug commençant par un chiffre)
+    statuts = {rattacher(k, vagues_ids): v for k, v in ids_statut(statuts_bruts).items()}
     maj = lire_maj(fichier_statut)
     evts = lire_journal(texte)
+    connus = {x for v in plan["vagues"].values() for x in v} | set(statuts)
+    for e in evts:
+        e["stories"] = [rattacher(x, connus) for x in e["stories"]]
     repli = datetime.fromtimestamp(fichier_plan.stat().st_mtime)
-    dater(evts, commits_git(projet), repli)
+    dater(evts, commits_git(projet), repli, connus)
 
     par_story = par_story_evts(evts)
     futures_commit = lignes_apres_commit(projet, fichier_plan, evts)
@@ -620,8 +646,8 @@ def cle_id(sid: str) -> tuple[int, int, str, str, int, str]:
         a, b = sid.split(".")
         n, lettre = re.fullmatch(r"(\d+)([a-z]?)", b).groups()
         return int(a), int(n), lettre, "", 0, ""
-    m = re.fullmatch(r"([A-Z]+)(\d+)([a-z]?)", sid)
-    return (10**6, 0, "", m[1], int(m[2]), m[3]) if m else (10**6, 0, "", sid, 0, "")
+    m = re.fullmatch(r"([A-Z]+)(\d+)(?:\.(\d+))?([a-z]?)", sid)
+    return (10**6, 0, "", m[1], int(m[2]) * 10**4 + int(m[3] or 0), m[4]) if m else (10**6, 0, "", sid, 0, "")
 
 
 def rythme_observe(stories: dict, maintenant: datetime, evts: list[dict]) -> dict:
@@ -851,10 +877,14 @@ def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None =
     """Titres des epics et des stories depuis epics.md ; à défaut, le slug des clés de sprint-status."""
     epics: dict[int, str] = {}
     stories: dict[str, str] = {}
+    vagues_ids = {x for v in (plan or {}).get("vagues", {}).values() for x in v}
     for cle in statuts_bruts:
         m = re.match(r"(\d+)-(\d+)([a-z]?)-(.+)", cle)
         if m:
             stories[f"{m[1]}.{m[2]}{m[3]}"] = m[4].replace("-", " ")
+        elif (m := re.match(r"([A-Za-z]{1,3})(\d+)-(\d+)([a-z]?)-(.+)", cle)) \
+                and rattacher(sid := f"{m[1].upper()}{m[2]}.{m[3]}{m[4]}", vagues_ids) == sid:
+            stories[sid] = m[5].replace("-", " ")
         elif m := re.match(r"([A-Za-z]{1,3})(\d+)([a-z]?)-(.+)", cle):
             stories[f"{m[1].upper()}{m[2]}{m[3]}"] = m[4].replace("-", " ")
     fichier = projet / "_bmad-output" / "planning-artifacts" / "epics.md"
