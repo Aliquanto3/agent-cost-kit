@@ -1,6 +1,6 @@
 ---
 title: "agent-cost-kit 0.28.0 : prise en charge comportementale de Vibe (agents, efforts, installation, banc)"
-status: proposée (plan validé le 2026-12-10 : cible Desktop + CLI ; banc léger d'abord ; run pilote auto-hébergé sur agent-cost-kit ; relue contre le dépôt le 2026-12-10, 13 corrections ; essais de la story 1 joués le 2026-12-10 en session Vibe Desktop ; renumérotée 0.28.0, la 0.27.0 étant laissée à la PR 61 ; revue passe 1 du 2026-12-10, SHA revu ff48c6b, CI verte : 2 Important corrigés)
+status: proposée (plan validé le 2026-12-10 : cible Desktop + CLI ; banc léger d'abord ; run pilote auto-hébergé sur agent-cost-kit ; relue contre le dépôt le 2026-12-10, 13 corrections ; essais de la story 1 joués le 2026-12-10 en session Vibe Desktop ; renumérotée 0.28.0, la 0.27.0 étant laissée à la PR 61 ; revue passe 1 du 2026-12-10, SHA revu ff48c6b, CI verte : 2 Important corrigés ; passe 2 du 2026-12-10, SHA revu 153a946, CI verte : 1 Important corrigé)
 date: 2026-12-10
 source: "Vibe : skill de référence vibe:vibe relu le 2026-12-10 (subagents TOML, thinking par [[models]], hooks.toml, plugins natifs Agent Plugins 1.0) ; catalogue modèles de la session (mistral-large-4-0, zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017) ; demande d'Anaël du 2026-12-10 ; cadrage de session consigné"
 ---
@@ -178,3 +178,15 @@ Relecture Claude Code (Opus 5.5) avec second avis, vérifiée contre la skill de
 - Écarté : worktree protégé par consigne seulement — accepté par la spec, comme côté Claude Code.
 
 Décision : les deux constats Important sont corrigés ; une passe de revue sur le correctif reste à jouer.
+
+### Passe 2 (2026-12-10, SHA revu 153a946, CI verte)
+
+Relecture Claude Code (Opus 5.5) du delta `ff48c6b..153a946`, avec second avis (Haiku).
+
+- Important, medium, second avis 1 : `dev-story.toml` sans `max_timeout_seconds`, alors que `dev-story` lance la suite complète et attend la CI (`gh run watch --interval 60`) : plafond par défaut de Vibe, commande longue coupée. Constat nouveau (le 600 s de passe 1 ne visait que le reviewer, seul à le porter). Corrigé : tables `[tools.bash]` et `[tools.git_bash]` à 600 s dans `dev-story.toml`, `test_agent_structure` les contrôle pour `dev-story` et `reviewer`.
+- Nit, low, second avis 2 : la ligne « Corrigé » du constat high de passe 1 ne cite que le reviewer pour le délai. Traité par la ligne précédente (dev-story désormais couvert) ; passe 1 laissée telle quelle.
+- Report (story 2), second avis 3 : tolérance de Vibe à un nom d'outil absent de la session (`git_bash` hors Windows natif, `bash` sous Windows natif à outils gérés), ni vérifiable ici (pas de `vibe` sur le poste de revue ni en CI). À vérifier au spawn réel de la story 2, sur les deux variantes si possible : l'agent démarre sans `subagent_type_rejected` ni avertissement, et son shell répond.
+- Vérifié sans défaut : `bash` et `git_bash` dans les quatre `enabled_tools` ; `second-avis` et `lookup` sans `edit`/`write_file` ; `OUTILS_AGENTS` exact ; référence à `docs/banc-vibe.md` retirée ; TOML valides (`tomllib`).
+- Écart local attendu, pas un constat : `test_parite_corps[lookup]` échoue sur le poste à cause d'une modification non commitée de `agents/lookup.md` par une autre session ; la parité vaut sur l'état commité (CI).
+
+Décision : constat Important corrigé dans la passe ; correctif mécanique et couvert par le test, pas de passe 3 nécessaire sauf CI rouge.

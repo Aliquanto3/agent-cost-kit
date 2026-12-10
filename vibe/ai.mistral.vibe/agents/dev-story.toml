@@ -32,3 +32,9 @@ Livrables :
 
 Rapport final, 5 lignes au plus : statut, SHA du commit, tests, reports, fichiers principaux.
 '''
+
+[tools.bash]
+max_timeout_seconds = 600.0
+
+[tools.git_bash]
+max_timeout_seconds = 600.0

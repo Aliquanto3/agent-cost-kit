@@ -88,7 +88,7 @@ def test_agent_structure(nom):
     assert len(donnees["instructions"]) <= 65536
     assert donnees["disabled_skills"] == ["*"]
     assert donnees["enabled_tools"] == OUTILS_AGENTS[nom]
-    if nom == "reviewer":
+    if nom in ("dev-story", "reviewer"):  # suite complète, gh run watch
         for shell in ("bash", "git_bash"):
             assert donnees["tools"][shell]["max_timeout_seconds"] == 600.0
 
