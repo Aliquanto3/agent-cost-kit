@@ -262,8 +262,8 @@
       "nf(v/1e9,2)+\" B\""
     ],
     [
-      "function usd(v){if(v===0)return \"0 $\";if(v<0.01)return \"< 0,01 $\";return nf(v,v>=100?0:2)+\" $\";}",
-      "function usd(v){if(v===0)return \"$0\";if(v<0.01)return \"< $0.01\";return \"$\"+nf(v,v>=100?0:2);}"
+      "function usd(v){if(v==null||Number.isNaN(v))return INDISPO;if(v===0)return \"0 $\";if(v<0.01)return \"< 0,01 $\";return nf(v,v>=100?0:2)+\" $\";}",
+      "function usd(v){if(v==null||Number.isNaN(v))return INDISPO;if(v===0)return \"$0\";if(v<0.01)return \"< $0.01\";return \"$\"+nf(v,v>=100?0:2);}"
     ],
     [
       "nf(100*v/t,v/t<0.01?1:0)+\" %\"",
@@ -398,8 +398,8 @@
       "const parts=[[\"♻️ Cache read\",TOTAL.cLu,\"var(--cat-1)\"],[\"✍️ Cache write\",TOTAL.cEc,\"var(--cat-2)\"],[\"📤 Output\",TOTAL.cOut,\"var(--cat-3)\"],[\"🆕 Uncached input\",TOTAL.cIn,\"var(--cat-4)\"]];"
     ],
     [
-      "style=\"fill:var(--texte)\">${nf(TOTAL.cTot)} $</text>",
-      "style=\"fill:var(--texte)\">$${nf(TOTAL.cTot)}</text>"
+      "style=\"fill:var(--texte)\">${TOTAL.cTot==null?INDISPO:nf(TOTAL.cTot)+\" $\"}</text>",
+      "style=\"fill:var(--texte)\">${TOTAL.cTot==null?INDISPO:\"$\"+nf(TOTAL.cTot)}</text>"
     ],
     [
       "style=\"fill:var(--texte-attenue)\">équivalent API</text>",
@@ -584,6 +584,30 @@
     [
       "Impact non estimé pour ${tok(i.tokens)} tokens",
       "Environmental impact not estimated for ${tok(i.tokens)} tokens"
+    ],
+    [
+      "const INDISPO=\"indisponible\";",
+      "const INDISPO=\"unavailable\";"
+    ],
+    [
+      "`<b>⚠️ Codex.</b> Coût Codex : équivalent aux tarifs API OpenAI publics, pas le montant facturé par l'abonnement Codex.`",
+      "`<b>⚠️ Codex.</b> Codex cost: equivalent at public OpenAI API prices, not the amount billed by the Codex subscription.`"
+    ],
+    [
+      "` Grille <code>${esc(grilles[0].tarif.grille)}</code>, vérifiée le ${esc(grilles[0].tarif.verifie_le)}.`",
+      "` Price table <code>${esc(grilles[0].tarif.grille)}</code>, checked on ${esc(grilles[0].tarif.verifie_le)}.`"
+    ],
+    [
+      "` Coût indisponible pour ${sansCout.join(\", \")}, exclu des totaux.`",
+      "` Cost unavailable for ${sansCout.join(\", \")}, left out of the totals.`"
+    ],
+    [
+      "` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M tokens non ventilés (total sans détail par catégorie, sessions anciennes), exclus du coût et de l'impact.`",
+      "` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M tokens without a breakdown (total only, no per-category detail, older sessions), left out of cost and impact.`"
+    ],
+    [
+      "` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`",
+      "` Environmental impact not computed for Codex: no method in the kit has the parameters of these models.`"
     ]
   ],
   "autorises": [

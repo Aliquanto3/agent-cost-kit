@@ -506,6 +506,7 @@ tr.me td.name{padding-left:30px;color:var(--texte-attenue);font-weight:500}
       <h1 id="h1">Ce mois-ci, <em id="h-in">—</em> de tokens lus pour <em id="h-out">—</em> écrits</h1>
       <p class="sub" id="sub"></p>
       <div class="kpis" id="kpis"></div>
+      <p class="hint" id="p-codex" hidden></p>
     </div>
     <div class="donut-card">
       <h3>💵 Où part l'argent ?</h3>
@@ -653,6 +654,8 @@ const BILAN=/*__BILAN__*/null;
 
 // Échappement des textes venus du JSON (chemin, nom de machine, identifiant de modèle) avant innerHTML.
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);}
+// Coût ou impact null (bloc Codex sans tarif ni méthode) : affiché « indisponible », jamais compté comme 0.
+const INDISPO="indisponible";
 // --- Dérivation du nom et de la couleur d'affichage depuis l'identifiant du modèle ---
 const COULEURS_FAMILLE={opus:"var(--cat-1)",sonnet:"var(--cat-3)",haiku:"var(--cat-2)",fable:"var(--cat-4)",mythos:"var(--cat-6)",hydrogen:"var(--cat-2)",neon:"var(--cat-5)",argon:"var(--cat-4)",carbon:"var(--cat-1)"};
 function nomAffiche(id){
@@ -673,29 +676,25 @@ const MOIS_FR=["janvier","février","mars","avril","mai","juin","juillet","août
 function moisTexte(aaaa_mm){const[a,m]=aaaa_mm.split("-");return`${MOIS_FR[+m-1]} ${a}`;}
 function jourMoisAnnee(iso){const d=new Date(iso);return{jour:d.getUTCDate(),mois:d.getUTCMonth(),annee:d.getUTCFullYear()};}
 
-const flat=d=>{const na=nomAffiche(d.modele);return{nom:na.nom,col:na.col,prixConnu:d.prix_connu!==false,impactConnu:d.impact_connu!==false,appels:d.appels,entree:d.entree,e5:d.ecrit_5m,e1:d.ecrit_1h,lu:d.lu,
+const flat=d=>{const na=nomAffiche(d.modele),c=d.cout,i=d.impact;return{nom:na.nom,col:na.col,prixConnu:d.prix_connu!==false,impactConnu:d.impact_connu!==false,appels:d.appels,entree:d.entree,e5:d.ecrit_5m,e1:d.ecrit_1h,lu:d.lu,
   inTot:d.entree+d.ecrit_5m+d.ecrit_1h+d.lu,outDecl:d.sortie_declaree,out:d.sortie,
-  cIn:d.cout.entree,cEc:d.cout.ecriture,cLu:d.cout.lecture,cOut:d.cout.sortie,
-  cTot:d.cout.entree+d.cout.ecriture+d.cout.lecture+d.cout.sortie,cSansCache:d.cout_sans_cache,
-  gwp:d.impact.gwp_gco2e,nrj:d.impact.energie_wh,eau:d.impact.eau_l,pe:d.impact.pe_mj,adpe:d.impact.adpe_mgsbe};};
-const sommer=lignes=>lignes.reduce((t,r)=>{for(const k in r){if(k==="nom"||k==="col"||k==="prixConnu"||k==="impactConnu")continue;
+  cIn:c?c.entree:null,cEc:c?c.ecriture:null,cLu:c?c.lecture:null,cOut:c?c.sortie:null,
+  cTot:c?c.entree+c.ecriture+c.lecture+c.sortie:null,cSansCache:c?d.cout_sans_cache:null,
+  gwp:i?i.gwp_gco2e:null,nrj:i?i.energie_wh:null,eau:i?i.eau_l:null,pe:i?i.pe_mj:null,adpe:i?i.adpe_mgsbe:null};};
+const sommer=lignes=>lignes.reduce((t,r)=>{for(const k in r){if(k==="nom"||k==="col"||k==="prixConnu"||k==="impactConnu"||r[k]==null)continue;
   t[k]=Array.isArray(r[k])?(t[k]||[0,0]).map((v,i)=>v+r[k][i]):(t[k]||0)+r[k];}return t;},{nom:"Total",prixConnu:!lignes.length||lignes.some(r=>r.prixConnu),impactConnu:!lignes.length||lignes.some(r=>r.impactConnu)});
 
 const ROWS=BILAN.modeles.map(flat);
 const TOTAL=sommer(ROWS);
 const MACHINES=Array.isArray(BILAN.machines)?BILAN.machines:[BILAN.machine];
 const MULTI=MACHINES.length>1;
-const MACHINE_ROWS=MULTI&&Array.isArray(BILAN.par_machine)?BILAN.par_machine.map(m=>({nom:"💻 "+esc(m.machine),col:"var(--neutre)",prixConnu:true,impactConnu:true,appels:m.appels,entree:m.entree,e5:m.ecrit_5m,e1:m.ecrit_1h,lu:m.lu,
-  inTot:m.entree+m.ecrit_5m+m.ecrit_1h+m.lu,outDecl:m.sortie_declaree,out:m.sortie,
-  cIn:m.cout.entree,cEc:m.cout.ecriture,cLu:m.cout.lecture,cOut:m.cout.sortie,
-  cTot:m.cout.entree+m.cout.ecriture+m.cout.lecture+m.cout.sortie,cSansCache:m.cout_sans_cache,
-  gwp:m.impact.gwp_gco2e,nrj:m.impact.energie_wh,eau:m.impact.eau_l,pe:m.impact.pe_mj,adpe:m.impact.adpe_mgsbe})):[];
+const MACHINE_ROWS=MULTI&&Array.isArray(BILAN.par_machine)?BILAN.par_machine.map(m=>({...flat({...m,modele:""}),nom:"💻 "+esc(m.machine),col:"var(--neutre)"})):[];
 
 const nf=(v,d=0)=>v.toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d});
 function tok(v){if(v>=1e9)return nf(v/1e9,2)+" Md";if(v>=1e6)return nf(v/1e6,v>=1e8?0:1)+" M";if(v>=1e4)return nf(v/1e3,0)+" k";return nf(v);}
-function usd(v){if(v===0)return "0 $";if(v<0.01)return "< 0,01 $";return nf(v,v>=100?0:2)+" $";}
+function usd(v){if(v==null||Number.isNaN(v))return INDISPO;if(v===0)return "0 $";if(v<0.01)return "< 0,01 $";return nf(v,v>=100?0:2)+" $";}
 function sig(v){if(v===0)return "0";if(v>=100)return nf(v,0);if(v>=1)return nf(v,1);return v.toLocaleString("fr-FR",{maximumSignificantDigits:2});}
-const rng=(a,k=1)=>sig(a[0]/k)+" – "+sig(a[1]/k);
+const rng=(a,k=1)=>a==null?INDISPO:sig(a[0]/k)+" – "+sig(a[1]/k);
 const pct=(v,t)=>t?nf(100*v/t,v/t<0.01?1:0)+" %":"";
 
 const GROUPS=[
@@ -711,7 +710,7 @@ const GROUPS=[
     {h:"🧾 Déclaré",u:"tokens dans les transcriptions",f:r=>tok(r.outDecl)},
     {h:"🔍 Sous-déclaration",u:"réestimé vs déclaré",f:r=>r.outDecl?"+"+nf(100*(r.out/r.outDecl-1))+" %":"—"}]},
   {id:"cost",label:"💵 COÛT API",cls:"c-cost",cols:[
-    {h:"💵 Coût",u:"$ · part du total",f:r=>r.prixConnu?usd(r.cTot)+(r.nom==="Total"?"":'<span class="share">'+pct(r.cTot,TOTAL.cTot)+"</span>"):"—",sum:1},
+    {h:"💵 Coût",u:"$ · part du total",f:r=>r.prixConnu?usd(r.cTot)+(r.nom==="Total"||r.cTot==null?"":'<span class="share">'+pct(r.cTot,TOTAL.cTot)+"</span>"):"—",sum:1},
     {h:"🆕 Input",u:"$",f:r=>r.prixConnu?usd(r.cIn):"—"},
     {h:"✍️ Écriture cache",u:"$",f:r=>r.prixConnu?usd(r.cEc):"—"},
     {h:"♻️ Lecture cache",u:"$",f:r=>r.prixConnu?usd(r.cLu):"—"},
@@ -775,7 +774,7 @@ document.getElementById("kpis").innerHTML=[
   ["in","📥",tok(TOTAL.inTot),"tokens d'input traités"],
   ["out","📤",tok(TOTAL.out),"tokens d'output"],
   ["cost","💵",TOTAL.prixConnu?usd(TOTAL.cTot):"—","équivalent API"],
-  ["co2","🌍",TOTAL.impactConnu?rng(TOTAL.gwp,1000)+" kg":"—","CO2e estimés"]
+  ["co2","🌍",!TOTAL.impactConnu?"—":(TOTAL.gwp?rng(TOTAL.gwp,1000)+" kg":INDISPO),"CO2e estimés"]
 ].map(([c,i,v,l])=>`<div class="kpi ${c}"><span class="ico">${i}</span><b>${v}</b><span>${l}</span></div>`).join("");
 
 // Anneau de répartition du coût (r = 15,915 : circonférence de 100).
@@ -783,7 +782,7 @@ const parts=[["♻️ Lecture cache",TOTAL.cLu,"var(--cat-1)"],["✍️ Écritur
 let off=25,svg='<circle cx="21" cy="21" r="15.915" fill="none" stroke-width="6" style="stroke:var(--trait)"/>';
 for(const [,v,c] of parts){const p=TOTAL.cTot?100*v/TOTAL.cTot:0;if(p<0.05)continue;
   svg+=`<circle cx="21" cy="21" r="15.915" fill="none" style="stroke:${c}" stroke-width="6" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${off}"/>`;off-=p;}
-svg+=`<text x="21" y="20.5" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="6" style="fill:var(--texte)">${nf(TOTAL.cTot)} $</text><text x="21" y="26" text-anchor="middle" font-family="system-ui,sans-serif" font-size="3" style="fill:var(--texte-attenue)">équivalent API</text>`;
+svg+=`<text x="21" y="20.5" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="6" style="fill:var(--texte)">${TOTAL.cTot==null?INDISPO:nf(TOTAL.cTot)+" $"}</text><text x="21" y="26" text-anchor="middle" font-family="system-ui,sans-serif" font-size="3" style="fill:var(--texte-attenue)">équivalent API</text>`;
 document.getElementById("donut").innerHTML=svg;
 document.getElementById("legend").innerHTML=parts.map(([l,v,c])=>`<div><i style="background:${c}"></i><span>${l}</span><b>${usd(v)}</b></div>`).join("");
 
@@ -825,6 +824,16 @@ if(BILAN.couverture){
 document.getElementById("p-limite").innerHTML=MULTI
   ?`Plusieurs PC consolidés : ${esc(MACHINES.join(", "))}.`
   :`Ce PC uniquement (<b>${esc(BILAN.machine)}</b>) ; consolidez avec d'autres PC via <code>--fusionner</code>.`;
+// --- Codex : coût en équivalent aux tarifs API OpenAI, impact non calculé ; null exclu des totaux ---
+if((BILAN.sources||[]).includes("codex")){
+  const sansCout=ROWS.filter(r=>r.cTot==null).map(r=>r.nom),grilles=BILAN.modeles.filter(m=>m.source==="codex"&&m.tarif);
+  const p=document.getElementById("p-codex");p.hidden=false;
+  p.innerHTML=`<b>⚠️ Codex.</b> Coût Codex : équivalent aux tarifs API OpenAI publics, pas le montant facturé par l'abonnement Codex.`
+    +(grilles.length?` Grille <code>${esc(grilles[0].tarif.grille)}</code>, vérifiée le ${esc(grilles[0].tarif.verifie_le)}.`:"")
+    +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
+    +((BILAN.codex||{}).tokens_non_ventiles?` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M tokens non ventilés (total sans détail par catégorie, sessions anciennes), exclus du coût et de l'impact.`:"")
+    +` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`;
+}
 
 // --- Pied de page ---
 const genere=new Date(BILAN.genere_le);
