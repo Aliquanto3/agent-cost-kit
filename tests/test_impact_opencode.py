@@ -141,9 +141,11 @@ def test_modele_local_ollama_formule_locale_calculee_a_la_main(base):
     chemin = une_session(base, "qwen3:4b", provider="ollama")
     bloc = blocs_de(chemin, mix="USA")["ollama/qwen3:4b"]  # --mix USA ne s'applique pas au local : mix local FRA par défaut
     assert bloc["qualite"] == "local" and bloc["statut"]["impact"] == "calcule" and bloc["impact_cle"] is None
-    # Tokens : entrée + écriture 1370, lecture 5900, sortie 510 (voir test_profil_exact_formule_impactia...).
-    # Défauts : 200 W, 350 kgCO2e sur 5 ans, 30 tok/s en sortie, 400 tok/s en entrée.
-    d_min, d_max = 510 / 30 + 1370 / 400, 510 / 30 + (1370 + 5900) / 400  # 20,425 s et 35,175 s
+    # Revue 4b passe 1 : durée mesurée par appel (completed - created = 2,5 s pour l'assistant et la compaction) ; le reste
+    # (pas un appel : sortie 20, entrée 50, lecture 500) est estimé aux débits par défaut (30 tok/s sortie, 400 en entrée).
+    # Défauts : 200 W, 350 kgCO2e sur 5 ans.
+    d_min = 2.5 + 2.5 + 20 / 30 + 50 / 400  # 5,791 666... s
+    d_max = d_min + 500 / 400  # 7,041 666... s
     vie_s = 5 * 365.25 * 86400
     for i, d in enumerate((d_min, d_max)):
         e_kwh = d * 200 / 3600 / 1000
@@ -153,7 +155,8 @@ def test_modele_local_ollama_formule_locale_calculee_a_la_main(base):
         assert bloc["impact"]["pe_mj"][i] == pytest.approx(e_kwh * 9.3135, rel=1e-12)
         assert bloc["impact"]["adpe_mgsbe"][i] == pytest.approx(e_kwh * 4.858e-8 * 1e6, rel=1e-12)
     # Sans réseau, PUE ni bâtiment : l'énergie est exactement durée × P / 3600 (une formule hébergée ajouterait un PUE > 1).
-    assert bloc["impact"]["energie_wh"][0] == pytest.approx(20.425 * 200 / 3600, rel=1e-12)
+    assert bloc["impact"]["energie_wh"] == pytest.approx([0.32175925925925924, 0.3912037037037037], rel=1e-12)
+    assert bloc["appels_duree_mesuree"] == 2 and bloc["parametres_tag"] == {"total_md": 4.0, "actifs_md": None}
     # Mix local : --mix-local (paramètre), indépendant de --mix.
     usa = blocs_de(chemin, mix="FRA")
     mo._decoder_catalogue.cache_clear()
@@ -178,7 +181,11 @@ def test_parametres_par_defaut_affiches_comme_hypotheses(base):
     console = mo.lignes_console([bloc])
     assert any(l.startswith("OpenCode : modèles locaux (Ollama) : hypothèses par défaut") for l in console)
     assert not any("non estimé pour l'instant" in l for l in console)
-    assert "local : 1, non estimé : 0) ; 100.0% des tokens de sortie couverts." in console[-1]
+    assert any(l.endswith("local : 1, non estimé : 0) ; 100.0% des tokens de sortie couverts.") for l in console)
+    assert ("OpenCode : modèles locaux : durée d'inférence mesurée pour 2 appel(s) sur 2, le reste estimé par les débits par défaut "
+            "(même débit pour tout modèle).") in console
+    assert "impact local : duree mesuree pour 2 appel(s) sur 2, le reste estime par les debits par defaut" in bloc["statut"]["raisons"]
+    assert "parametres d'apres le tag : 4 Md au total, actifs non precises (affichage seulement)" in bloc["statut"]["raisons"]
 
 
 @pytest.mark.parametrize("local", [
@@ -540,3 +547,83 @@ def test_fusion_bilan_mixte_et_opencode_seul_normalise_sans_toucher_aux_blocs_op
     assert blocs["claude-opus-5-5"]["cout"] is not None and blocs["claude-opus-5-5"]["impact"] is not None
     assert sorted(fusion["modeles_sans_cout"]) == ["claude-inconnu-9", "openrouter/acme/absent"]
     assert fusion["couverture"]["impact_proxy"]["modeles"] == ["opencode/deepseek-v4.1-flash-free"]
+
+
+def _lignes_locales(base, temps):
+    """Un seul message assistant Ollama (entrée 1000, écriture 100, lecture 5000, sortie 300 + 100) au ``time`` donné."""
+    m = modele_de("ollama", "qwen3.6:35b-a3b")
+    base.session("s1aaaaaa-1111", agg=(1000, 300, 100, 5000, 100))
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 300, 100, 5000, 100, 0.0, model=m, time=temps))
+    avec_catalogue(base, CATALOGUE)
+    chemin = base.fini()
+    sessions, _ = mo.lire_sessions(chemin)
+    lignes = [a for s in sessions for a in mo.appels(s)]
+    mo.chiffrer(lignes, chemin)
+    return lignes
+
+
+T = 1_760_000_000_000
+
+
+@pytest.mark.parametrize(("temps", "mesuree"), [
+    ({"created": T, "completed": T + 12_000}, True),  # 12 s mesurées
+    ({"created": T, "completed": T}, False),  # durée nulle : estimée
+    ({"created": T, "completed": T + 1_800_001}, False),  # au-delà du plafond de 1800 s : estimée
+    ({"created": T}, False),  # completed absent (appel interrompu) : estimée
+    ({"created": T, "completed": T - 1000}, False),  # négative : estimée
+])
+def test_duree_mesuree_sinon_debits_par_defaut(base, temps, mesuree):
+    """Revue 4b passe 1 : la durée de la formule est celle de l'appel quand elle est valide, sinon l'estimation."""
+    bloc = mo.par_modele(_lignes_locales(base, temps))[0]
+    # Estimation à la main : 400 / 30 + 1100 / 400 = 16,083 333 s (bas) ; + 5000 / 400 = 28,583 333 s (haut).
+    attendu = [12.0, 12.0] if mesuree else [400 / 30 + 1100 / 400, 400 / 30 + 6100 / 400]
+    assert bloc["impact"]["energie_wh"] == pytest.approx([d * 200 / 3600 for d in attendu], rel=1e-12)
+    assert bloc["appels_duree_mesuree"] == (1 if mesuree else 0)
+    assert (f"impact local : duree mesuree pour {1 if mesuree else 0} appel(s) sur 1"
+            + ("" if mesuree else ", le reste estime par les debits par defaut")) in bloc["statut"]["raisons"]
+    # Le tag ne sert qu'à l'affichage : 35 Md au total, 3 Md actifs.
+    assert bloc["parametres_tag"] == {"total_md": 35.0, "actifs_md": 3.0}
+    assert "parametres d'apres le tag : 35 Md au total, 3 Md actifs (affichage seulement)" in bloc["statut"]["raisons"]
+
+
+@pytest.mark.parametrize(("modele", "attendu"), [
+    ("qwen3.6:35b-a3b", {"total_md": 35.0, "actifs_md": 3.0}),
+    ("qwen3.5:4b", {"total_md": 4.0, "actifs_md": None}),
+    ("deepseek-r1:1.5b", {"total_md": 1.5, "actifs_md": None}),
+    ("llama3.1:8b-instruct-q4_K_M", {"total_md": 8.0, "actifs_md": None}),
+    ("qwen3:30b-a3b-q4_K_M", {"total_md": 30.0, "actifs_md": 3.0}),
+    ("gemma3:latest", None), ("mixtral:8x7b", None), ("gemma3n:e4b", None), ("qwen3", None), ("x:3b-a5b", None), (None, None),
+])
+def test_parametres_du_tag(modele, attendu):
+    assert mo.parametres_tag(modele) == attendu
+
+
+def _deux_bilans_locaux(base, tmp_path, mix_a, mix_b):
+    base.session("s1aaaaaa-1111", agg=(1000, 300, 100, 5000, 100))
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 300, 100, 5000, 100, 0.0, model=modele_de("ollama", "qwen3:4b")))
+    avec_catalogue(base, CATALOGUE)
+    chemin = base.fini()
+    a = options(tmp_path, opencode=chemin, machine="pc1", mix_local=mix_a)
+    b = options(tmp_path, opencode=chemin, machine="pc2", mix_local=mix_b)
+    assert bt.commande_collecte(a) == 0 and bt.commande_collecte(b) == 0
+    from argparse import Namespace
+    return a, Namespace(fusionner=[str(a.out / f"{MOIS}-pc1.json"), str(b.out / f"{MOIS}-pc2.json")], out=tmp_path / "fusion")
+
+
+def test_fusion_refuse_des_mix_locaux_differents(base, tmp_path):
+    """Revue 4b passe 1 : FRA et USA ne se somment pas sous le libellé « mix FRA » du premier bilan."""
+    a, fusion = _deux_bilans_locaux(base, tmp_path, "FRA", "USA")
+    assert lire(a)["mix_local"] == "FRA"
+    with pytest.raises(SystemExit, match="Hypothèses locales OpenCode différentes"):
+        bt.commande_fusion(fusion)
+    assert not (tmp_path / "fusion").exists()
+
+
+def test_fusion_meme_mix_local_somme_et_garde_le_mix(base, tmp_path):
+    _, fusion = _deux_bilans_locaux(base, tmp_path, "USA", "USA")
+    assert bt.commande_fusion(fusion) == 0
+    consolide = json.loads((tmp_path / "fusion" / f"{MOIS}-consolide.json").read_text(encoding="utf-8"))
+    bloc = next(m for m in consolide["modeles"] if m.get("source") == "opencode")
+    assert consolide["mix_local"] == "USA" and bloc["hypotheses"]["mix_local"] == "USA" and bloc["qualite"] == "local"
+    assert bloc["appels_duree_mesuree"] == 2  # un appel mesuré (2,5 s) par machine
+    assert bloc["impact"]["energie_wh"] == pytest.approx([2 * 2.5 * 200 / 3600] * 2, rel=1e-12)

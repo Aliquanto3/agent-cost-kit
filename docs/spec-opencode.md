@@ -153,16 +153,19 @@ ni bâtiment industriel, et son nombre de GPU ne se divise pas par huit. Fonctio
 avec des valeurs par défaut documentées et surchargeables. Pas de réseau, pas de PUE, pas de WUE. Le mix local est
 réglé par `--mix-local`, `FRA` par défaut, et affiché dans le rapport.
 
-Les paramètres du modèle local viennent du tag (`qwen3.6:35b-a3b` → 3 B actifs) et, si Ollama répond, de
-`/api/show` (`general.parameter_count` : 4,33 B pour `qwen3.5:4b`). Cette requête est optionnelle, mise en cache dans
-le rapport, et ne bloque jamais l'analyse hors ligne.
+La durée est celle de l'appel mesurée par OpenCode (`time.completed − time.created`) quand elle est valide (finie,
+strictement positive, au plus 1 800 s) ; à défaut (appel interrompu, durée aberrante, reste non ventilé), elle est
+estimée par les débits par défaut du fichier d'impact, les mêmes pour tout modèle. Le bloc donne le nombre d'appels à
+durée mesurée. Les paramètres du modèle local sont lus dans le tag (`qwen3.6:35b-a3b` → 35 B, 3 B actifs ;
+`qwen3.5:4b` → 4 B, actifs non précisés), pour l'affichage seulement : aucune loi débit/paramètres sourcée ne permet
+de les faire entrer dans le calcul. `/api/show` (`general.parameter_count`) est reporté (revue 4b, passe 1).
 
 ## Cas particuliers
 
 | Cas | Coût | Impact | Traitement |
 |---|---|---|---|
 | Gratuit hébergé | 0 déclaré | non nul | `canonical_id` → proxy, drapeau `gratuit` + `proxy` |
-| Ollama local | 0 par construction | local | formule locale, `P_machine`, mix local, paramètres du tag ou d'`/api/show` |
+| Ollama local | 0 par construction | local | formule locale, `P_machine`, mix local, durée mesurée sinon débits par défaut ; tag affiché |
 | Ollama Cloud | prix du catalogue | datacenter | fournisseur distinct (`ollama-cloud`), ne pas le confondre avec `ollama` |
 | Prix absent | `null` | non estimé | exclu des totaux, listé dans les marques partielles |
 | Modèle inconnu du catalogue | `null` | non estimé | idem, aucune ligne à zéro |
@@ -436,6 +439,21 @@ Périmètre : correctif de la passe 2 (`git diff f6118e5 83c0091`). Dernière pa
 - Tests : test_impact_opencode, test_mesure_opencode, test_bilan_opencode, test_impact, test_mesurer_vibe : 137 passés. ruff sur les fichiers touchés : 5 alertes, toutes sur des lignes hors du diff (déjà présentes).
 - Complexité : 0 constat.
 
+### Story 4b, passe 1 (2026-12-10, SHA revu 4dacf90, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Base : rebasée sur master (7367892), aucun écart. Second avis (Haiku) repris point par point.
+
+- Important · medium · second avis 1 · corrigé : la fusion sommait des blocs locaux calculés en FRA et en USA sous les hypothèses (et le « mix FRA ») du premier bilan ; `mix_local` n'était pas dans le bilan. `bilan["mix_local"]` stocké à la collecte ; `commande_fusion` refuse des `hypotheses` locales différentes (mix ou paramètres de la machine), un bilan sans bloc local ne contraint rien. Tests `test_fusion_refuse_des_mix_locaux_differents`, `test_fusion_meme_mix_local_somme_et_garde_le_mix` (2 × 2,5 s × 200 W / 3600).
+- Important · medium · second avis 3 · corrigé : la durée mesurée (`duree_s`, extraite en story 1) n'entrait pas dans la formule locale, alors que la spec pose `E_IT = durée × P_machine / 3600`. Durée mesurée par appel si valide (0 < d ≤ 1 800 s), sinon débits par défaut. Test paramétré `test_duree_mesuree_sinon_debits_par_defaut` (12 s mesurées ; nulle, au-delà du plafond, absente, négative → 400/30 + 1100/400 = 16,083 s et + 5000/400) ; test à la main réaligné (2,5 + 2,5 + 20/30 + 50/400 = 5,7917 s, haut + 500/400).
+- Important · medium · second avis 2 · corrigé en partie, le reste en limite : débits identiques pour tout modèle. Avec la durée mesurée, le débit par défaut ne sert plus qu'en repli. Le tag est lu (`parametres_tag`) et affiché, sans entrer dans le calcul : aucune loi débit/paramètres sourcée, inventer un facteur d'échelle serait pire. Test `test_parametres_du_tag` (11 cas).
+- Important · medium · second avis 4 · corrigé : la couverture comptait le local comme couvert sans dire sur quelle base. `couverture()["local"]["appels_duree_mesuree"]`, ligne console et phrase `resume.md` « durée d'inférence mesurée pour n appel(s) sur m, le reste estimé par les débits par défaut (même débit pour tout modèle) ».
+- Nit · low · second avis 5 · corrigé : lignes 156-158 et table des cas particuliers réalignées (tag affiché, `/api/show` reporté, durée mesurée).
+- second avis 6 · rejeté : la phrase « Modèles locaux (Ollama) » du gabarit est traduite (catalogues en et de, `test_page_et_resume_affichent_les_hypotheses_locales`) ; vérifié sur des pages générées : aucune occurrence en en/de. Le seul texte français restant est la `note` de l'en-tête dans les données JSON embarquées, convention déjà en place pour toutes les sources.
+- Nit · low · revue · noté : la phrase des hypothèses (console, page) cite les débits par défaut sans préciser qu'ils ne servent qu'en repli ; la ligne de durée mesurée, ajoutée juste après en console et dans `resume.md`, le dit. La page n'a pas cette ligne (catalogues i18n à étendre, pas bloquant).
+- Report · `/api/show` : non implémenté (A7 : optionnel, testé par simulation seulement). Vérification à faire sur un poste avec Ollama : `general.parameter_count` de `qwen3.5:4b` (4,33 B attendu) contre `parametres_tag`.
+- Tests : test_impact_opencode, test_mesure_opencode, test_bilan_opencode, test_bilan_tokens, test_bilan_i18n, test_impact : 218 passés après correctifs. ruff sur les fichiers touchés : 5 alertes, identiques à la base (hors diff).
+- Complexité : 0 constat (parcours linéaires des lignes par bloc ; contrôle de fusion en O(blocs)).
+
 ## Réalisation
 
 ### Story 2 (2026-12-10) : coût et analyse par projet, en revue
@@ -474,9 +492,10 @@ Périmètre : correctif de la passe 2 (`git diff f6118e5 83c0091`). Dernière pa
 `mesure_opencode.py` : `parametres_locaux`, `calculer_impact_local`, `hypotheses_locales`, `libelle_hypotheses` ; `par_modele(..., mix_local, table)` ; `--mix-local` (défaut `FRA`) dans `mesurer_couts.py` et `bilan_tokens.py`. Choix et écarts :
 
 - Paramètres dans la section `local` de `impact-opencode.json` (A5, pas de seconde table), valeurs par défaut **hypothétiques, non mesurées** : `p_machine_w` 200 (poste de bureau avec GPU grand public sous charge), `fabrication_kgco2e` 350 (ordre de grandeur des analyses de cycle de vie publiées pour un poste fixe), `duree_vie_ans` 5, `sortie_tokens_par_s` 30, `entree_tokens_par_s` 400 (débits supposés d'un modèle de 4 à 35 Md quantifié sur GPU grand public). Aucune donnée réelle sur le poste (A7) : à surcharger dans le fichier.
-- Durée estimée : `sortie / sortie_tokens_par_s + entree / entree_tokens_par_s` (entrée + écriture du cache) pour la borne basse ; la borne haute y ajoute la lecture du cache comme entrée, comme la formule hébergée. Ni le tag ni `/api/show` ne modulent le débit : `/api/show` n'est pas implémenté (optionnel, aucun appel réseau), reporté ; les valeurs par défaut sont toujours utilisées.
+- Durée (revue passe 1) : par ligne, la durée mesurée de l'appel (`duree_s`, `time.completed − time.created`) si elle est finie, strictement positive et au plus `DUREE_LOCALE_MAX_S` = 1 800 s (au-delà : veille, outil bloqué), même valeur aux deux bornes. Sinon (et pour le reste non ventilé, qui n'est pas un appel), estimation `sortie / sortie_tokens_par_s + entree / entree_tokens_par_s` (entrée + écriture du cache) pour la borne basse, la borne haute y ajoutant la lecture du cache comme entrée. Le bloc porte `appels_duree_mesuree` (sommé par la fusion) ; `statut.raisons`, la console et `resume.md` donnent la part mesurée. Limite : la durée mesurée couvre tout l'intervalle du message (file d'attente, éventuellement l'exécution d'outils), donc plutôt un majorant.
+- Tag : `parametres_tag` (`qwen3.6:35b-a3b` → `{"total_md": 35, "actifs_md": 3}`, `4b` → actifs `null`, `latest`, `8x7b`, `e4b` → `null`), dans le bloc et `statut.raisons`, pour l'affichage seulement : aucune loi débit/paramètres sourcée, donc les débits par défaut sont les mêmes pour tout modèle (limite). `/api/show` n'est pas implémenté (aucun appel réseau), reporté.
 - `E_IT = durée × P_machine / 3600` ; GWP = `E_IT × mix + fabrication × durée / (durée de vie en s)` ; eau = énergie × WUE du mix (ni WUE de site, ni PUE) ; énergie primaire et ADPe = énergie × facteurs du mix, sans fabrication (le fichier ne donne que le GWP). La méthode (`--methode`) n'a pas d'effet sur le local.
-- Mix : `--mix-local` (défaut `FRA`), indépendant de `--mix`, affiché dans les hypothèses.
+- Mix : `--mix-local` (défaut `FRA`), indépendant de `--mix`, affiché dans les hypothèses et stocké dans le bilan (`mix_local`). La fusion refuse des blocs locaux aux hypothèses différentes (mix local ou paramètres de la machine), comme pour `--mix`.
 - Robustesse A4 : paramètre absent, texte, booléen, nul, négatif ou non fini, section `local` absente ou mal formée, mix inconnu : `impact` `null`, `qualite` `non_estime`, raison « parametre local absent ou invalide (noms) » dans `statut.raisons` ; jamais d'exception.
 - Couverture : un bloc local avec impact a `qualite = local` et entre dans la part couverte (profil + proxy + local) ; `impact_non_estime` ne regroupe plus que les blocs sans impact (« ni profil ni famille, ou paramètre local invalide »). Libellés réalignés (console, `resume.md`, page).
 - Hypothèses : champ `hypotheses` du bloc local (conservé par la fusion), affichées en console, dans `resume.md` et sur la page (fr, en, de).

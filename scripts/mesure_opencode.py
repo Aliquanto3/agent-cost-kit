@@ -710,25 +710,44 @@ def parametres_locaux(table: dict | None = None) -> tuple[dict | None, list[str]
     return (None, invalides) if invalides else ({nom: float(brut[nom]) for nom in PARAMETRES_LOCAUX}, [])
 
 
+DUREE_LOCALE_MAX_S = 1800.0  # au-delà, durée mesurée d'un appel local jugée aberrante (veille, outil bloqué) : estimée
+
+
+def duree_mesuree(a: dict) -> float | None:
+    """Durée mesurée d'un appel (``time.completed - time.created``, en s) si elle est utilisable pour la formule locale :
+    ligne d'appel (pas le reste), nombre fini, strictement positif et au plus ``DUREE_LOCALE_MAX_S`` ; sinon ``None``."""
+    d = a.get("duree_s")
+    ok = a.get("appels") and isinstance(d, (int, float)) and not isinstance(d, bool) and math.isfinite(d)
+    return float(d) if ok and 0 < d <= DUREE_LOCALE_MAX_S else None
+
+
 def calculer_impact_local(lignes: list[dict], params: dict, mix_local: str) -> dict | None:
     """Impact ``{grandeur: [min, max]}`` d'un modèle Ollama local (``None`` si le mix est inconnu ou le résultat non fini).
 
-    Réseau, PUE, WUE de site et bâtiment sont nuls. Durée d'inférence estimée : ``sortie / sortie_tokens_par_s +
-    entree / entree_tokens_par_s`` (entrée + écriture du cache), la borne haute ajoutant la lecture du cache comme
-    entrée. Puis ``E_IT = durée × P_machine / 3600`` (Wh), ``GWP = E_IT × mix + fabrication × durée / durée de vie``.
-    Énergie primaire, ADPe et eau : énergie électrique × facteurs du mix (la fabrication n'y entre pas : le fichier
-    n'en donne que le GWP). Le débit ne dépend pas du modèle : ni tag ni ``/api/show`` ne sont interrogés."""
+    Réseau, PUE, WUE de site et bâtiment sont nuls. Durée d'inférence de chaque ligne : la durée mesurée de l'appel
+    (``duree_mesuree``, même valeur aux deux bornes), sinon une estimation par les débits par défaut, ``sortie /
+    sortie_tokens_par_s + entree / entree_tokens_par_s`` (entrée + écriture du cache), la borne haute ajoutant la lecture
+    du cache comme entrée. Puis ``E_IT = durée × P_machine / 3600`` (Wh), ``GWP = E_IT × mix + fabrication × durée /
+    durée de vie``. Énergie primaire, ADPe et eau : énergie électrique × facteurs du mix (la fabrication n'y entre pas :
+    le fichier n'en donne que le GWP). Les débits par défaut ne dépendent pas du modèle (aucune loi débit/paramètres
+    sourcée) et ``/api/show`` n'est pas interrogé."""
     mc = _mc()
     if mix_local not in mc.MIX:
         return None
     gwp_kwh, pe_kwh, adpe_kwh, wue_mix = mc.MIX[mix_local]
-    sortie = sum(a["sortie"] for a in lignes)
-    entree = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] for a in lignes)
-    lu = sum(a["lu"] for a in lignes)
+    duree_bas = duree_haut = 0.0
+    for a in lignes:
+        d = duree_mesuree(a)
+        if d is not None:
+            duree_bas += d
+            duree_haut += d
+            continue
+        base = a["sortie"] / params["sortie_tokens_par_s"] + (a["entree"] + a["ecrit_5m"] + a["ecrit_1h"]) / params["entree_tokens_par_s"]
+        duree_bas += base
+        duree_haut += base + a["lu"] / params["entree_tokens_par_s"]
     vie_s = params["duree_vie_ans"] * SECONDES_PAR_AN
     resultat: dict[str, list[float]] = {g: [] for g in mc.GRANDEURS}
-    for entree_bornee in (entree, entree + lu):
-        duree = sortie / params["sortie_tokens_par_s"] + entree_bornee / params["entree_tokens_par_s"]
+    for duree in (duree_bas, duree_haut):
         e_wh = duree * params["p_machine_w"] / 3600
         e_kwh = e_wh / 1000
         resultat["energie_wh"].append(e_wh)
@@ -737,6 +756,23 @@ def calculer_impact_local(lignes: list[dict], params: dict, mix_local: str) -> d
         resultat["pe_mj"].append(e_kwh * pe_kwh)
         resultat["adpe_mgsbe"].append(e_kwh * adpe_kwh * 1e6)
     return resultat if all(math.isfinite(v) for bornes in resultat.values() for v in bornes) else None
+
+
+_TAG_PARAMETRES = re.compile(r"^(\d+(?:\.\d+)?)b(?:-a(\d+(?:\.\d+)?)b)?(?:$|[-_])")
+
+
+def parametres_tag(modele: str) -> dict | None:
+    """Paramètres (milliards) lus dans le tag Ollama, pour l'affichage seulement : ``qwen3.6:35b-a3b`` ->
+    ``{"total_md": 35, "actifs_md": 3}`` ; ``qwen3.5:4b`` -> ``{"total_md": 4, "actifs_md": None}`` (actifs non
+    précisés par le tag : un MoE sans suffixe ``-aNb`` n'est pas distinguable d'un dense). ``None`` sans tag lisible
+    (``latest``, ``8x7b``, ``e4b``...). N'entre pas dans le calcul."""
+    if not isinstance(modele, str) or ":" not in modele:
+        return None
+    m = _TAG_PARAMETRES.match(modele.rsplit(":", 1)[1].lower())
+    if not m:
+        return None
+    total, actifs = float(m.group(1)), (float(m.group(2)) if m.group(2) else None)
+    return {"total_md": total, "actifs_md": actifs} if total > 0 and (actifs is None or 0 < actifs <= total) else None
 
 
 def hypotheses_locales(params: dict, mix_local: str) -> dict:
@@ -824,6 +860,7 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
         if gratuit and profil["qualite"] == "profil":  # spec (Résolution) : le modèle gratuit n'a que le profil du vrai modèle
             profil = {**profil, "qualite": "proxy", "motif": f"modele gratuit, profil de {profil['cle']}"}
         hypotheses = raison_locale = None
+        extra_local: dict = {}
         if profil["qualite"] == "local":
             params, invalides = parametres_locaux(table)
             impact = calculer_impact_local(liste, params, mix_local) if params is not None else None
@@ -833,6 +870,18 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
                 raison_locale = f"impact : mix local inconnu ({mix_local}), non estime"
             else:
                 hypotheses = hypotheses_locales(params, mix_local)
+                mesures = sum(a["appels"] for a in liste if duree_mesuree(a) is not None)
+                total_appels = sum(a["appels"] for a in liste)
+                reste = any(not a["appels"] and (a["sortie"] or a["entree"] or a["ecrit_5m"] or a["lu"]) for a in liste)
+                extra_local["appels_duree_mesuree"] = mesures
+                raisons.append(f"impact local : duree mesuree pour {mesures} appel(s) sur {total_appels}"
+                               + (", le reste estime par les debits par defaut" if mesures < total_appels or reste else ""))
+            tag = parametres_tag(liste[0]["modele"])
+            extra_local["parametres_tag"] = tag
+            if tag:
+                raisons.append(f"parametres d'apres le tag : {tag['total_md']:g} Md au total, "
+                               + (f"{tag['actifs_md']:g} Md actifs" if tag["actifs_md"] is not None else "actifs non precises")
+                               + " (affichage seulement)")
         else:
             impact = calculer_impact(liste, profil, mix, methode, liste[0]["provider"])
         qualite = profil["qualite"] if impact is not None else "non_estime"
@@ -846,7 +895,7 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
             "sortie": sum(a["sortie"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
             "tokens_non_ventiles": 0, "cout": cout, "cout_sans_cache": sans_cache, "impact": impact, "qualite": qualite,
             "impact_cle": profil["cle"] if impact is not None else None, "gratuit": gratuit,
-            **({"hypotheses": hypotheses} if hypotheses else {}),
+            **({"hypotheses": hypotheses} if hypotheses else {}), **extra_local,
             "cout_stocke": None if absent else round(sum(a["cout_stocke"] or 0.0 for a in liste), 6),
             "cout_retenu": None if absent else round(sum(a["cout"] for a in liste), 6),  # stocké, sinon recalcul
             "ecart_cout": ecarts, "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
@@ -881,9 +930,18 @@ def couverture(modeles: list[dict]) -> dict:
         parts[q]["modeles"] += 1
         parts[q]["appels"] += m["appels"]
         parts[q]["sortie"] += m["sortie"]
+        if q == "local":
+            parts[q]["appels_duree_mesuree"] = parts[q].get("appels_duree_mesuree", 0) + (m.get("appels_duree_mesuree") or 0)
     total = sum(p["sortie"] for p in parts.values())
     couvert = parts["profil"]["sortie"] + parts["proxy"]["sortie"] + parts["local"]["sortie"]
     return {**parts, "part_sortie_couverte": couvert / total if total else None}
+
+
+def phrase_durees_locales(c: dict) -> str:
+    """Part des appels locaux à durée mesurée (couverture ``c``), pour ne pas confondre couverture et précision."""
+    mesures, total = c["local"].get("appels_duree_mesuree", 0), c["local"]["appels"]
+    return (f"modèles locaux : durée d'inférence mesurée pour {mesures} appel(s) sur {total}, "
+            "le reste estimé par les débits par défaut (même débit pour tout modèle)")
 
 
 def lignes_console(modeles: list[dict], en_tete: dict | None = None) -> list[str]:
@@ -903,6 +961,8 @@ def lignes_console(modeles: list[dict], en_tete: dict | None = None) -> list[str
             f"(profil exact : {c['profil']['modeles']} modèle(s), proxy de famille : {c['proxy']['modeles']}, local : {c['local']['modeles']}, "
             f"non estimé : {c['non_estime']['modeles']})"
             + (f" ; {part:.1%} des tokens de sortie couverts." if part is not None else "."))
+        if c["local"]["modeles"]:
+            lignes.append("OpenCode : " + phrase_durees_locales(c) + ".")
     sans_cout = [m["modele"] for m in blocs if m["cout"] is None]
     if sans_cout:
         lignes.append(f"OpenCode : coût indisponible pour {', '.join(sans_cout)} (exclu des totaux).")

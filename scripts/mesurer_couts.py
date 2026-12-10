@@ -883,7 +883,7 @@ def lignes_impact_opencode(blocs: list[dict], mix: str, methode: str) -> list[st
     hypotheses = next((b["hypotheses"] for b in blocs if b.get("hypotheses")), None)
     if hypotheses:
         texte.append("Estimé par la formule locale, " + mo.libelle_hypotheses(hypotheses) + " : "
-                     + ", ".join(f"`{b['modele']}`" for b in blocs if b["qualite"] == "local") + ".")
+                     + ", ".join(f"`{b['modele']}`" for b in blocs if b["qualite"] == "local") + " ; " + mo.phrase_durees_locales(c) + ".")
     sans = [b["modele"] for b in blocs if b["impact"] is None]
     if sans:
         texte.append("Impact non estimé (ni profil ni famille, ou paramètre local invalide), exclu des totaux d'impact : "

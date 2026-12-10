@@ -634,6 +634,7 @@ def commande_collecte(options) -> int:
     if opencode_retenus:
         modeles.extend(mo.par_modele(opencode_retenus, options.mix, options.methode, getattr(options, "mix_local", None)))
         bilan[mo.SOURCE] = mo.entete(opencode_retenus, opencode_infos, opencode_type)
+        bilan["mix_local"] = getattr(options, "mix_local", None) or mo.MIX_LOCAL_DEFAUT
         couverture = couverture_modeles(modeles)
         if couverture:
             bilan["couverture"] = couverture
@@ -691,6 +692,14 @@ def commande_fusion(options) -> int:
     mixes = {b.get("mix", mc.MIX_DEFAUT) for b in bilans}
     if len(mixes) > 1:
         sys.exit(f"Mix électriques différents dans les bilans à fusionner : {sorted(mixes)}.")
+    # Formule locale OpenCode : des blocs locaux calculés avec des mix ou des hypothèses différents se sommeraient sous
+    # le libellé (et le mix) du premier ; refusé comme pour --mix. Un bilan sans bloc local ne contraint rien.
+    hypotheses_locales = {json.dumps(m["hypotheses"], sort_keys=True) for b in bilans for m in b["modeles"]
+                          if m.get("source") == mo.SOURCE and m.get("hypotheses")}
+    if len(hypotheses_locales) > 1:
+        sys.exit("Hypothèses locales OpenCode différentes dans les bilans à fusionner (mix local ou paramètres de la machine) : "
+                 + " ; ".join(sorted(hypotheses_locales)) + ". Recalculez-les avec le même --mix-local et le même impact-opencode.json.")
+    mixes_locaux = {json.loads(h)["mix_local"] for h in hypotheses_locales} or {b["mix_local"] for b in bilans if b.get("mix_local")}
     methodes = {b.get("methode", "ecologits") for b in bilans}
     if len(methodes) > 1:
         sys.exit(f"Méthodes d'impact différentes dans les bilans à fusionner : {sorted(methodes)}. Recalculez-les avec la même --methode.")
@@ -717,6 +726,7 @@ def commande_fusion(options) -> int:
         "dossier": " ; ".join(distincts) if distincts else None,
         "mix": mixes.pop(),
         "methode": methodes.pop(),
+        **({"mix_local": next(iter(mixes_locaux))} if len(mixes_locaux) == 1 else {}),  # sans bloc local, mix différents : omis
         "machines": machines,
         "par_machine": [
             {"machine": b["machine"], **totaux_machine(b["modeles"])} for b in bilans
