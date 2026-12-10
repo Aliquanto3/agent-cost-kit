@@ -135,11 +135,19 @@ def collecter(projets: list[Path], mois: str, du: str | None = None, au: str | N
     return retenir(collecter_bruts(projets)[0], mois, du, au)
 
 
+def completer_pour_detail(appel: dict, session: str) -> dict:
+    """Champs attendus par ``bilan_detail`` (--detail) pour un appel hors Claude Code : appel de session
+    principale (``agent_type`` None), sans outil ni effort connus."""
+    for cle, valeur in (("session", session), ("agent_type", None), ("effort", None), ("outils", [])):
+        appel.setdefault(cle, valeur)
+    return appel
+
+
 def collecter_bruts_vibe(racine_vibe: Path) -> list[dict]:
     """Appels des sessions Mistral Vibe sous ``racine_vibe`` (une entrée par appel de journal)."""
     bruts: list[dict] = []
-    for _session, _ident, _chemin, _meta, liste in mc.agents_vibe(racine_vibe):
-        bruts.extend(liste)
+    for session, _ident, _chemin, _meta, liste in mc.agents_vibe(racine_vibe):
+        bruts.extend(completer_pour_detail(a, session) for a in liste)
     bruts.sort(key=lambda a: mc.instant(a["ts"]))
     vus: dict[str, dict] = {}
     for a in bruts:
@@ -150,8 +158,8 @@ def collecter_bruts_vibe(racine_vibe: Path) -> list[dict]:
 def collecter_bruts_antigravity(racine_ag: Path) -> list[dict]:
     """Appels des conversations Antigravity sous ``racine_ag`` (une entrée par étape modèle)."""
     bruts: list[dict] = []
-    for _session, _ident, _chemin, _meta, liste in mc.agents_antigravity(racine_ag):
-        bruts.extend(liste)
+    for session, _ident, _chemin, _meta, liste in mc.agents_antigravity(racine_ag):
+        bruts.extend(completer_pour_detail(a, session) for a in liste)
     bruts.sort(key=lambda a: mc.instant(a["ts"]))
     vus: dict[str, dict] = {}
     for a in bruts:

@@ -56,7 +56,7 @@ import re
 import statistics
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Prix et coefficients EcoLogits : une seule table, plugins/couts-session/donnees/tarifs.json
@@ -671,28 +671,46 @@ def appels_antigravity(dossier_conv: Path) -> list[dict]:
     try:
         if not chemin.is_file():
             return []
-        lignes_brutes = chemin.read_text(encoding="utf-8").splitlines()
-    except OSError:
+        # utf-8-sig : un BOM ne rend pas la première ligne illisible ; errors="replace" : un octet
+        # invalide n'abîme que sa ligne au lieu d'arrêter toute la mesure (Claude Code compris).
+        lignes_brutes = chemin.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError as erreur:
+        print(f"Antigravity : {chemin} illisible ({erreur}), conversation ignorée.", file=sys.stderr)
         return []
     entrees: list[dict] = []
+    ignorees = 0
     for ligne in lignes_brutes:
         if not ligne.strip():
             continue
         try:
             obj = json.loads(ligne)
         except ValueError:
+            ignorees += 1
+            continue
+        if not isinstance(obj, dict):
+            ignorees += 1
             continue
         if obj.get("type") not in ANTIGRAVITY_TYPES:
             continue
         ts = obj.get("created_at")
-        if not isinstance(ts, str) or not ts:
+        try:
+            if not isinstance(ts, str) or not ts:
+                raise ValueError("created_at absent")
+            moment = instant(ts)
+            entree, lu, sortie = (int(obj.get(cle) or 0) for cle in ("input_tokens", "cache_read_tokens", "output_tokens"))
+        except (TypeError, ValueError):
+            ignorees += 1
             continue
-        entree = int(obj.get("input_tokens") or 0)
-        lu = int(obj.get("cache_read_tokens") or 0)
-        sortie = int(obj.get("output_tokens") or 0)
+        if min(entree, lu, sortie) < 0:
+            ignorees += 1
+            continue
         if entree + lu + sortie <= 0:
             continue
-        entrees.append(obj)
+        if moment.tzinfo is None:  # heure sans fuseau : UTC, pour pouvoir la trier avec les autres sources
+            ts = moment.replace(tzinfo=UTC).isoformat()
+        entrees.append({**obj, "created_at": ts, "input_tokens": entree, "cache_read_tokens": lu, "output_tokens": sortie})
+    if ignorees:
+        print(f"Antigravity : {ignorees} ligne(s) mal formée(s) ignorée(s) dans {chemin}.", file=sys.stderr)
     if not entrees:
         return []
     premier_modele = next((str(e["model"]) for e in entrees if e.get("model")), None)

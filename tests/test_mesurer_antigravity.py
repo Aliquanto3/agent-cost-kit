@@ -302,3 +302,69 @@ def test_mesurer_couts_cli_antigravity_seul(tmp_path, monkeypatch, capsys):
     resume_txt = (out / "resume.md").read_text(encoding="utf-8")
     assert "modele-futur-sans-tarif" in resume_txt
     assert (out / "agents.csv").exists()
+
+
+ETAPE_VALIDE = {
+    "step_index": 9,
+    "type": "PLANNER_RESPONSE",
+    "created_at": "2026-12-08T10:05:00Z",
+    "model": "gemini-4-neon-xhigh",
+    "input_tokens": 1_000,
+    "cache_read_tokens": 0,
+    "output_tokens": 100,
+}
+
+
+def test_lignes_mal_formees_ignorees_sans_arreter_la_mesure(tmp_path, capsys):
+    racine = tmp_path / "brain"
+    logs = racine / "conv-abimee" / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    lignes = [
+        "null",
+        "[1, 2]",
+        "{tronqué",
+        json.dumps({**ETAPE_VALIDE, "step_index": 1, "input_tokens": "beaucoup"}),
+        json.dumps({**ETAPE_VALIDE, "step_index": 2, "created_at": "pas-une-date"}),
+        json.dumps({**ETAPE_VALIDE, "step_index": 3, "output_tokens": -5}),
+        json.dumps({**ETAPE_VALIDE, "step_index": 4, "created_at": "2026-12-08T09:00:00"}),  # sans fuseau : UTC
+        json.dumps(ETAPE_VALIDE),
+    ]
+    # BOM en tête et un octet non UTF-8 dans une chaîne : ni l'un ni l'autre n'arrête la lecture.
+    contenu = "\ufeff" + "\n".join(lignes) + "\n"
+    brut = contenu.encode("utf-8").replace(b'{"step_index": 9,', b'{"step_index": 9, "note": "\xff",')
+    assert b"\xff" in brut
+    (logs / "transcript.jsonl").write_bytes(brut)
+    liste = mc.appels_antigravity(racine / "conv-abimee")
+    assert [a["id"] for a in liste] == ["antigravity-conv-abimee-4", "antigravity-conv-abimee-9"]
+    assert liste[0]["ts"] == "2026-12-08T09:00:00+00:00"
+    assert "6 ligne(s) mal formée(s)" in capsys.readouterr().err
+
+
+def test_bom_premiere_ligne_lue(tmp_path):
+    racine = tmp_path / "brain"
+    chemin = conv_antigravity(racine, "conv-bom", [ETAPE_VALIDE])
+    chemin.write_text(chemin.read_text(encoding="utf-8"), encoding="utf-8-sig")
+    assert len(mc.appels_antigravity(racine / "conv-bom")) == 1
+
+
+@pytest.mark.parametrize("source", ["antigravity", "vibe"])
+def test_collecte_detail_hors_claude_code(tmp_path, source):
+    if source == "antigravity":
+        racine = tmp_path / "brain"
+        conv_antigravity(racine, "conv-detail", [ETAPE_VALIDE])
+    else:
+        racine = tmp_path / "unified"
+        dossier = racine / "sess-1"
+        (dossier / "journal").mkdir(parents=True)
+        (dossier / "meta.json").write_text(json.dumps({"start_time": "2026-12-08T10:00:00+00:00", "config": {"active_model": "mistral-medium-3.5"}}), encoding="utf-8")
+        record = {"sequence": 1, "payload": {"ts": "2026-12-08T10:01:00+00:00", "usage": {"input_tokens": 100, "output_tokens": 10}}}
+        (dossier / "journal" / "1.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    options = Namespace(
+        mois="2026-12", dossier=None, racine=[tmp_path / "claude-absent"], machine="pc", out=out,
+        mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, langues="fr", detail=True, config=None,
+        **{source: racine},
+    )
+    assert bt.commande_collecte(options) == 0
+    bilan = json.loads((out / "2026-12-pc.json").read_text(encoding="utf-8"))
+    assert "detail" in bilan
