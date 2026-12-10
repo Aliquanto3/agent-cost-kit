@@ -78,6 +78,9 @@ def test_prix_mistral():
     assert t["ecriture_cache"] == {"5m": 1.0, "1h": 1.0}
     assert mc.prix("zai-glm-5-3-flash-vibe-free")["entree"] == 0  # offre gratuite Vibe
     assert mc.prix("mistral-modele-pas-encore-la")["entree"] == 0.70  # repli famille mistral
+    t = mc.prix("deepseek-v4-1-flash-1017")
+    assert (t["entree"], t["sortie"], t["lecture"]) == (0.30, 1.20, 0.007)
+    assert mc.prix("deepseek-modele-pas-encore-la")["entree"] == 0.30  # repli famille deepseek
     assert mc.prix("claude-opus-5-5")["entree"] == 4.0  # régression : Anthropic inchangé
 
 
