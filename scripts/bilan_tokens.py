@@ -325,6 +325,19 @@ def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
     return [fusion[m] for m in ordre] + mcx.sommer_blocs(blocs)
 
 
+def normaliser_inconnus(modeles: list[dict]) -> None:
+    """Coût ou impact à ``None`` quand ``prix_connu`` / ``impact_connu`` vaut ``False``, sur place.
+
+    Un bilan écrit avant que ces blocs portent ``null`` (développement de la 0.25.0) avait des zéros :
+    les additionner donnerait un faux « 0 $ » dans le consolidé.
+    """
+    for m in modeles:
+        if m.get("prix_connu") is False:
+            m["cout"] = m["cout_sans_cache"] = None
+        if m.get("impact_connu") is False:
+            m["impact"] = None
+
+
 def totaux_machine(modeles: list[dict]) -> dict:
     """Totaux toutes catégories confondues, pour la ligne d'une machine dans la vue consolidée."""
     t = {
@@ -615,6 +628,8 @@ def commande_fusion(options) -> int:
         sys.exit(f"Portées différentes : certains bilans couvrent tous les projets, d'autres un dossier ({dossiers}).")
     distincts = sorted({d for d in dossiers if d})
     mois_unique = next(iter(mois))
+    for b in bilans:
+        normaliser_inconnus(b["modeles"])
     modeles = sommer_blocs([b["modeles"] for b in bilans])
     prix = {}
     for b in bilans:

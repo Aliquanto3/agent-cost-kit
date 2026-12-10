@@ -790,7 +790,8 @@ document.getElementById("legend").innerHTML=parts.map(([l,v,c])=>`<div><i style=
 const ctxMoyen=TOTAL.appels?Math.round(TOTAL.inTot/TOTAL.appels):0;
 document.getElementById("p-lire-chiffres").innerHTML=`<b>Comment lire les chiffres.</b> L'input réellement traité est la <b>somme des trois cases</b>, soit environ ${tok(TOTAL.inTot)} tokens sur la période. Rapporté aux ${nf(TOTAL.appels)} appels, cela donne un contexte moyen d'environ <b>${tok(ctxMoyen)} tokens par appel</b>.`;
 const coutReel=TOTAL.cIn+TOTAL.cEc+TOTAL.cLu;
-document.getElementById("p-cache-rapporte").innerHTML=TOTAL.cSansCache>coutReel
+// Aucun coût connu (coutReel NaN) : pas de phrase « environ indisponible ».
+document.getElementById("p-cache-rapporte").innerHTML=!Number.isFinite(coutReel)?"":TOTAL.cSansCache>coutReel
   ?`<b>Ce que le cache rapporte.</b> Sans lui, cet input aurait coûté environ <b>${usd(TOTAL.cSansCache)}</b> au lieu d'environ ${usd(coutReel)}. Mais la relecture reste souvent le premier poste de dépense : plus une session est longue, plus chaque tour relit d'historique. D'où l'intérêt de <code>/clear</code> entre deux tâches et de sous-agents à contexte court.`
   :`<b>Coût sans cache.</b> Input non caché, écriture et lecture valent ensemble environ ${usd(coutReel)}.`;
 document.getElementById("p-perimetre-dossier").innerHTML=BILAN.dossier?`Limité à <code>${esc(BILAN.dossier)}</code> et ses sous-dossiers.`:"Tous les projets du compte.";

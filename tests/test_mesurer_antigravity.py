@@ -472,6 +472,7 @@ console.log(JSON.stringify({
   legend: els.legend.innerHTML,
   tbl: els.tbl.innerHTML,
   hint: els["p-hint-impact"].textContent,
+  cache: els["p-cache-rapporte"].innerHTML,
 }));
 """
     js_path = tmp_path / "check.js"
@@ -482,3 +483,39 @@ console.log(JSON.stringify({
     assert "0 $" not in rendu["legend"] and "indisponible" in rendu["legend"]
     assert "0 $" not in rendu["tbl"] and "0 – 0" not in rendu["tbl"]
     assert "Tarif public absent pour" in rendu["hint"] and "Impact non estimé pour" in rendu["hint"]
+    assert "indisponible" not in rendu["cache"] and "NaN" not in rendu["cache"]
+
+
+def test_fusion_bilan_ancien_a_zeros_prix_inconnu_reste_null(tmp_path):
+    """Bilan écrit avant les ``null`` (cout et impact à zéro, ``prix_connu``/``impact_connu`` faux) : pas de faux 0 $."""
+    racine = tmp_path / "brain"
+    conv_antigravity(
+        racine,
+        "conv-ancien",
+        [{
+            "step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-08T10:00:00Z",
+            "model": "gemini-5-secret-preview", "input_tokens": 10_000, "cache_read_tokens": 0, "output_tokens": 1_000,
+        }],
+    )
+    out1, out2, out_f = tmp_path / "o1", tmp_path / "o2", tmp_path / "of"
+    for machine, out in (("pc1", out1), ("pc2", out2)):
+        assert bt.commande_collecte(Namespace(
+            mois="2026-12", dossier=None, racine=[tmp_path / "vide"], antigravity=racine,
+            machine=machine, out=out, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, langues="fr",
+        )) == 0
+    ancien = out1 / "2026-12-pc1.json"
+    bilan = json.loads(ancien.read_text(encoding="utf-8"))
+    (bloc,) = bilan["modeles"]
+    assert bloc["prix_connu"] is False and bloc["impact_connu"] is False
+    bloc["cout"] = {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0}
+    bloc["cout_sans_cache"] = 0.0
+    bloc["impact"] = {g: [0.0, 0.0] for g in mc.GRANDEURS}
+    ancien.write_text(json.dumps(bilan), encoding="utf-8")
+    assert bt.commande_fusion(Namespace(
+        fusionner=[str(ancien), str(out2 / "2026-12-pc2.json")], out=out_f, langues="fr",
+    )) == 0
+    consolide = json.loads((out_f / "2026-12-consolide.json").read_text(encoding="utf-8"))
+    (m,) = consolide["modeles"]
+    assert m["cout"] is None and m["cout_sans_cache"] is None and m["impact"] is None
+    for ligne in consolide["par_machine"]:
+        assert ligne["cout"] is None and ligne["impact"] is None
