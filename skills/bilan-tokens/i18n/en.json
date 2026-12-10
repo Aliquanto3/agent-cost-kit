@@ -614,8 +614,12 @@
       "`<b>⚠️ OpenCode.</b> OpenCode cost: read from the OpenCode database (cost stored per message), checked by a recalculation on the models.dev catalog.`"
     ],
     [
-      "` Impact environnemental OpenCode : estimé d'après les paramètres du modèle (${oc.profil} profil(s) exact(s), ${oc.proxy} proxy de famille) ; ${pct(oc.couvert,oc.total)||\"0 %\"} des tokens de sortie couverts, les modèles locaux ou sans profil sont exclus des totaux d'impact.`",
-      "` OpenCode environmental impact: estimated from the model parameters (${oc.profil} exact profile(s), ${oc.proxy} family proxy); ${pct(oc.couvert,oc.total)||\"0 %\"} of output tokens covered, local or profile-less models are left out of the impact totals.`"
+      "` Impact environnemental OpenCode : estimé d'après les paramètres du modèle (${oc.profil} profil(s) exact(s), ${oc.proxy} proxy de famille, ${oc.local} local) ; ${pct(oc.couvert,oc.total)||\"0 %\"} des tokens de sortie couverts, les modèles sans profil sont exclus des totaux d'impact.`",
+      "` OpenCode environmental impact: estimated from the model parameters (${oc.profil} exact profile(s), ${oc.proxy} family proxy, ${oc.local} local); ${pct(oc.couvert,oc.total)||\"0 %\"} of output tokens covered, profile-less models are left out of the impact totals.`"
+    ],
+    [
+      "` Modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine ${nf(hy.p_machine_w,0)} W sous charge, fabrication ${nf(hy.fabrication_kgco2e,0)} kgCO2e amortie sur ${nf(hy.duree_vie_ans,0)} ans, ${nf(hy.sortie_tokens_par_s,0)} tokens/s en sortie et ${nf(hy.entree_tokens_par_s,0)} tokens/s en entrée, mix ${esc(hy.mix_local)}, sans réseau, PUE ni bâtiment.`",
+      "` Local models (Ollama): default assumptions, not measured: machine ${nf(hy.p_machine_w,0)} W under load, manufacturing ${nf(hy.fabrication_kgco2e,0)} kgCO2e amortized over ${nf(hy.duree_vie_ans,0)} years, ${nf(hy.sortie_tokens_par_s,0)} tokens/s output and ${nf(hy.entree_tokens_par_s,0)} tokens/s input, ${esc(hy.mix_local)} mix, no network, PUE or building.`"
     ]
   ],
   "autorises": [

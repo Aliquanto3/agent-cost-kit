@@ -880,9 +880,13 @@ def lignes_impact_opencode(blocs: list[dict], mix: str, methode: str) -> list[st
     proxy = [b["modele"] for b in blocs if b["qualite"] == "proxy"]
     if proxy:
         texte.append("Estimé par proxy de famille (profil exact absent) : " + ", ".join(f"`{m}`" for m in proxy) + ".")
+    hypotheses = next((b["hypotheses"] for b in blocs if b.get("hypotheses")), None)
+    if hypotheses:
+        texte.append("Estimé par la formule locale, " + mo.libelle_hypotheses(hypotheses) + " : "
+                     + ", ".join(f"`{b['modele']}`" for b in blocs if b["qualite"] == "local") + ".")
     sans = [b["modele"] for b in blocs if b["impact"] is None]
     if sans:
-        texte.append("Impact non estimé (modèle local, ou ni profil ni famille), exclu des totaux d'impact : "
+        texte.append("Impact non estimé (ni profil ni famille, ou paramètre local invalide), exclu des totaux d'impact : "
                      + ", ".join(f"`{m}`" for m in sans) + ".")
     return texte
 
@@ -955,7 +959,7 @@ def main_opencode(options: argparse.Namespace) -> int:
     # Clé (fin d'identifiant, ventilation) : le début (« ses_ » + horodatage) est commun aux sessions d'un même quart d'heure.
     retenues = {(l["agent"], l["ventilation"]) for l in lignes}
     blocs = mo.par_modele([a for s in sessions for a in s["appels"] if (s["id"][-8:], a["ventilation"]) in retenues],
-                          options.mix, options.methode)
+                          options.mix, options.methode, getattr(options, "mix_local", None))
     resume_opencode(options.out, options.projet, lignes, blocs, infos, options.mix, options.methode)
     print(f"{'session':8} {'agent':8} {'ventil.':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
     for l in lignes:
@@ -982,6 +986,8 @@ def main() -> int:
     analyseur.add_argument("--filtre", help="motif (regex, insensible à la casse) sur la description des agents")
     analyseur.add_argument("--out", type=Path, default=Path("mesures-couts"))
     analyseur.add_argument("--mix", choices=sorted(MIX), default=MIX_DEFAUT, help="mix électrique pour l'impact (défaut : USA, choix d'EcoLogits pour Anthropic)")
+    analyseur.add_argument("--mix-local", choices=sorted(MIX), default=mo.MIX_LOCAL_DEFAUT,
+                           help="mix électrique des appels OpenCode vers un modèle Ollama local (défaut : FRA) ; --mix garde son sens pour le reste")
     analyseur.add_argument("--methode", choices=METHODES, default=METHODE_DEFAUT,
                            help="méthode d'impact : impactia (défaut, entrée comptée, expérimental) ou ecologits (sortie seule)")
     analyseur.add_argument("--car-par-token", type=float, default=2.2, help="caractères par token pour la sortie réestimée (2,2 mesuré, voir bancs/)")
@@ -1008,7 +1014,7 @@ def main() -> int:
         const=mo.base_defaut(),
         default=None,
         help="analyse les sessions OpenCode du projet (--projet = dossier de la session), à lancer seul ; défaut si --opencode "
-        "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact paramétrique des modèles hébergés",
+        "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact paramétrique des modèles hébergés et formule locale des modèles Ollama",
     )
     options = analyseur.parse_args()
     if options.opencode is not None:

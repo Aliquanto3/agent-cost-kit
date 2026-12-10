@@ -516,9 +516,9 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
         if "impact_non_estime" in couv:
             i = couv["impact_non_estime"]
             part_i = f" ({i['tokens'] / total_tok:.1%})" if total_tok else ""
-            # Blocs OpenCode : ni profil ni famille (ou modèle local, formule à venir), pas seulement « absent d'EcoLogits ».
+            # Blocs OpenCode : ni profil ni famille (ou paramètre local invalide), pas seulement « absent d'EcoLogits ».
             opencode_ne = {m["modele"] for m in modeles if m.get("source") == mo.SOURCE} & set(i["modeles"])
-            cause = ("sans profil ni famille, ou modèle local" if opencode_ne == set(i["modeles"])
+            cause = ("sans profil ni famille, ou paramètre local invalide" if opencode_ne == set(i["modeles"])
                      else "absent d'EcoLogits, ou sans profil ni famille pour OpenCode" if opencode_ne else "absent d'EcoLogits")
             print(f"Impact non estimé ({cause}) : {i['tokens']:,} tokens{part_i} ({', '.join(i['modeles'])})")
         if "impact_proxy" in couv:
@@ -632,7 +632,7 @@ def commande_collecte(options) -> int:
         modeles.extend(mcx.par_modele(codex_retenus, options.methode))
         bilan["codex"] = mcx.entete(codex_retenus, codex_infos, codex_type)
     if opencode_retenus:
-        modeles.extend(mo.par_modele(opencode_retenus, options.mix, options.methode))
+        modeles.extend(mo.par_modele(opencode_retenus, options.mix, options.methode, getattr(options, "mix_local", None)))
         bilan[mo.SOURCE] = mo.entete(opencode_retenus, opencode_infos, opencode_type)
         couverture = couverture_modeles(modeles)
         if couverture:
@@ -760,12 +760,14 @@ def main() -> int:
                                 "sinon ~/.codex/sessions) ; coût en équivalent aux tarifs API OpenAI publics, impact non calculé")
     analyseur.add_argument("--opencode", nargs="?", const="", default=None, metavar="BASE",
                            help="ajoute les sessions OpenCode de cette base SQLite (défaut si --opencode sans valeur : $OPENCODE_DB, "
-                                "sinon ~/.local/share/opencode/opencode.db) ; coût stocké par OpenCode, impact paramétrique des modèles hébergés")
+                                "sinon ~/.local/share/opencode/opencode.db) ; coût stocké par OpenCode, impact paramétrique des modèles hébergés et formule locale des modèles Ollama")
     analyseur.add_argument("--detail", action="store_true", help="ajoute le détail par projet, étape et rôle (JSON et sections 04 à 07)")
     analyseur.add_argument("--config", type=Path, default=bd.CONFIG_DEFAUT, help="config du détail (défaut : ~/.claude/cost-kit/bilan-config.json)")
     analyseur.add_argument("--machine", default=platform.node())
     analyseur.add_argument("--out", type=Path, default=Path.home() / ".claude" / "cost-kit" / "bilans")
     analyseur.add_argument("--mix", choices=sorted(mc.MIX), default=mc.MIX_DEFAUT)
+    analyseur.add_argument("--mix-local", choices=sorted(mc.MIX), default=mo.MIX_LOCAL_DEFAUT,
+                           help="mix électrique des appels OpenCode vers un modèle Ollama local (défaut : FRA) ; --mix garde son sens pour le reste")
     analyseur.add_argument("--methode", choices=mc.METHODES, default=mc.METHODE_DEFAUT,
                            help="méthode d'impact : impactia (défaut, entrée comptée, expérimental) ou ecologits (sortie seule)")
     analyseur.add_argument("--langues", default=",".join(i18n.LANGUES),

@@ -137,12 +137,141 @@ def test_sans_profil_ni_famille_pas_de_repli_opus(base):
     assert mo.resoudre_profil("x", "m", None, "opuscule")["qualite"] == "non_estime"
 
 
-def test_modele_local_ollama_reste_sans_impact_qualite_local(base):
+def test_modele_local_ollama_formule_locale_calculee_a_la_main(base):
     chemin = une_session(base, "qwen3:4b", provider="ollama")
-    bloc = blocs_de(chemin)["ollama/qwen3:4b"]
-    assert bloc["impact"] is None and bloc["qualite"] == "local"
+    bloc = blocs_de(chemin, mix="USA")["ollama/qwen3:4b"]  # --mix USA ne s'applique pas au local : mix local FRA par défaut
+    assert bloc["qualite"] == "local" and bloc["statut"]["impact"] == "calcule" and bloc["impact_cle"] is None
+    # Tokens : entrée + écriture 1370, lecture 5900, sortie 510 (voir test_profil_exact_formule_impactia...).
+    # Défauts : 200 W, 350 kgCO2e sur 5 ans, 30 tok/s en sortie, 400 tok/s en entrée.
+    d_min, d_max = 510 / 30 + 1370 / 400, 510 / 30 + (1370 + 5900) / 400  # 20,425 s et 35,175 s
+    vie_s = 5 * 365.25 * 86400
+    for i, d in enumerate((d_min, d_max)):
+        e_kwh = d * 200 / 3600 / 1000
+        assert bloc["impact"]["energie_wh"][i] == pytest.approx(d * 200 / 3600, rel=1e-12)
+        assert bloc["impact"]["gwp_gco2e"][i] == pytest.approx((e_kwh * 0.04144 + 350 * d / vie_s) * 1000, rel=1e-12)  # mix FRA
+        assert bloc["impact"]["eau_l"][i] == pytest.approx(e_kwh * 3.6737, rel=1e-12)  # eau du mix seule : ni PUE ni WUE de site
+        assert bloc["impact"]["pe_mj"][i] == pytest.approx(e_kwh * 9.3135, rel=1e-12)
+        assert bloc["impact"]["adpe_mgsbe"][i] == pytest.approx(e_kwh * 4.858e-8 * 1e6, rel=1e-12)
+    # Sans réseau, PUE ni bâtiment : l'énergie est exactement durée × P / 3600 (une formule hébergée ajouterait un PUE > 1).
+    assert bloc["impact"]["energie_wh"][0] == pytest.approx(20.425 * 200 / 3600, rel=1e-12)
+    # Mix local : --mix-local (paramètre), indépendant de --mix.
+    usa = blocs_de(chemin, mix="FRA")
+    mo._decoder_catalogue.cache_clear()
+    sessions, _ = mo.lire_sessions(chemin)
+    lignes = [a for s in sessions for a in mo.appels(s)]
+    mo.chiffrer(lignes, chemin)
+    bloc_usa = mo.par_modele(lignes, "FRA", None, "USA")[0]
+    assert bloc_usa["impact"]["gwp_gco2e"][0] == pytest.approx((d_min * 200 / 3600 / 1000 * 0.3844 + 350 * d_min / vie_s) * 1000, rel=1e-12)
+    assert bloc_usa["hypotheses"]["mix_local"] == "USA" and usa["ollama/qwen3:4b"]["hypotheses"]["mix_local"] == "FRA"
     # Même un canonical_id qui aurait un profil n'ouvre pas la formule hébergée pour un modèle Ollama.
     assert mo.resoudre_profil("ollama", "x", "deepseek/deepseek-v4.1-flash-1017")["qualite"] == "local"
+
+
+def test_parametres_par_defaut_affiches_comme_hypotheses(base):
+    bloc = blocs_de(une_session(base, "qwen3:4b", provider="ollama"))["ollama/qwen3:4b"]
+    assert bloc["hypotheses"] == {"p_machine_w": 200.0, "fabrication_kgco2e": 350.0, "duree_vie_ans": 5.0, "sortie_tokens_par_s": 30.0,
+                                  "entree_tokens_par_s": 400.0, "mix_local": "FRA"}
+    assert "formule locale (hypotheses par defaut)" in bloc["statut"]["raisons"][-1]
+    ligne = mo.libelle_hypotheses(bloc["hypotheses"])
+    assert ("hypothèses par défaut, non mesurées : machine 200 W sous charge, fabrication 350 kgCO2e amortie sur 5 ans, "
+            "30 tokens/s en sortie et 400 tokens/s en entrée, mix FRA, sans réseau, PUE ni bâtiment") in ligne
+    console = mo.lignes_console([bloc])
+    assert any(l.startswith("OpenCode : modèles locaux (Ollama) : hypothèses par défaut") for l in console)
+    assert not any("non estimé pour l'instant" in l for l in console)
+    assert "local : 1, non estimé : 0) ; 100.0% des tokens de sortie couverts." in console[-1]
+
+
+@pytest.mark.parametrize("local", [
+    {"p_machine_w": "beaucoup"}, {"p_machine_w": -200}, {"p_machine_w": 0}, {"p_machine_w": True}, {"p_machine_w": None},
+    {"p_machine_w": float("nan")}, {"p_machine_w": float("inf")}, {"p_machine_w": None, "_absent": True},
+    {"duree_vie_ans": -1}, {"fabrication_kgco2e": "x"}, {"sortie_tokens_par_s": 0}, {"entree_tokens_par_s": [1]}, "pas un dict",
+])
+def test_parametre_local_invalide_impact_null_et_anomalie(base, tmp_path, local):
+    valides = {"p_machine_w": 200, "fabrication_kgco2e": 350, "duree_vie_ans": 5, "sortie_tokens_par_s": 30, "entree_tokens_par_s": 400}
+    if isinstance(local, dict):
+        local = {**valides, **local}
+        if local.pop("_absent", False):
+            del local["p_machine_w"]
+    chemin_table = tmp_path / "impact.json"
+    chemin_table.write_text(json.dumps({"alias": {}, "local": local}), encoding="utf-8")  # NaN et Infinity : json de Python
+    table = mo.table_impact(chemin_table)
+    chemin = une_session(base, "qwen3:4b", provider="ollama")
+    sessions, _ = mo.lire_sessions(chemin)
+    lignes = [a for s in sessions for a in mo.appels(s)]
+    mo.chiffrer(lignes, chemin)
+    bloc = mo.par_modele(lignes, table=table)[0]
+    assert bloc["impact"] is None and bloc["qualite"] == "non_estime" and "hypotheses" not in bloc
+    assert bloc["statut"]["impact"] == "indisponible"
+    assert "parametre local absent ou invalide (" in bloc["statut"]["raisons"][-1] and "non estime" in bloc["statut"]["raisons"][-1]
+    assert mo.couverture([bloc])["non_estime"]["modeles"] == 1 and mo.couverture([bloc])["local"]["modeles"] == 0
+
+
+def test_parametre_invalide_nomme_dans_la_raison(base, tmp_path):
+    chemin_table = tmp_path / "impact.json"
+    chemin_table.write_text(json.dumps({"alias": {}, "local": {"p_machine_w": -1, "fabrication_kgco2e": 1, "duree_vie_ans": 1,
+                                                                 "sortie_tokens_par_s": 1}}), encoding="utf-8")
+    assert mo.parametres_locaux(mo.table_impact(chemin_table)) == (None, ["p_machine_w", "entree_tokens_par_s"])
+    assert mo.parametres_locaux({"alias": {}, "local": {}})[1] == list(mo.PARAMETRES_LOCAUX)
+
+
+def test_mix_local_inconnu_ne_plante_pas(base):
+    chemin = une_session(base, "qwen3:4b", provider="ollama")
+    sessions, _ = mo.lire_sessions(chemin)
+    lignes = [a for s in sessions for a in mo.appels(s)]
+    mo.chiffrer(lignes, chemin)
+    bloc = mo.par_modele(lignes, mix_local="XXX")[0]
+    assert bloc["impact"] is None and bloc["qualite"] == "non_estime" and "mix local inconnu (XXX)" in bloc["statut"]["raisons"][-1]
+
+
+def test_bilan_mixte_hebergee_et_locale_la_couverture_compte_les_deux(base, tmp_path, capsys):
+    s = "s1aaaaaa-1111"
+    base.session(s, agg=(30, 30, 0, 0, 0))
+    base.msg(s, "assistant", data(10, 10, 0, 0, 0, 0.0, model=modele_de("openrouter", "deepseek/deepseek-v4.1-flash-1017")))
+    base.msg(s, "assistant", data(10, 10, 0, 0, 0, 0.0, model=modele_de("ollama", "qwen3:4b")), cree=1_760_000_001_000)
+    base.msg(s, "assistant", data(10, 10, 0, 0, 0, 0.0, model=modele_de("openrouter", "acme/acme-opus-7")), cree=1_760_000_002_000)
+    avec_catalogue(base, CATALOGUE)
+    opts = options(tmp_path, opencode=base.fini())
+    assert bt.commande_collecte(opts) == 0
+    bilan = lire(opts)
+    assert {m["modele"]: m["qualite"] for m in bilan["modeles"]} == {
+        "openrouter/deepseek/deepseek-v4.1-flash-1017": "profil", "ollama/qwen3:4b": "local", "openrouter/acme/acme-opus-7": "non_estime"}
+    local = next(m for m in bilan["modeles"] if m["qualite"] == "local")
+    assert local["impact"] is not None and local["hypotheses"]["mix_local"] == "FRA"
+    assert bilan["modeles_sans_impact"] == ["openrouter/acme/acme-opus-7"]  # le local n'est plus « non estimé »
+    assert bilan["couverture"]["impact_non_estime"]["modeles"] == ["openrouter/acme/acme-opus-7"]
+    sortie = capsys.readouterr().out
+    assert "OpenCode : impact couvert pour 2 appels sur 3 (profil exact : 1 modèle(s), proxy de famille : 0, local : 1, non estimé : 1) ; 66.7% des tokens de sortie couverts." in sortie
+    assert "OpenCode : modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine 200 W" in sortie
+    assert mo.couverture(bilan["modeles"])["part_sortie_couverte"] == pytest.approx(2 / 3)
+
+
+def test_hosted_inchange_par_la_formule_locale(base):
+    """Un modèle hébergé du même bilan que le local garde exactement son impact hébergé (PUE, réseau, bâtiment)."""
+    chemin = une_session(base, "deepseek/deepseek-v4.1-flash-1017")
+    bloc = blocs_de(chemin)["openrouter/deepseek/deepseek-v4.1-flash-1017"]
+    assert "hypotheses" not in bloc and bloc["qualite"] == "profil"
+    assert bloc["impact"]["energie_wh"][0] == pytest.approx(attendu_energie_min(1370, 5900, 510, 2, "deepseek-v4-1-flash-1017", 0.5), rel=1e-12)
+
+
+def test_page_et_resume_affichent_les_hypotheses_locales(base, tmp_path, monkeypatch, capsys):
+    chemin = une_session(base, "qwen3:4b", provider="ollama")
+    opts = options(tmp_path, opencode=chemin)
+    assert bt.commande_collecte(opts) == 0
+    pages = {s: (opts.out / f"{MOIS}-pc{s}.html").read_text(encoding="utf-8") for s in ("", ".en", ".de")}
+    assert "Modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine ${nf(hy.p_machine_w,0)} W" in pages[""]
+    assert "Local models (Ollama): default assumptions, not measured: machine ${nf(hy.p_machine_w,0)} W under load" in pages[".en"]
+    assert "Lokale Modelle (Ollama): Standardannahmen, nicht gemessen: Maschine ${nf(hy.p_machine_w,0)} W unter Last" in pages[".de"]
+    assert all("les modèles locaux ou sans profil" not in p and "local or profile-less" not in p for p in pages.values())
+    sortie = tmp_path / "resume"
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", str(chemin), "--projet", "C:/Mon Projet", "--out", str(sortie),
+                                      "--mix-local", "USA"])
+    assert mc.main() == 0
+    resume = (sortie / "resume.md").read_text(encoding="utf-8")
+    assert "Estimé par la formule locale, modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine 200 W sous charge" in resume
+    assert "mix USA, sans réseau, PUE ni bâtiment" in resume and "`ollama/qwen3:4b`" in resume
+    assert "local 2, non estimé 0 ; 100.0% des tokens de sortie couverts." in resume
+    assert "formule locale à hypothèses par défaut, estimé" in resume and "non estimé pour l'instant" not in resume
+    assert "mix USA" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("brut", "attendu"), [
@@ -176,7 +305,8 @@ def test_ordre_exact_puis_alias_puis_famille(tmp_path):
 
 def test_fichier_d_alias_livre_est_valide():
     table = mo.table_impact()
-    assert set(table) == {"alias", "local"} and table["local"] == {}
+    assert set(table) == {"alias", "local"} and set(table["local"]) == set(mo.PARAMETRES_LOCAUX)
+    assert mo.parametres_locaux(table)[1] == []  # les cinq valeurs par défaut sont valides
     for cible in table["alias"].values():  # chaque alias pointe une clé de tarifs.json
         assert cible in mc.PARAMETRES and cible in mc.TTFT
 
@@ -231,7 +361,7 @@ def test_bilan_couverture_proxy_et_non_estime_console_et_json(base, tmp_path, ca
     assert couv["impact_non_estime"]["modeles"] == ["openrouter/acme/acme-opus-7"] and couv["impact_non_estime"]["tokens"] == 20
     assert bilan["modeles_sans_impact"] == ["openrouter/acme/acme-opus-7"]
     sortie = capsys.readouterr().out
-    assert "Impact non estimé (sans profil ni famille, ou modèle local) : 20 tokens (33.3%) (openrouter/acme/acme-opus-7)" in sortie
+    assert "Impact non estimé (sans profil ni famille, ou paramètre local invalide) : 20 tokens (33.3%) (openrouter/acme/acme-opus-7)" in sortie
     assert "Impact estimé par proxy de famille (profil exact absent) : 20 tokens (33.3%) (openrouter/acme/glm-inconnu)" in sortie
     assert "OpenCode : impact couvert pour 2 appels sur 3 (profil exact : 1 modèle(s), proxy de famille : 1, local : 0, non estimé : 1) ; 66.7% des tokens de sortie couverts." in sortie
     assert "absent d'EcoLogits" not in sortie and "claude-opus" not in sortie
@@ -268,7 +398,7 @@ def test_bilan_mixte_claude_code_et_opencode_couverture_combinee(base, tmp_path,
     claude_bloc = next(m for m in bilan["modeles"] if m["modele"] == "claude-opus-5-5")
     assert claude_bloc["impact"] is not None and "qualite" not in claude_bloc and "impact_connu" not in claude_bloc
     sortie = capsys.readouterr().out
-    assert "Impact non estimé (sans profil ni famille, ou modèle local) : 60 tokens" in sortie
+    assert "Impact non estimé (sans profil ni famille, ou paramètre local invalide) : 60 tokens" in sortie
 
 
 def test_non_regression_claude_code_sans_opencode_pas_de_cle_proxy(tmp_path):

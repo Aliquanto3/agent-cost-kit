@@ -239,7 +239,7 @@ def test_console_impact_opencode_non_calcule_pas_absent_d_ecologits(base, tmp_pa
     """Revue passe 1 : un impact OpenCode non estimé n'est pas attribué à EcoLogits ; ici, modèles sans profil ni famille."""
     assert bt.commande_collecte(options(tmp_path, opencode=remplir(base))) == 0
     sortie = capsys.readouterr().out
-    assert "Impact non estimé (sans profil ni famille, ou modèle local) : 6,430 tokens" in sortie
+    assert "Impact non estimé (sans profil ni famille, ou paramètre local invalide) : 6,430 tokens" in sortie
     assert "absent d'EcoLogits" not in sortie
 
 

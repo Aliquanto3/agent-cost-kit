@@ -401,7 +401,7 @@ def catalogue(base: Path | str) -> dict:
 TOLERANCE_COUT = 1e-9
 ETATS_PRIX = ("connu", "absent", "gratuit")
 LIBELLE_IMPACT = ("Impact paramétrique (ImpactIA / EcoLogits) des modèles hébergés : profil exact ou proxy de famille, "
-                   "sans profil ni famille non estimé, modèle local non estimé pour l'instant")
+                   "sans profil ni famille non estimé ; modèle local (Ollama) : formule locale à hypothèses par défaut, estimé")
 LIBELLE_COUT = "lu depuis OpenCode (coût stocké par message), recalcul de contrôle sur le catalogue models.dev"
 
 
@@ -638,8 +638,7 @@ def resoudre_profil(provider: str | None, modele: str, canonical=None, famille=N
     """Profil d'impact d'un modèle hébergé : ``{"qualite", "cle", "params", "ttft"}``. Ordre : clé exacte (``canonical_id``
     normalisé, à défaut l'identifiant du modèle), alias, famille du catalogue, sinon ``non_estime`` (``params`` ``None``).
     ``profil`` : paramètres et TTFT exacts ; ``proxy`` : ceux de la famille, ou paramètres exacts et TTFT de la famille ;
-    ``local`` : fournisseur Ollama (formule à
-    venir, story 4b). Jamais de repli sur Opus : le nom du modèle ne désigne jamais une famille."""
+    ``local`` : fournisseur Ollama (formule locale, ``calculer_impact_local``). Jamais de repli sur Opus : le nom du modèle ne désigne jamais une famille."""
     if provider in FOURNISSEURS_LOCAUX:
         return {"qualite": "local", "cle": None, "params": None, "ttft": None}
     alias = (table if table is not None else table_impact())["alias"]
@@ -693,6 +692,66 @@ def calculer_impact(lignes: list[dict], profil: dict, mix: str, methode: str, pr
     return resultat if all(math.isfinite(v) for bornes in resultat.values() for v in bornes) else None
 
 
+PARAMETRES_LOCAUX = ("p_machine_w", "fabrication_kgco2e", "duree_vie_ans", "sortie_tokens_par_s", "entree_tokens_par_s")
+MIX_LOCAL_DEFAUT = "FRA"
+SECONDES_PAR_AN = 365.25 * 86400
+
+
+def parametres_locaux(table: dict | None = None) -> tuple[dict | None, list[str]]:
+    """Paramètres de la machine locale de ``impact-opencode.json`` (section ``local``) : ``(valeurs, [])`` si les cinq
+    sont des nombres finis strictement positifs, sinon ``(None, noms des paramètres absents ou invalides)``."""
+    brut = (table if table is not None else table_impact())["local"]
+    brut = brut if isinstance(brut, dict) else {}
+
+    def ok(v) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+
+    invalides = [nom for nom in PARAMETRES_LOCAUX if not ok(brut.get(nom))]
+    return (None, invalides) if invalides else ({nom: float(brut[nom]) for nom in PARAMETRES_LOCAUX}, [])
+
+
+def calculer_impact_local(lignes: list[dict], params: dict, mix_local: str) -> dict | None:
+    """Impact ``{grandeur: [min, max]}`` d'un modèle Ollama local (``None`` si le mix est inconnu ou le résultat non fini).
+
+    Réseau, PUE, WUE de site et bâtiment sont nuls. Durée d'inférence estimée : ``sortie / sortie_tokens_par_s +
+    entree / entree_tokens_par_s`` (entrée + écriture du cache), la borne haute ajoutant la lecture du cache comme
+    entrée. Puis ``E_IT = durée × P_machine / 3600`` (Wh), ``GWP = E_IT × mix + fabrication × durée / durée de vie``.
+    Énergie primaire, ADPe et eau : énergie électrique × facteurs du mix (la fabrication n'y entre pas : le fichier
+    n'en donne que le GWP). Le débit ne dépend pas du modèle : ni tag ni ``/api/show`` ne sont interrogés."""
+    mc = _mc()
+    if mix_local not in mc.MIX:
+        return None
+    gwp_kwh, pe_kwh, adpe_kwh, wue_mix = mc.MIX[mix_local]
+    sortie = sum(a["sortie"] for a in lignes)
+    entree = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] for a in lignes)
+    lu = sum(a["lu"] for a in lignes)
+    vie_s = params["duree_vie_ans"] * SECONDES_PAR_AN
+    resultat: dict[str, list[float]] = {g: [] for g in mc.GRANDEURS}
+    for entree_bornee in (entree, entree + lu):
+        duree = sortie / params["sortie_tokens_par_s"] + entree_bornee / params["entree_tokens_par_s"]
+        e_wh = duree * params["p_machine_w"] / 3600
+        e_kwh = e_wh / 1000
+        resultat["energie_wh"].append(e_wh)
+        resultat["gwp_gco2e"].append((e_kwh * gwp_kwh + params["fabrication_kgco2e"] * duree / vie_s) * 1000)
+        resultat["eau_l"].append(e_kwh * wue_mix)
+        resultat["pe_mj"].append(e_kwh * pe_kwh)
+        resultat["adpe_mgsbe"].append(e_kwh * adpe_kwh * 1e6)
+    return resultat if all(math.isfinite(v) for bornes in resultat.values() for v in bornes) else None
+
+
+def hypotheses_locales(params: dict, mix_local: str) -> dict:
+    """Hypothèses affichées avec un bloc local (valeurs par défaut du fichier d'impact et mix retenu)."""
+    return {**{nom: params[nom] for nom in PARAMETRES_LOCAUX}, "mix_local": mix_local}
+
+
+def libelle_hypotheses(h: dict) -> str:
+    """Phrase des hypothèses locales, pour la console et ``resume.md`` (la page a la sienne, en fr, en et de)."""
+    return (f"modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine {h['p_machine_w']:g} W sous charge, "
+            f"fabrication {h['fabrication_kgco2e']:g} kgCO2e amortie sur {h['duree_vie_ans']:g} ans, "
+            f"{h['sortie_tokens_par_s']:g} tokens/s en sortie et {h['entree_tokens_par_s']:g} tokens/s en entrée, mix {h['mix_local']}, "
+            "sans réseau, PUE ni bâtiment (valeurs modifiables dans impact-opencode.json)")
+
+
 def _raison_impact(profil: dict) -> str:
     qualite = profil["qualite"]
     if qualite == "profil":
@@ -700,7 +759,7 @@ def _raison_impact(profil: dict) -> str:
     if qualite == "proxy":
         return f"impact : proxy ({profil['motif']})" if profil.get("motif") else f"impact : proxy de la famille {profil['cle']}"
     if qualite == "local":
-        return "impact : modele local, formule a venir (non estime pour l'instant)"
+        return "impact : modele local, formule locale (hypotheses par defaut)"
     return "impact : ni profil ni famille connus (non estime)"
 
 
@@ -723,13 +782,16 @@ def _parts_retenues(a: dict) -> tuple[dict, float]:
     return dict(parts), evite
 
 
-def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None = None) -> list[dict]:
+def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None = None, mix_local: str | None = None,
+               table: dict | None = None) -> list[dict]:
     """Un bloc par ``fournisseur/modèle`` (ordre d'apparition), convention Codex : ``cout`` ``None`` si le prix est absent
     (exclu des totaux), sinon parts dont la somme est le coût retenu (stocké, sinon recalcul : ``_parts_retenues``). ``impact`` : ``{grandeur: [min, max]}`` d'après le profil résolu
-    (``qualite`` : profil, proxy, local ou non_estime), ``None`` sans profil ni famille et pour le modèle local.
+    (``qualite`` : profil, proxy, local ou non_estime), ``None`` sans profil ni famille, et pour un modèle local dont un
+    paramètre est invalide (``non_estime`` alors, avec la raison). Modèle local (provider ``ollama``) : formule locale
+    (``calculer_impact_local``, mix ``mix_local``, ``FRA`` par défaut), ``qualite`` ``local`` et ``hypotheses`` dans le bloc.
     ``mix`` et ``methode`` : ceux de ``mesurer_couts`` par défaut. Lignes déjà passées par ``chiffrer``."""
     mc = _mc()
-    mix, methode = mix or mc.MIX_DEFAUT, methode or mc.METHODE_DEFAUT
+    mix, methode, mix_local = mix or mc.MIX_DEFAUT, methode or mc.METHODE_DEFAUT, mix_local or MIX_LOCAL_DEFAUT
     groupes: dict[str, list[dict]] = {}
     for a in lignes:
         groupes.setdefault(_cle_bloc(a), []).append(a)
@@ -758,14 +820,25 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
         ecarts = sum(1 for a in liste if a["ecart_cout"])
         if ecarts:
             raisons.append(f"{ecarts} ligne(s) dont le cout stocke s'ecarte du recalcul")
-        profil = resoudre_profil(liste[0]["provider"], liste[0]["modele"], liste[0].get("canonical"), liste[0].get("famille"))
+        profil = resoudre_profil(liste[0]["provider"], liste[0]["modele"], liste[0].get("canonical"), liste[0].get("famille"), table)
         if gratuit and profil["qualite"] == "profil":  # spec (Résolution) : le modèle gratuit n'a que le profil du vrai modèle
             profil = {**profil, "qualite": "proxy", "motif": f"modele gratuit, profil de {profil['cle']}"}
-        impact = calculer_impact(liste, profil, mix, methode, liste[0]["provider"])
-        qualite = profil["qualite"] if impact is not None or profil["qualite"] == "local" else "non_estime"
-        if impact is None and qualite != "local":
+        hypotheses = raison_locale = None
+        if profil["qualite"] == "local":
+            params, invalides = parametres_locaux(table)
+            impact = calculer_impact_local(liste, params, mix_local) if params is not None else None
+            if params is None:
+                raison_locale = "impact : parametre local absent ou invalide (" + ", ".join(invalides) + "), non estime"
+            elif impact is None:
+                raison_locale = f"impact : mix local inconnu ({mix_local}), non estime"
+            else:
+                hypotheses = hypotheses_locales(params, mix_local)
+        else:
+            impact = calculer_impact(liste, profil, mix, methode, liste[0]["provider"])
+        qualite = profil["qualite"] if impact is not None else "non_estime"
+        if impact is None:
             profil = {**profil, "qualite": "non_estime"}
-        raisons.append(_raison_impact(profil))
+        raisons.append(raison_locale or _raison_impact(profil))
         blocs.append({
             "modele": cle, "source": SOURCE, "appels": sum(a["appels"] for a in liste), "appels_incomplets": 0,
             "entree": sum(a["entree"] for a in liste), "ecrit_5m": sum(a["ecrit_5m"] for a in liste), "ecrit_1h": 0,
@@ -773,6 +846,7 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
             "sortie": sum(a["sortie"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
             "tokens_non_ventiles": 0, "cout": cout, "cout_sans_cache": sans_cache, "impact": impact, "qualite": qualite,
             "impact_cle": profil["cle"] if impact is not None else None, "gratuit": gratuit,
+            **({"hypotheses": hypotheses} if hypotheses else {}),
             "cout_stocke": None if absent else round(sum(a["cout_stocke"] or 0.0 for a in liste), 6),
             "cout_retenu": None if absent else round(sum(a["cout"] for a in liste), 6),  # stocké, sinon recalcul
             "ecart_cout": ecarts, "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
@@ -808,7 +882,7 @@ def couverture(modeles: list[dict]) -> dict:
         parts[q]["appels"] += m["appels"]
         parts[q]["sortie"] += m["sortie"]
     total = sum(p["sortie"] for p in parts.values())
-    couvert = parts["profil"]["sortie"] + parts["proxy"]["sortie"]
+    couvert = parts["profil"]["sortie"] + parts["proxy"]["sortie"] + parts["local"]["sortie"]
     return {**parts, "part_sortie_couverte": couvert / total if total else None}
 
 
@@ -817,12 +891,15 @@ def lignes_console(modeles: list[dict], en_tete: dict | None = None) -> list[str
     blocs = [m for m in modeles if m.get("source") == SOURCE]
     if not blocs and not en_tete:
         return []
-    lignes = [f"OpenCode : coût {LIBELLE_COUT} ; impact paramétrique des modèles hébergés (modèle local non estimé pour l'instant)."]
+    lignes = [f"OpenCode : coût {LIBELLE_COUT} ; impact paramétrique des modèles hébergés et formule locale des modèles Ollama."]
+    hypotheses = next((m["hypotheses"] for m in blocs if m.get("hypotheses")), None)
+    if hypotheses:
+        lignes.append("OpenCode : " + libelle_hypotheses(hypotheses) + ".")
     if blocs:
         c = couverture(blocs)
         part = c["part_sortie_couverte"]
         lignes.append(
-            f"OpenCode : impact couvert pour {c['profil']['appels'] + c['proxy']['appels']} appels sur {sum(c[q]['appels'] for q in QUALITES)} "
+            f"OpenCode : impact couvert pour {c['profil']['appels'] + c['proxy']['appels'] + c['local']['appels']} appels sur {sum(c[q]['appels'] for q in QUALITES)} "
             f"(profil exact : {c['profil']['modeles']} modèle(s), proxy de famille : {c['proxy']['modeles']}, local : {c['local']['modeles']}, "
             f"non estimé : {c['non_estime']['modeles']})"
             + (f" ; {part:.1%} des tokens de sortie couverts." if part is not None else "."))

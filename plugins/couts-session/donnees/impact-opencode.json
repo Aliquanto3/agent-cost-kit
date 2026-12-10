@@ -1,6 +1,12 @@
 {
-  "version": 1,
-  "note": "Impact des modèles OpenCode. Pas de seconde table de paramètres : les profils (paramètres, TTFT) viennent de tarifs.json (ecologits, impactia). Ce fichier ne porte que la table d'alias et, à venir (story 4b), les paramètres des modèles locaux. Alias : canonical_id du catalogue models.dev, normalisé (préfixe du fournisseur retiré, points remplacés par des tirets, minuscules) -> clé de tarifs.json (ecologits.parametres et impactia.ttft_s). Un alias n'est utile que si le canonical_id normalisé n'est pas déjà un préfixe d'une clé de tarifs.json.",
+  "version": 2,
+  "note": "Impact des modèles OpenCode. Pas de seconde table de paramètres : les profils (paramètres, TTFT) viennent de tarifs.json (ecologits, impactia). Ce fichier ne porte que la table d'alias et les paramètres de la machine locale (fournisseur ollama). Alias : canonical_id du catalogue models.dev, normalisé (préfixe du fournisseur retiré, points remplacés par des tirets, minuscules) -> clé de tarifs.json (ecologits.parametres et impactia.ttft_s). Un alias n'est utile que si le canonical_id normalisé n'est pas déjà un préfixe d'une clé de tarifs.json. Section local : valeurs par défaut, HYPOTHESES indicatives pour un poste de bureau avec GPU grand public (aucune mesure sur la machine de l'utilisateur), affichées dans les sorties ; surchargeables en éditant ce fichier. p_machine_w : puissance de la machine entière sous charge (W) ; fabrication_kgco2e : fabrication de la machine (kgCO2e, ordre de grandeur des analyses de cycle de vie publiées pour un poste fixe) ; duree_vie_ans : durée de vie sur laquelle la fabrication est amortie ; sortie_tokens_par_s et entree_tokens_par_s : débits de génération et de lecture de l'invite supposés, pour estimer la durée d'inférence. Réseau, PUE, WUE de site et bâtiment sont nuls par construction.",
   "alias": {},
-  "local": {}
+  "local": {
+    "p_machine_w": 200,
+    "fabrication_kgco2e": 350,
+    "duree_vie_ans": 5,
+    "sortie_tokens_par_s": 30,
+    "entree_tokens_par_s": 400
+  }
 }

@@ -333,7 +333,7 @@ def cout_appel(appel: dict, tarif: dict) -> tuple[dict, float]:
     return parts, sans_cache
 
 
-ETATS_IMPACT = {"profil": "calcule", "proxy": "proxy"}  # qualité d'un impact estimé (OpenCode) -> état du statut
+ETATS_IMPACT = {"profil": "calcule", "proxy": "proxy", "local": "calcule"}  # qualité d'un impact estimé (OpenCode) -> état du statut
 
 
 def statut(cout: dict | None, raisons: list[str], qualite_impact: str | None = None) -> dict:
