@@ -36,6 +36,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+import mesure_codex as mcx
+
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 SOURCE = "opencode"
 VERSION_ATTENDUE = "2.4.5"
@@ -393,3 +395,157 @@ def _decoder_catalogue(chemin: str) -> dict:
 def catalogue(base: Path | str) -> dict:
     """Catalogue models.dev v4 de la base, décodé au plus une fois par exécution et seulement si on l'appelle."""
     return _decoder_catalogue(str(Path(base).expanduser().resolve()))
+
+
+# --- Prix, recalcul de contrôle et blocs par modèle (story 2) ---
+TOLERANCE_COUT = 1e-9
+ETATS_PRIX = ("connu", "absent", "gratuit")
+LIBELLE_COUT = "lu depuis OpenCode (coût stocké par message), recalcul de contrôle sur le catalogue models.dev"
+
+
+def _prix(valeur) -> float | None:
+    return float(valeur) if _fini(valeur) and valeur >= 0 else None
+
+
+def _duree_ttl_s(cle) -> float:
+    """``5m`` -> 300, ``12h`` -> 43200 ; clé non reconnue : infini (jamais choisie avant une clé reconnue)."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([smhd])", str(cle))
+    return float(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)] if m else math.inf
+
+
+def _prix_ecriture(valeur) -> float | None:
+    """Prix d'écriture du cache : nombre, ou objet par TTL (``5m`` s'il existe, sinon le TTL le plus court)."""
+    if isinstance(valeur, dict):
+        if not valeur:
+            return None
+        cle = "5m" if "5m" in valeur else min(valeur, key=_duree_ttl_s)
+        return _prix(valeur[cle])
+    return _prix(valeur)
+
+
+def _palier(base: dict, contexte: int) -> dict:
+    """``base`` (``price``, ``cache``, ``overrides``) surchargé par le palier de contexte le plus haut atteint."""
+    choisi = None
+    for ov in base.get("overrides") or []:
+        quand = ov.get("when") if isinstance(ov, dict) else None
+        ctx = quand.get("context") if isinstance(quand, dict) and set(quand) == {"context"} else None
+        seuil = ctx.get("gt") if isinstance(ctx, dict) and set(ctx) == {"gt"} else None
+        if _fini(seuil) and contexte > seuil and (choisi is None or seuil > choisi[0]):
+            choisi = (seuil, ov)
+    if choisi is None:
+        return base
+    ov = choisi[1]
+    cache = {**(base.get("cache") if isinstance(base.get("cache"), dict) else {}),
+             **(ov.get("cache") if isinstance(ov.get("cache"), dict) else {})}
+    return {**base, **{k: v for k, v in ov.items() if k in ("price",)}, "cache": cache}
+
+
+def tarif_modele(cat: dict, provider: str | None, modele: str, contexte: int = 0) -> dict | None:
+    """Prix en $/Mtok du modèle chez ce fournisseur (``entree``, ``sortie``, ``lecture``, ``ecriture``), ou ``None`` si absent.
+
+    Absent = fournisseur ou modèle inconnu du catalogue, pas de bloc ``cost.text``, prix d'entrée ou de sortie manquant.
+    Un cache sans prix compte pour 0 (comme la fonction de coût d'OpenCode). Les autres conditions de palier
+    (``service_tier``, ``batch``...) sont ignorées : seul le palier de contexte (``context.gt``) est appliqué.
+    """
+    fournisseur = cat.get(provider) if isinstance(provider, str) and isinstance(cat, dict) else None
+    modeles = fournisseur.get("models") if isinstance(fournisseur, dict) else None
+    fiche = modeles.get(modele) if isinstance(modeles, dict) else None
+    cout = fiche.get("cost") if isinstance(fiche, dict) else None
+    texte = cout.get("text") if isinstance(cout, dict) else None
+    if not isinstance(texte, dict) or not isinstance(texte.get("input"), dict) or not isinstance(texte.get("output"), dict):
+        return None
+    entree, sortie = _palier(texte["input"], contexte), _palier(texte["output"], contexte)
+    cache = entree.get("cache") if isinstance(entree.get("cache"), dict) else {}
+    p_entree, p_sortie = _prix(entree.get("price")), _prix(sortie.get("price"))
+    if p_entree is None or p_sortie is None:
+        return None
+    return {"entree": p_entree, "sortie": p_sortie, "lecture": _prix(cache.get("read")) or 0.0,
+            "ecriture": _prix_ecriture(cache.get("write")) or 0.0}
+
+
+def cout_recalcule(ligne: dict, tarif: dict) -> tuple[dict, float]:
+    """Parts du coût d'une ligne (USD) et son coût d'entrée sans cache : ``sortie = output + reasoning``, une seule fois."""
+    ecrit = ligne["ecrit_5m"] + ligne["ecrit_1h"]
+    parts = {"entree": ligne["entree"] * tarif["entree"] / 1e6, "ecriture": ecrit * tarif["ecriture"] / 1e6,
+             "lecture": ligne["lu"] * tarif["lecture"] / 1e6, "sortie": ligne["sortie"] * tarif["sortie"] / 1e6}
+    return parts, (ligne["entree"] + ecrit + ligne["lu"]) * tarif["entree"] / 1e6
+
+
+def chiffrer(lignes: list[dict], base: Path | str, anomalies: Counter | None = None) -> Counter:
+    """Annote chaque ligne : ``etat_prix`` (connu, absent, gratuit), ``cout`` (``None`` si absent), ``cout_recalcule``,
+    ``parts``, ``cout_sans_cache``, ``gratuit``, ``ecart_cout``. Le coût stocké fait foi, le recalcul le contrôle.
+
+    Prix absent : ``cout`` ``None``, jamais 0 (un 0 stocké ne prouve pas la gratuité). Le catalogue n'est décodé que s'il
+    y a des lignes, une fois par exécution ; illisible ou absent, tous les prix sont absents (``catalogue_indisponible``).
+    """
+    anomalies = anomalies if anomalies is not None else Counter()
+    if not lignes:
+        return anomalies
+    try:
+        cat = catalogue(base)
+    except ErreurOpenCode:
+        cat = {}
+        anomalies["catalogue_indisponible"] += 1
+    for a in lignes:
+        a.setdefault("cout_stocke", a["cout"])  # le coût lu dans la base, avant tout recalcul
+        contexte = a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"]
+        tarif = tarif_modele(cat, a["provider"], a["modele"], contexte)
+        a.update(parts=None, cout_recalcule=None, cout_sans_cache=None, gratuit=False, ecart_cout=False)
+        if tarif is None:
+            a["etat_prix"], a["cout"] = "absent", None
+            if a["cout_stocke"]:
+                anomalies["cout_stocke_ignore"] += 1  # coût stocké > 0 pour un prix absent du catalogue : pas dans les totaux
+            continue
+        parts, sans_cache = cout_recalcule(a, tarif)
+        recalcule = sum(parts.values())
+        a.update(parts=parts, cout_sans_cache=sans_cache, cout_recalcule=recalcule)
+        a["gratuit"] = not any(tarif.values())
+        a["etat_prix"] = "gratuit" if a["gratuit"] else "connu"
+        if a["cout_stocke"] is None:
+            a["cout"], a["cout_source"] = recalcule, "recalcul"
+        else:
+            a["cout"] = a["cout_stocke"]
+            a["ecart_cout"] = abs(a["cout_stocke"] - recalcule) > TOLERANCE_COUT
+            if a["ecart_cout"]:
+                anomalies["ecart_cout"] += 1
+    return anomalies
+
+
+def _cle_bloc(a: dict) -> str:
+    return f"{a['provider']}/{a['modele']}" if a["provider"] else a["modele"]
+
+
+def par_modele(lignes: list[dict]) -> list[dict]:
+    """Un bloc par ``fournisseur/modèle`` (ordre d'apparition), convention Codex : ``cout`` ``None`` si le prix est absent
+    (exclu des totaux), parts du recalcul sinon ; ``impact`` toujours ``None`` (story 4a). Lignes déjà passées par ``chiffrer``."""
+    groupes: dict[str, list[dict]] = {}
+    for a in lignes:
+        groupes.setdefault(_cle_bloc(a), []).append(a)
+    blocs = []
+    for cle, liste in groupes.items():
+        absent = any(a["etat_prix"] == "absent" for a in liste)
+        gratuit = not absent and all(a["gratuit"] for a in liste)
+        cout = sans_cache = None
+        raisons = []
+        if absent:
+            raisons.append(f"prix absent du catalogue OpenCode pour {cle}")
+        else:
+            cout = {p: round(sum(a["parts"][p] for a in liste), 6) for p in mcx.POSTES}
+            sans_cache = round(sum(a["cout_sans_cache"] for a in liste), 6)
+        if gratuit:
+            raisons.append("modele gratuit (prix declares a zero dans le catalogue)")
+        ecarts = sum(1 for a in liste if a["ecart_cout"])
+        if ecarts:
+            raisons.append(f"{ecarts} ligne(s) dont le cout stocke s'ecarte du recalcul")
+        raisons.append("impact : non calcule pour OpenCode")
+        blocs.append({
+            "modele": cle, "source": SOURCE, "appels": sum(a["appels"] for a in liste), "appels_incomplets": 0,
+            "entree": sum(a["entree"] for a in liste), "ecrit_5m": sum(a["ecrit_5m"] for a in liste), "ecrit_1h": 0,
+            "lu": sum(a["lu"] for a in liste), "sortie_declaree": sum(a["sortie_declaree"] for a in liste),
+            "sortie": sum(a["sortie"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
+            "tokens_non_ventiles": 0, "cout": cout, "cout_sans_cache": sans_cache, "impact": None, "gratuit": gratuit,
+            "cout_stocke": None if absent else round(sum(a["cout_stocke"] or 0.0 for a in liste), 6),
+            "ecart_cout": ecarts, "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
+            "statut": mcx.statut(cout, raisons), "tarif": None, "note": f"Coût {LIBELLE_COUT}.",
+        })
+    return blocs

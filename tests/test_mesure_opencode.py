@@ -5,6 +5,7 @@ Bases SQLite construites par le test (schéma observé sur OpenCode 2.4.5), aucu
 
 from __future__ import annotations
 
+import csv
 import json
 import sqlite3
 import sys
@@ -14,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import mesure_opencode as mo
+import mesurer_couts as mc
 
 SENTINELLE = "SENTINELLE_SECRET_42"
 T0 = 1_760_000_000_000  # ms
@@ -334,3 +336,179 @@ def test_base_defaut(monkeypatch, tmp_path):
     assert mo.base_defaut() == tmp_path / "x.db"
     monkeypatch.delenv("OPENCODE_DB")
     assert mo.base_defaut().parts[-4:] == (".local", "share", "opencode", "opencode.db")
+
+
+# --- Story 2 : coût, recalcul de contrôle, trois états de prix, analyse par projet ---
+CATALOGUE = {"opencode": {"id": "opencode", "models": {
+    "m-un": {"id": "m-un", "cost": {"text": {"input": {"price": 2, "cache": {"read": 0.5, "write": {"5m": 2.5, "1h": 4}}},
+                                              "output": {"price": 10}}}},
+    "m-libre": {"id": "m-libre", "cost": {"text": {"input": {"price": 0}, "output": {"price": 0}}}},
+    "m-ttl": {"id": "m-ttl", "cost": {"text": {"input": {"price": 2, "cache": {"write": {"12h": 5, "30m": 3}}},
+                                               "output": {"price": 10}}}},
+    "m-plat": {"id": "m-plat", "cost": {"text": {"input": {"price": 2, "cache": {"write": 3}}, "output": {"price": 10}}}},
+    "m-palier": {"id": "m-palier", "cost": {"text": {
+        "input": {"price": 1, "overrides": [{"when": {"context": {"gt": 1000}}, "price": 2}]},
+        "output": {"price": 4, "overrides": [{"when": {"context": {"gt": 1000}}, "price": 8}]}}}},
+    "m-sans-sortie": {"id": "m-sans-sortie", "cost": {"text": {"input": {"price": 1.75}}}},
+}}}
+
+
+def avec_catalogue(base, catalogue=CATALOGUE):
+    base.con.execute("INSERT INTO kv VALUES (?, ?, 0, 0)",
+                     (mo.CLE_CATALOGUE, json.dumps({"updatedAt": 1, "digest": "d", "body": json.dumps(catalogue)})))
+
+
+def chiffrees(chemin):
+    mo._decoder_catalogue.cache_clear()
+    sessions, _ = mo.lire_sessions(chemin)
+    out = [a for s in sessions for a in mo.appels(s)]
+    anomalies = mo.chiffrer(out, chemin)
+    return out, anomalies
+
+
+def modele(nom):
+    return {"providerID": "opencode", "id": nom}
+
+
+def test_prix_connu_recalcul_egal_au_cout_stocke(base):
+    attendu = (1000 * 2 + 500 * 10 + 2000 * 0.5 + 100 * 2.5) / 1e6
+    base.session("s1", agg=(1000, 500, 0, 2000, 100), cout=attendu)
+    base.msg("s1", "assistant", data(1000, 500, 0, 2000, 100, attendu))
+    avec_catalogue(base)
+    (a,), anomalies = chiffrees(base.fini())
+    assert a["etat_prix"] == "connu" and a["gratuit"] is False and a["ecart_cout"] is False
+    assert a["cout_recalcule"] == pytest.approx(attendu, abs=1e-9) and a["cout"] == attendu
+    assert a["parts"]["ecriture"] == pytest.approx(250 / 1e6) and a["cout_source"] == "opencode"
+    assert anomalies == {}
+
+
+def test_ecart_entre_cout_stocke_et_recalcul_signale(base):
+    base.session("s1", agg=(1000, 0, 0, 0, 0), cout=0.5)
+    base.msg("s1", "assistant", data(1000, 0, 0, 0, 0, 0.5))
+    avec_catalogue(base)
+    (a,), anomalies = chiffrees(base.fini())
+    assert a["cout"] == 0.5 and a["ecart_cout"] is True and anomalies == {"ecart_cout": 1}  # le stocké fait foi
+
+
+def test_prix_absent_cout_null_hors_des_totaux(base):
+    base.session("s1", agg=(300, 20, 0, 0, 0), cout=0.1)
+    base.msg("s1", "assistant", data(100, 10, 0, 0, 0, 0.0, model=modele("inconnu-du-catalogue")))
+    base.msg("s1", "assistant", data(200, 10, 0, 0, 0, 0.1))
+    avec_catalogue(base)
+    out, anomalies = chiffrees(base.fini())
+    absent, connu = out[0], out[1]
+    assert absent["etat_prix"] == "absent" and absent["cout"] is None and absent["cout_recalcule"] is None and absent["gratuit"] is False
+    assert connu["etat_prix"] == "connu"
+    blocs = mo.par_modele(out)
+    assert {b["modele"]: b["cout"] is None for b in blocs} == {"opencode/inconnu-du-catalogue": True, "opencode/m-un": False}
+    assert mcx_marques(blocs)["modeles_sans_cout"] == ["opencode/inconnu-du-catalogue"]
+    assert all(b["impact"] is None for b in blocs)
+    assert anomalies.get("cout_stocke_ignore") is None
+
+
+def mcx_marques(blocs):
+    import mesure_codex as mcx
+    return mcx.marques_partielles(blocs)
+
+
+def test_prix_sans_sortie_ou_stocke_a_zero_ne_prouve_pas_la_gratuite(base):
+    base.session("s1", agg=(10, 0, 0, 0, 0), cout=0.0)
+    base.msg("s1", "assistant", data(10, 0, 0, 0, 0, 0.0, model=modele("m-sans-sortie")))
+    avec_catalogue(base)
+    (a,), _ = chiffrees(base.fini())
+    assert a["etat_prix"] == "absent" and a["cout"] is None and a["gratuit"] is False
+
+
+def test_modele_gratuit_cout_zero_dans_les_totaux(base):
+    base.session("s1", agg=(300, 20, 0, 0, 0), cout=0.1)
+    base.msg("s1", "assistant", data(100, 10, 0, 0, 0, 0.0, model=modele("m-libre")))
+    base.msg("s1", "assistant", data(200, 10, 0, 0, 0, 0.1))
+    avec_catalogue(base)
+    out, _ = chiffrees(base.fini())
+    libre = out[0]
+    assert libre["etat_prix"] == "gratuit" and libre["gratuit"] is True and libre["cout"] == 0.0 and libre["cout_recalcule"] == 0.0
+    blocs = {b["modele"]: b for b in mo.par_modele(out)}
+    assert blocs["opencode/m-libre"]["gratuit"] is True and blocs["opencode/m-libre"]["cout"] == dict.fromkeys(("entree", "ecriture", "lecture", "sortie"), 0.0)
+    assert blocs["opencode/m-un"]["gratuit"] is False
+    assert "modeles_sans_cout" not in mcx_marques(list(blocs.values()))
+
+
+def test_raisonnement_compte_une_seule_fois_dans_la_sortie(base):
+    attendu = (1135 * 10) / 1e6
+    base.session("s1", agg=(0, 224, 911, 0, 0), cout=attendu)
+    base.msg("s1", "assistant", data(0, 224, 911, 0, 0, attendu))
+    avec_catalogue(base)
+    (a,), _ = chiffrees(base.fini())
+    assert (a["sortie_declaree"], a["raisonnement"], a["sortie"]) == (224, 911, 1135)
+    assert a["parts"]["sortie"] == pytest.approx(0.01135, abs=1e-12) and a["ecart_cout"] is False
+    (bloc,) = mo.par_modele([a])
+    assert bloc["sortie"] == 1135 and bloc["raisonnement"] == 911
+
+
+def test_ttl_inconnu_vaut_5_minutes_et_leve_le_drapeau(base):
+    base.session("s1", agg=(0, 0, 0, 0, 3000), cout=0.0)
+    base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0))  # écriture {"5m": 2.5, "1h": 4} : le 5 min
+    base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0, model=modele("m-ttl")))  # {"30m": 3, "12h": 5} : le plus court
+    base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0, model=modele("m-plat")))  # nombre seul
+    avec_catalogue(base)
+    out, _ = chiffrees(base.fini())
+    assert [a["parts"]["ecriture"] * 1e6 for a in out] == pytest.approx([2500, 3000, 3000])
+    assert all(a["ttl_inconnu"] is True for a in out)
+
+
+def test_palier_de_contexte_sur_entree_lu_et_ecriture(base):
+    base.session("s1", agg=(0, 0, 0, 0, 0), cout=0.0)
+    base.msg("s1", "assistant", data(500, 100, 0, 400, 0, 0.0, model=modele("m-palier")))   # contexte 900 : palier de base
+    base.msg("s1", "assistant", data(500, 100, 0, 600, 0, 0.0, model=modele("m-palier")))   # 1100 > 1000 : palier haut
+    avec_catalogue(base)
+    out, _ = chiffrees(base.fini())
+    assert out[0]["cout_recalcule"] * 1e6 == pytest.approx(500 * 1 + 100 * 4)
+    assert out[1]["cout_recalcule"] * 1e6 == pytest.approx(500 * 2 + 100 * 8)
+
+
+def test_catalogue_absent_tous_les_prix_absents(base):
+    base.session("s1", agg=(10, 0, 0, 0, 0), cout=0.2)
+    base.msg("s1", "assistant", data(10, 0, 0, 0, 0, 0.2))
+    out, anomalies = chiffrees(base.fini())
+    assert out[0]["cout"] is None and anomalies == {"catalogue_indisponible": 1, "cout_stocke_ignore": 1}
+
+
+def test_bout_en_bout_agents_csv_et_resume(base, tmp_path, monkeypatch, capsys):
+    base.session("s1aaaaaa-1111", agg=(3000 + 40 + 7, 700 + 30 + 9, 911 + 1 + 4, 2000 + 11, 100 + 6), cout=0.1 + 0.3 + 0.05,
+                 dossier="C:\\Mon Projet\\")
+    base.session("s2bbbbbb-2222", agg=(5, 5, 0, 0, 0), cout=0.0, dossier="C:/autre")  # autre projet : ignoré
+    base.msg("s1aaaaaa-1111", "assistant", data(3000, 700, 911, 2000, 100, 0.1))
+    base.msg("s1aaaaaa-1111", "compaction", data(40, 30, 1, 0, 0, 0.3, model=modele("sans-prix")), cree=T0 + 4000)
+    base.msg("s2bbbbbb-2222", "assistant", data(5, 5, 0, 0, 0, 0.0))
+    avec_catalogue(base)
+    chemin = base.fini()
+    mo._decoder_catalogue.cache_clear()
+    sortie = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", str(chemin), "--projet", "c:/mon projet", "--out", str(sortie)])
+    assert mc.main() == 0
+    with (sortie / "agents.csv").open(encoding="utf-8", newline="") as f:
+        lignes_csv = list(csv.DictReader(f))
+    assert [l["ventilation"] for l in lignes_csv] == ["appel", "compaction", "reste"]
+    appel, compaction, reste = lignes_csv
+    assert appel["session"] == "s1aaaaaa" and appel["type"] == "MAIN" and appel["sortie"] == str(700 + 911)
+    assert appel["cout_usd"] == "0.1" and appel["ttl_inconnu"] == "True"
+    assert compaction["cout_usd"] == "" and compaction["modeles_sans_cout"] == "sans-prix"
+    assert reste["appels"] == "0" and reste["entree"] == "7" and reste["modele"] == "m-un"
+    resume = (sortie / "resume.md").read_text(encoding="utf-8")
+    assert "Modèles sans coût" in resume and "`opencode/sans-prix`" in resume
+    assert "compaction (en delta)" in resume and "reste non attribué (en delta)" in resume
+    assert "s2bbbbbb" not in resume and "**Total : 0.1500 $**" in resume
+    assert "Impact environnemental non calculé" in resume
+    assert "Coût indisponible" in capsys.readouterr().out
+
+
+def test_opencode_refuse_d_etre_combine(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", "--vibe", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        mc.main()
+
+
+def test_base_introuvable_message_clair(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", str(tmp_path / "absente.db"), "--out", str(tmp_path / "o")])
+    assert mc.main() == 1
+    assert "introuvable" in capsys.readouterr().err

@@ -357,3 +357,14 @@ Périmètre : correctif de la passe 2 (`git diff 386dc92 8767c6d`). Aucun consta
 - Nit · low · reviewer · noté : ex aequo en tokens, ce sont les enfants qui sont retirés (et `parent_agrege` levé), le fork reste. La règle est déterministe ; la comparaison ignore le coût.
 - Limite (sémantique, non tranchée par le code) : l'arbitrage « plus gros retiré » est une heuristique, comme `parent_agrege` (A3 : agrégation des enfants et des forks non vérifiée sur une base réelle, faute de sous-session et de fork sur le poste). Si une seule des deux parts X est vraiment agrégée et que l'autre Y est plus grosse, Y est retirée à tort dès que le résidu propre du parent atteint Y − X. À revoir sur une base OpenCode qui contient un fork et une sous-session.
 - Complexité : 0 constat.
+
+## Réalisation
+
+### Story 2 (2026-12-10) : coût et analyse par projet, en revue
+
+`mesure_opencode.py` : `tarif_modele`, `cout_recalcule`, `chiffrer`, `par_modele` ; `mesurer_couts.py --opencode [base]` : `agents.csv` (une ligne par session et par ventilation) et `resume.md`. Choix et écarts à la spec :
+
+- Codex n'est pas branché dans `mesurer_couts.py` (seulement dans `bilan_tokens.py`) : `--opencode` s'y branche comme `--vibe` / `--antigravity` (option à valeur facultative, base par `$OPENCODE_DB` sinon `~/.local/share/opencode/opencode.db`) mais se lance seul (erreur avec `--vibe` / `--antigravity`) et ne produit pas `arbres.csv`. Les blocs suivent la convention Codex (`cout` null, `impact` null, `mcx.marques_partielles`).
+- Prix absent : `cout` null même si le coût stocké est positif (anomalie `cout_stocke_ignore`) ; catalogue absent ou illisible : tous les prix absents (`catalogue_indisponible`). Le coût stocké fait foi pour les prix connus et gratuits ; l'écart au recalcul (> 1e-9) est signalé (`ecart_cout`).
+- Recalcul : `sortie × prix de sortie` (le prix `reasoning` du catalogue n'est pas utilisé), palier `context.gt` seul (les paliers `service_tier` et `batch` sont ignorés), cache sans prix = 0. Écriture par TTL : `5m`, sinon le TTL le plus court.
+- Report story 4a : l'impact reste `null`.

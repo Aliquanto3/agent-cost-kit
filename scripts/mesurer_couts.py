@@ -34,6 +34,7 @@ Usage :
     python mesurer_couts.py --filtre "Banc 6.11"  # agents dont la description contient le motif
     python mesurer_couts.py --vibe               # + sessions Mistral Vibe (voir --vibe ci-dessous)
     python mesurer_couts.py --antigravity        # + sessions Antigravity (voir --antigravity ci-dessous)
+    python mesurer_couts.py --opencode           # sessions OpenCode du projet (seul : base SQLite, voir mesure_opencode.py)
 
 Sorties : agents.csv, arbres.csv, resume.md dans --out (par défaut ./mesures-couts/), et un
 tableau par agent sur la sortie standard. Aucun contenu de transcription n'est recopié, sauf la
@@ -55,9 +56,11 @@ import math
 import re
 import statistics
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+import mesure_opencode as mo
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 
@@ -815,6 +818,125 @@ def section_derapage(sous: list[dict]) -> list[str]:
     return sortie
 
 
+OPENCODE_VENTILATIONS = (("appel", "appels"), ("compaction", "compaction (en delta)"), ("reste", "reste non attribué (en delta)"))
+
+
+def _profondeur_opencode(session: dict, par_id: dict) -> int:
+    n = 0
+    while session["parent"] in par_id and n < 10:
+        session, n = par_id[session["parent"]], n + 1
+    return n + (1 if session["parent"] and session["parent"] not in par_id else 0)
+
+
+def lignes_opencode(sessions: list[dict]) -> list[dict]:
+    """Une ligne d'``agents.csv`` par session et par ventilation (appels, compaction, reste) ; ``cout_usd`` vide si aucun
+    prix n'est connu, somme des seuls modèles à prix connu ou gratuit sinon (``modeles_sans_cout`` liste les autres)."""
+    par_id = {s["id"]: s for s in sessions}
+    lignes = []
+    for s in sorted(sessions, key=lambda s: s["appels"][0]["ts"]):
+        profondeur = _profondeur_opencode(s, par_id)
+        for ventilation, libelle in OPENCODE_VENTILATIONS:
+            liste = [a for a in s["appels"] if a["ventilation"] == ventilation]
+            if not liste:
+                continue
+            chiffres = [a for a in liste if a["cout"] is not None]
+            ctxs = [a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste]
+            debut, fin = instant(liste[0]["ts"]), instant(liste[-1]["ts"])
+            lignes.append({
+                "session": s["id"][:8], "agent": s["id"][-8:], "parent": (s["parent"] or "")[-8:], "profondeur": profondeur,
+                "type": "MAIN" if profondeur == 0 else "SUB", "ventilation": ventilation,
+                "description": f"session {s['id'][:8]} : {libelle} (OpenCode, {liste[0]['agent'] or 'agent inconnu'})"[:60],
+                "jour": liste[0]["ts"][:10], "modele": "+".join(sorted({a["modele"] for a in liste})),
+                "appels": sum(a["appels"] for a in liste), "duree_min": round((fin - debut).total_seconds() / 60, 1),
+                "premier_ctx": ctxs[0], "pic_ctx": max(ctxs), "entree": sum(a["entree"] for a in liste),
+                "ecrit_5m": sum(a["ecrit_5m"] for a in liste), "ecrit_1h": 0, "lu": sum(a["lu"] for a in liste),
+                "sortie_declaree": sum(a["sortie_declaree"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
+                "sortie": sum(a["sortie"] for a in liste),
+                "cout_usd": round(sum(a["cout"] for a in chiffres), 6) if chiffres else "",
+                "gratuit": all(a["gratuit"] for a in liste), "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
+                "modeles_sans_cout": "+".join(sorted({a["modele"] for a in liste if a["cout"] is None})),
+            })
+    return lignes
+
+
+def resume_opencode(dossier: Path, projet: Path, lignes: list[dict], blocs: list[dict], infos: dict) -> None:
+    sans_cout = [b["modele"] for b in blocs if b["cout"] is None]
+    total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
+    sortie = [f"# Coût des agents OpenCode : {projet.resolve().name}", "",
+              f"Coût {mo.LIBELLE_COUT}. Impact environnemental non calculé pour OpenCode.", "",
+              "| Ventilation | Lignes | Appels | Entrée | Écriture | Lecture | Sortie (dont raisonnement) | Coût |",
+              "|---|---|---|---|---|---|---|---|"]
+    for ventilation, libelle in OPENCODE_VENTILATIONS:
+        g = [l for l in lignes if l["ventilation"] == ventilation]
+        if not g:
+            continue
+        cout = sum(l["cout_usd"] for l in g if l["cout_usd"] != "")
+        sortie.append(f"| {libelle} | {len(g)} | {sum(l['appels'] for l in g)} | {sum(l['entree'] for l in g):,} "
+                      f"| {sum(l['ecrit_5m'] for l in g):,} | {sum(l['lu'] for l in g):,} | {sum(l['sortie'] for l in g):,} "
+                      f"({sum(l['raisonnement'] for l in g):,}) | {cout:.4f} $ |")
+    sortie += ["", "## Par modèle", "", "| Modèle | Appels | Entrée | Écriture | Lecture | Sortie | Coût | Prix |", "|---|---|---|---|---|---|---|---|"]
+    for b in blocs:
+        if b["cout"] is None:
+            cout, etat = "indispo.", "sans coût"
+        else:
+            cout, etat = f"{b['cout_stocke']:.4f} $", "gratuit" if b["gratuit"] else "connu"
+        sortie.append(f"| `{b['modele']}` | {b['appels']} | {b['entree']:,} | {b['ecrit_5m']:,} | {b['lu']:,} | {b['sortie']:,} | {cout} | {etat} |")
+    sortie += ["", f"**Total : {total:.4f} $** sur {len(lignes)} lignes (hors modèles sans coût)."]
+    if sans_cout:
+        sortie.append(f"- Modèles sans coût (prix absent du catalogue), exclus des totaux : {', '.join(f'`{m}`' for m in sans_cout)}.")
+    if any(b["gratuit"] for b in blocs):
+        sortie.append("- Modèles gratuits (prix déclarés à zéro), comptés dans les totaux à 0 $ : "
+                      + ", ".join(f"`{b['modele']}`" for b in blocs if b["gratuit"]) + ".")
+    ecarts = sum(b["ecart_cout"] for b in blocs)
+    if ecarts:
+        sortie.append(f"- {ecarts} ligne(s) dont le coût stocké s'écarte du recalcul au prix actuel du catalogue (le coût stocké fait foi).")
+    if any(b["ttl_inconnu"] for b in blocs):
+        sortie.append("- TTL d'écriture du cache inconnu : OpenCode ne le ventile pas, le tarif 5 min est appliqué au recalcul.")
+    sortie.append("- La compaction et le reste (tokens facturés que ne porte aucun message : agrégats de session moins messages) "
+                  "sont des deltas, sans ventilation par événement.")
+    if infos["anomalies"]:
+        sortie.append("- Anomalies de lecture : " + ", ".join(f"{k} ({v})" for k, v in infos["anomalies"].items()) + ".")
+    (dossier / "resume.md").write_text("\n".join(sortie) + "\n", encoding="utf-8")
+
+
+def main_opencode(options: argparse.Namespace) -> int:
+    """``--opencode`` : analyse les sessions OpenCode dont le dossier est ``--projet``, écrit agents.csv et resume.md."""
+    try:
+        sessions, infos = mo.lire_sessions(options.opencode, projet=str(options.projet))
+        if options.session:
+            sessions = [s for s in sessions if any(s["id"].startswith(p) for p in options.session)]
+        anomalies = Counter(infos["anomalies"])
+        mo.chiffrer([a for s in sessions for a in s["appels"]], options.opencode, anomalies)
+    except mo.ErreurOpenCode as erreur:
+        print(f"OpenCode : {erreur}", file=sys.stderr)
+        return 1
+    infos = {**infos, "anomalies": dict(sorted(anomalies.items()))}
+    motif = re.compile(options.filtre, re.IGNORECASE) if options.filtre else None
+    lignes = [l for l in lignes_opencode(sessions) if not motif or motif.search(l["description"])]
+    if not lignes:
+        print("Aucun agent retenu.", file=sys.stderr)
+        return 1
+    options.out.mkdir(parents=True, exist_ok=True)
+    with (options.out / "agents.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(lignes[0]))
+        writer.writeheader()
+        writer.writerows(lignes)
+    retenues = {l["session"] for l in lignes}
+    blocs = mo.par_modele([a for s in sessions if s["id"][:8] in retenues for a in s["appels"]])
+    resume_opencode(options.out, options.projet, lignes, blocs, infos)
+    print(f"{'session':8} {'agent':8} {'ventil.':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
+    for l in lignes:
+        cout = f"{l['cout_usd']:9.4f}" if l["cout_usd"] != "" else f"{'indispo.':>9}"
+        print(f"{l['session']:8} {l['agent']:8} {l['ventilation']:10} {l['appels']:6d} {l['duree_min']:6.1f} "
+              f"{l['pic_ctx'] / 1000:5.0f} k {cout}  {l['modele']}")
+    total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
+    print(f"\nTotal : {total:.2f} $ sur {len(lignes)} lignes. Impact non calculé pour OpenCode. Détail : {options.out}/")
+    sans_cout = [b["modele"] for b in blocs if b["cout"] is None]
+    if sans_cout:
+        print(f"Coût indisponible (prix absent, exclu des totaux) : {', '.join(sans_cout)}.")
+    return 0
+
+
 def main() -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
@@ -844,7 +966,20 @@ def main() -> int:
         default=None,
         help="mesure aussi les sessions Antigravity sous ce dossier (défaut si --antigravity sans valeur : ~/.gemini/antigravity/brain)",
     )
+    analyseur.add_argument(
+        "--opencode",
+        type=Path,
+        nargs="?",
+        const=mo.base_defaut(),
+        default=None,
+        help="analyse les sessions OpenCode du projet (--projet = dossier de la session), à lancer seul ; défaut si --opencode "
+        "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact non calculé",
+    )
     options = analyseur.parse_args()
+    if options.opencode is not None:
+        if options.vibe is not None or options.antigravity is not None:
+            analyseur.error("--opencode se lance seul (pas avec --vibe ni --antigravity)")
+        return main_opencode(options)
     global CARACTERES_PAR_TOKEN
     CARACTERES_PAR_TOKEN = options.car_par_token
     dossier = dossier_transcriptions(options.projet, options.racine)
