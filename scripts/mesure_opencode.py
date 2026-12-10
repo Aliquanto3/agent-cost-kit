@@ -74,11 +74,14 @@ def ouvrir(base: Path | str) -> sqlite3.Connection:
     chemin = Path(base).expanduser()
     if not chemin.is_file():
         raise ErreurOpenCode(f"base OpenCode introuvable : {chemin.name} (OpenCode {VERSION_ATTENDUE} attendu)")
+    con: sqlite3.Connection | None = None
     try:
         con = sqlite3.connect(chemin.resolve().as_uri() + "?mode=ro", uri=True, timeout=BUSY_TIMEOUT_MS / 1000)
         con.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         con.execute("PRAGMA query_only=1")
     except sqlite3.Error as e:
+        if con is not None:
+            con.close()
         raise ErreurOpenCode(f"base OpenCode illisible ({type(e).__name__}), OpenCode {VERSION_ATTENDUE} attendu") from None
     return con
 
@@ -235,7 +238,7 @@ def _session(ligne: tuple, anomalies: Counter) -> dict | None:
     (ident, parent, dossier, cout, agent, modele, cree, maj, *tokens) = ligne
     agregats = [_compteur(t) for t in tokens]
     ts_maj = horodatage_ms(maj)
-    cree_ms = cree if isinstance(cree, (int, float)) and not isinstance(cree, bool) else None
+    cree_ms = cree if _fini(cree) else None
     if (not isinstance(ident, str) or None in agregats or _cout(cout) is None or ts_maj is None or cree_ms is None):
         anomalies["session_illisible"] += 1
         return None
@@ -272,14 +275,16 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
         session = sessions.get(sid)
         if session is None or mid in vus:
             continue
-        vus.add(mid)
         if genre in TYPES_IGNORES:
+            vus.add(mid)
             continue
         if genre not in TYPES_APPEL:
+            vus.add(mid)
             anomalies["type_inconnu"] += 1
             continue
         ts = horodatage_ms(cree)
         if ts is None:
+            vus.add(mid)
             anomalies["message_illisible"] += 1
             continue
         if cree < session["cree_ms"]:
@@ -290,6 +295,7 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
                     forks[sid][nom] += herite[nom]
                 forks[sid]["cout"] += herite["cout"] or 0.0
             continue
+        vus.add(mid)
         valeurs = _extraire(data, anomalies)
         if valeurs is None:
             continue
@@ -354,7 +360,9 @@ def _ajouter_restes(sessions: dict, sommes: dict, anomalies: Counter, forks: dic
         if retirer_enfants:
             anomalies["parent_agrege"] += 1
             reste = _moins(reste, cumul)
-        if any(v for v in reste.values()):
+        if reste["cout"] <= TOLERANCE_COUT:
+            reste["cout"] = 0.0
+        if any(reste[nom] for nom in COMPTEURS_SESSION) or reste["cout"] > 0.0:
             valeurs = {**{nom: reste[nom] for nom in COMPTEURS_SESSION}, "cout": reste["cout"], "modele": s["modele"],
                        "provider": s["provider"], "agent": s["agent"]}
             s["appels"].append(_appel(s, "reste", s["ts_maj"], valeurs))

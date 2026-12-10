@@ -578,3 +578,57 @@ def test_filtre_par_modele_ne_garde_que_les_lignes_retenues(base, tmp_path, monk
     assert mc.main() == 0
     resume = (sortie / "resume.md").read_text(encoding="utf-8")
     assert "`opencode/m-libre`" in resume and "`opencode/m-un`" not in resume and "`opencode/m-plat`" not in resume
+
+
+def test_residu_flottant_de_cout_ne_cree_pas_de_reste(base):
+    # 1.0 - sum([0.1] * 10) == 1.11e-16 : ne doit jamais émettre de ligne « reste » fantôme (même si maj tombe le mois suivant).
+    base.session("s1", agg=(100, 100, 0, 0, 0), cout=1.0, maj=T0 + 30 * 86_400_000)
+    for i in range(10):
+        base.msg("s1", "assistant", data(10, 10, 0, 0, 0, 0.1), cree=T0 + 1000 + i)
+    out, infos = lignes(base.fini())
+    assert [a["ventilation"] for a in out] == ["appel"] * 10
+    assert infos["anomalies"] == {}
+
+
+def test_session_time_created_non_fini_rejetee(base):
+    base.session("s_inf", agg=(10, 0, 0, 0, 0), cout=0.0, cree=9e999)
+    base.msg("s_inf", "assistant", data(10, 0), cree=T0 + 1000)
+    out, infos = lignes(base.fini())
+    assert out == [] and infos["anomalies"] == {"session_illisible": 1}
+
+
+def test_fork_trie_avant_origine_ne_masque_pas_le_message_d_origine(tmp_path):
+    chemin = tmp_path / "dup.db"
+    con = sqlite3.connect(chemin)
+    con.executescript(SCHEMA.replace("id text PRIMARY KEY, session_id", "id text NOT NULL, session_id"))
+    for sid, agg, cree in (("ses_a_fork", (0, 0, 0, 0, 0), T0 + 5000), ("ses_b_orig", (100, 50, 0, 0, 0), T0)):
+        con.execute(
+            "INSERT INTO session_v2 (id, parent_id, directory, cost, tokens_input, tokens_output, tokens_reasoning, "
+            "tokens_cache_read, tokens_cache_write, agent, model, time_created, time_updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (sid, None, "C:/p", 0.0, *agg, "build", json.dumps(MODELE), cree, cree + 2000),
+        )
+    brut = json.dumps(data(100, 50, 0, 0, 0, 0.0))
+    con.execute("INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?,?,?,?,?,?)",
+                ("m_partage", "ses_a_fork", "assistant", 1, T0 + 1000, brut))
+    con.execute("INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?,?,?,?,?,?)",
+                ("m_partage", "ses_b_orig", "assistant", 1, T0 + 1000, brut))
+    con.commit()
+    con.close()
+    out, infos = lignes(chemin)
+    assert [(a["session"], a["ventilation"], a["appels"], a["entree"]) for a in out] == [("ses_b_orig", "appel", 1, 100)]
+    assert infos["anomalies"] == {"message_fork_ignore": 1}
+
+
+def test_lecture_base_en_mode_wal_ouverte_en_ecriture(tmp_path):
+    b = Base(tmp_path / "wal.db")
+    b.con.execute("PRAGMA journal_mode=WAL")
+    b.session("s1", agg=(10, 5, 0, 0, 0), cout=0.0)
+    b.msg("s1", "assistant", data(10, 5, 0, 0, 0, 0.0))
+    b.con.commit()  # connexion écrivain volontairement laissée ouverte en mode WAL
+    try:
+        out, infos = lignes(b.chemin)
+        assert [(a["ventilation"], a["entree"], a["sortie"]) for a in out] == [("appel", 10, 5)]
+        assert infos["anomalies"] == {}
+    finally:
+        b.con.close()
+

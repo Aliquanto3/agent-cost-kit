@@ -437,17 +437,32 @@ def test_fusion_de_deux_machines_somme_l_impact_opencode(base, tmp_path):
 
 
 def test_sommer_blocs_un_cote_sans_impact_donne_non_estime():
-    def bloc(impact, qualite):
+    def bloc(impact, qualite, **extra):
         return {"modele": "m", "source": "opencode", "appels": 1, "entree": 1, "ecrit_5m": 0, "ecrit_1h": 0, "lu": 0, "sortie_declaree": 1,
                 "sortie": 1, "raisonnement": 0, "tokens_non_ventiles": 0, "cout": None, "cout_sans_cache": None, "impact": impact,
                 "qualite": qualite, "impact_cle": "x" if impact else None, "statut": mcx.statut(None, ["a"], qualite if impact else None),
-                "tarif": None}
+                "tarif": None, **extra}
     g = {gr: [1.0, 2.0] for gr in mc.GRANDEURS}
     somme = mcx.sommer_blocs([[bloc(g, "profil")], [bloc(None, "non_estime")]])[0]
     assert somme["impact"] is None and somme["qualite"] == "non_estime" and somme["impact_cle"] is None
     assert somme["statut"]["impact"] == "indisponible"
     mixte = mcx.sommer_blocs([[bloc(g, "profil")], [bloc(g, "proxy")]])[0]
     assert mixte["qualite"] == "proxy" and mixte["impact"]["energie_wh"] == [2.0, 4.0] and mixte["statut"]["impact"] == "proxy"
+    # Local avec impact + local sans impact (pré-4b ou paramètre invalide) : qualite=non_estime et hypotheses retirées.
+    hy = {"p_machine_w": 200.0, "fabrication_kgco2e": 350.0, "duree_vie_ans": 5.0, "sortie_tokens_par_s": 30.0,
+          "entree_tokens_par_s": 400.0, "mix_local": "FRA"}
+    zero = dict.fromkeys(mcx.POSTES, 0.0)
+    loc_ok = bloc(g, "local", cout=zero, cout_sans_cache=0.0, hypotheses=hy, gratuit=True, ttl_inconnu=False)
+    for qualite_sans in ("local", "non_estime"):
+        loc_sans = bloc(None, qualite_sans, cout=zero, cout_sans_cache=0.0, gratuit=False, ttl_inconnu=True)
+        for ordre in ([[loc_ok], [loc_sans]], [[loc_sans], [loc_ok]]):
+            f = mcx.sommer_blocs(ordre)[0]
+            assert f["impact"] is None and f["qualite"] == "non_estime" and "hypotheses" not in f
+            assert f["statut"]["impact"] == "indisponible" and mo.couverture([f])["part_sortie_couverte"] == 0.0
+            assert f["ttl_inconnu"] is True and f["gratuit"] is False
+    # gratuit passe à False si l'un des côtés a un coût absent (null).
+    f_null = mcx.sommer_blocs([[loc_ok], [bloc(g, "local", cout=None, gratuit=True, ttl_inconnu=False)]])[0]
+    assert f_null["cout"] is None and f_null["gratuit"] is False
 
 
 def test_mesurer_couts_opencode_affiche_impact_et_couverture(base, tmp_path, monkeypatch, capsys):
