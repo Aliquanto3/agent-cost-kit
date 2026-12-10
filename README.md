@@ -38,7 +38,7 @@ Le mod exige les mods de code de Claude Code, en accès anticipé : ajoutez `"CL
 | Voie légère : `modeles/REVIEW.md`, `/agent-cost-kit:orienter`, `/agent-cost-kit:audit-derive` | Aiguiller un besoin vers la voie la plus sobre et vérifier la doc contre le code ([doc](docs/spec-0.24.0.md)). |
 | `bancs/` | Les protocoles pour refaire les mesures quand de nouveaux modèles sortent ([bancs/README.md](bancs/README.md)). |
 
-Les sessions **Mistral Vibe** se mesurent aussi : `python scripts/mesurer_couts.py --vibe` lit les journaux de `~/.vibe/logs/session/unified/` (une ligne MAIN par session, usage entrée/cache/sortie), et le bilan mensuel accepte la source `vibe`. Les tarifs des modèles hébergés par Mistral sont dans `tarifs.json` : Mistral Large 4, Medium, Small 4, GLM 5.3 et 5.3 Flash, DeepSeek V4.1 Flash. Le reste du kit (agents, mod, commandes) reste propre à Claude Code.
+Les sessions **Mistral Vibe** se mesurent aussi : `python scripts/mesurer_couts.py --vibe` lit les journaux de `~/.vibe/logs/session/unified/` (une ligne MAIN par session, usage entrée/cache/sortie), et le bilan mensuel les ajoute avec `python scripts/bilan_tokens.py --vibe`. Les tarifs des modèles hébergés par Mistral sont dans `tarifs.json` : Mistral Large 4, Medium, Small 4, GLM 5.3 et 5.3 Flash, DeepSeek V4.1 Flash. Le reste du kit (agents, mod, commandes) reste propre à Claude Code.
 
 ## L'enchaînement par story
 

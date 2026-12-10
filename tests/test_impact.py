@@ -96,7 +96,14 @@ def test_parametres_modeles_vibe():
     assert mc.parametres("mistral-large-4-0") == (1050, 1050, 52, 52)
     assert mc.parametres("zai-glm-5-3") == (744, 753, 40, 40)
     assert mc.parametres("zai-glm-5-3-flash-vibe-free") == (320, 320, 18, 18)  # flash plus long que zai-glm-5-3
-    assert mc.parametres("deepseek-v4-1-flash-1017") == (552, 552, 8, 16)  # CED asymétrique : min sur l'entrée, max sur la sortie
+    # 8 Md actifs au prefill, 16 Md au décodage : seule la sortie passe par les paramètres actifs
+    assert mc.parametres("deepseek-v4-1-flash-1017") == (552, 552, 16, 16)
+    assert mc.parametres("deepseek-modele-pas-encore-la") == (552, 552, 16, 16)  # repli famille deepseek
+    # Large 3 et Small 4 ont leurs propres paramètres : pas le repli famille (Large 4, ~1 050 Md)
+    assert mc.parametres("mistral-large-3-0") == (675, 675, 39, 41)
+    assert mc.parametres("mistral-small-4-0") == (119, 119, 6.5, 6.5)
+    petit = mc.impact("mistral-small-4-0", 1000)["energie_wh"]["max"]
+    assert petit < mc.impact("mistral-large-4-0", 1000)["energie_wh"]["max"] / 3
     assert mc.parametres("mistral-modele-pas-encore-la") == (1050, 1050, 52, 52)  # repli famille mistral
     assert mc.parametres("glm-modele-pas-encore-la") == (320, 753, 18, 40)  # repli famille glm
     assert mc.ttft("mistral-large-4-0") == 1.11
@@ -111,3 +118,12 @@ def test_replis_opus_signales():
     modeles = ["claude-mythos-5", "mistral-large-4-0", "deepseek-v4-1-flash-1017", "zai-glm-5-3"]
     assert mc.replis_opus(modeles, mc.PARAMETRES, mc.PARAMETRES_FAMILLE) == ["claude-mythos-5"]
     assert mc.replis_opus(modeles, mc.TTFT, mc.TTFT_FAMILLE) == ["claude-mythos-5"]
+
+
+def test_resume_ecrit_les_replis_opus(tmp_path):
+    mc.resume(tmp_path, tmp_path, [], [], {}, mc.MIX_DEFAUT, replis_params=["claude-mythos-5"], replis_ttft=["claude-mythos-5"])
+    texte = (tmp_path / "resume.md").read_text(encoding="utf-8")
+    assert "estimés avec ceux d'Opus : `claude-mythos-5`." in texte
+    assert "prefill estimé avec le TTFT d'Opus : `claude-mythos-5`." in texte
+    mc.resume(tmp_path, tmp_path, [], [], {}, mc.MIX_DEFAUT)
+    assert "Opus :" not in (tmp_path / "resume.md").read_text(encoding="utf-8")

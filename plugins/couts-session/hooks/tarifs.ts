@@ -256,7 +256,7 @@ export const TARIFS = {
   "ecologits": {
     "source": "https://ecologits.ai/latest/methodology/llm_inference/",
     "donnees": "EcoLogits, commit d0b76e3, données du 2026-10-14",
-    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, repli Opus signalé dans les mises en garde. Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), deepseek-v4-1-flash-1017 (552 Md, 8 Md actifs en entrée / 16 Md en sortie, CED asymétrique : borne min sur l'entrée, max sur la sortie).",
+    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, repli Opus signalé dans les mises en garde. Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), mistral-large-3 (HF mistralai/Mistral-Large-3-675B-Instruct-2512, 675 Md, 39 Md actifs pour le langage, 41 Md avec l'encodeur de vision), mistral-small-4 (HF mistralai/Mistral-Small-4-119B-2603, 119 Md, 6,5 Md actifs), deepseek-v4-1-flash-1017 (HF deepseek-ai/DeepSeek-V4.1-Flash, 552 Md ; 8 Md actifs au prefill, 16 Md au décodage : seuls les 16 Md comptent, la formule n'applique les paramètres actifs qu'aux tokens de sortie, le prefill de la méthode impactia passant par le TTFT). Mistral Medium (poids fermés) reste au repli de la famille mistral (Large 4), signalé dans les mises en garde.",
     "parametres": {
       "claude-opus-5-5": [
         670,
@@ -327,8 +327,20 @@ export const TARIFS = {
       "deepseek-v4-1-flash-1017": [
         552,
         552,
-        8,
+        16,
         16
+      ],
+      "mistral-large-3": [
+        675,
+        675,
+        39,
+        41
+      ],
+      "mistral-small-4": [
+        119,
+        119,
+        6.5,
+        6.5
       ]
     },
     "parametres_famille": {
@@ -371,7 +383,7 @@ export const TARIFS = {
       "deepseek": [
         552,
         552,
-        8,
+        16,
         16
       ]
     },
