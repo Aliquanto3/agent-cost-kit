@@ -320,3 +320,34 @@ def test_mesurer_couts_opencode_affiche_impact_et_couverture(base, tmp_path, mon
     assert "- Couverture : profil exact 2 appels, proxy de famille 0, local 0, non estimé 0 ; 100.0% des tokens de sortie couverts." in resume
     out = capsys.readouterr().out
     assert "Impact (ImpactIA, expérimental, mix USA) : " in out and "Impact non calculé" not in out
+
+
+def test_modele_gratuit_au_canonical_exact_recoit_un_proxy(base):
+    """Spec (Résolution) : un modèle gratuit dont le canonical_id pointe le vrai modèle reçoit un profil proxy."""
+    m = modele_de("opencode", "deepseek-v4.1-flash-free")
+    base.session("s1aaaaaa-1111", agg=(1000, 300, 0, 0, 0))
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 300, 0, 0, 0, 0.0, model=m))
+    gratuit = {"id": "deepseek-v4.1-flash-free", "cost": {"text": {"input": {"price": 0}, "output": {"price": 0}}},
+               "canonical_id": "deepseek/deepseek-v4.1-flash-1017", "family": "deepseek"}
+    avec_catalogue(base, {**CATALOGUE, "opencode": {"id": "opencode", "models": {"deepseek-v4.1-flash-free": gratuit}}})
+    bloc = blocs_de(base.fini())["opencode/deepseek-v4.1-flash-free"]
+    assert bloc["gratuit"] is True and bloc["impact"] is not None
+    assert bloc["qualite"] == "proxy" and bloc["statut"]["impact"] == "proxy"
+    assert bloc["impact_cle"] == "deepseek-v4-1-flash-1017"  # paramètres du vrai modèle, marqués proxy
+    assert "modele gratuit" in bloc["statut"]["raisons"][-1]
+    assert mo.couverture([bloc])["profil"]["modeles"] == 0 and mo.couverture([bloc])["proxy"]["modeles"] == 1
+
+
+def test_parametres_exacts_sans_ttft_exact_gardent_leurs_parametres():
+    """mistral-small-4 : 119 Md / 6,5 Md actifs dans tarifs.json, sans TTFT propre. Ses paramètres sont gardés (pas
+    ceux de la famille mistral, 1 050 Md / 52 Md actifs) ; seul le TTFT vient de la famille, d'où ``proxy``."""
+    assert "mistral-small-4" not in mc.TTFT and mc.PARAMETRES["mistral-small-4"] == (119, 119, 6.5, 6.5)
+    for famille in ("mistral-small", None):  # famille du catalogue, à défaut celle de la clé trouvée
+        p = mo.resoudre_profil("mistral", "mistral-small-4", "mistral/mistral-small-4", famille)
+        assert (p["qualite"], p["cle"], p["params"], p["ttft"]) == ("proxy", "mistral-small-4", (119, 119, 6.5, 6.5), 1.11)
+        assert "TTFT de la famille mistral" in mo._raison_impact(p)
+    # Un profil complet passe toujours avant : alias vers une clé complète l'emporte sur des paramètres seuls.
+    table = {"alias": {"mistral-small-4": "mistral-large-4"}, "local": {}}
+    assert mo.resoudre_profil("mistral", "mistral-small-4", None, None, table)["qualite"] == "profil"
+    # Famille du catalogue inconnue de tarifs.json : TTFT de la famille de la clé trouvée (mistral).
+    assert mo.resoudre_profil("x", "mistral-small-4", None, "gpt")["cle"] == "mistral-small-4"  # famille de la clé : mistral

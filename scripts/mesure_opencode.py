@@ -597,15 +597,27 @@ def _profil_valide(params, ttft_s) -> bool:
     return isinstance(params, (tuple, list)) and len(params) == 4 and all(ok(v) for v in params) and ok(ttft_s)
 
 
-def _profil_exact(nom: str) -> dict | None:
+def _profil_exact(nom: str, famille: str | None = None) -> dict | None:
+    """Profil de la plus longue clé de ``tarifs.json`` préfixe de ``nom`` : ``profil`` si paramètres et TTFT sont exacts ;
+    paramètres exacts sans TTFT exact (``mistral-small-4``) : ``proxy`` avec le TTFT de la famille (celle du catalogue,
+    à défaut celle de la clé de ``tarifs.json`` trouvée, jamais celle du nom brut du modèle), sinon ``None``."""
     mc = _mc()
     cles = [c for c in mc.PARAMETRES if mc.prefixe(nom, c)]
-    ttfts = [c for c in mc.TTFT if mc.prefixe(nom, c)]
-    if not cles or not ttfts:
+    if not cles:
         return None
     cle = max(cles, key=len)
-    params, ttft_s = mc.PARAMETRES[cle], mc.TTFT[max(ttfts, key=len)]
-    return {"qualite": "profil", "cle": cle, "params": params, "ttft": ttft_s} if _profil_valide(params, ttft_s) else None
+    params = mc.PARAMETRES[cle]
+    ttfts = [c for c in mc.TTFT if mc.prefixe(nom, c)]
+    if ttfts:
+        ttft_s = mc.TTFT[max(ttfts, key=len)]
+        return {"qualite": "profil", "cle": cle, "params": params, "ttft": ttft_s} if _profil_valide(params, ttft_s) else None
+    fam = (_cle_famille(famille) if famille else None) or _cle_famille(mc.famille(cle) or "")
+    if fam is None:
+        return None
+    ttft_s = mc.TTFT_FAMILLE[fam]
+    if not _profil_valide(params, ttft_s):
+        return None
+    return {"qualite": "proxy", "cle": cle, "params": params, "ttft": ttft_s, "motif": f"parametres de {cle}, TTFT de la famille {fam}"}
 
 
 def _cle_famille(famille: str) -> str | None:
@@ -621,19 +633,23 @@ def _cle_famille(famille: str) -> str | None:
 def resoudre_profil(provider: str | None, modele: str, canonical=None, famille=None, table: dict | None = None) -> dict:
     """Profil d'impact d'un modèle hébergé : ``{"qualite", "cle", "params", "ttft"}``. Ordre : clé exacte (``canonical_id``
     normalisé, à défaut l'identifiant du modèle), alias, famille du catalogue, sinon ``non_estime`` (``params`` ``None``).
-    ``profil`` : paramètres et TTFT exacts ; ``proxy`` : ceux de la famille ; ``local`` : fournisseur Ollama (formule à
+    ``profil`` : paramètres et TTFT exacts ; ``proxy`` : ceux de la famille, ou paramètres exacts et TTFT de la famille ;
+    ``local`` : fournisseur Ollama (formule à
     venir, story 4b). Jamais de repli sur Opus : le nom du modèle ne désigne jamais une famille."""
     if provider in FOURNISSEURS_LOCAUX:
         return {"qualite": "local", "cle": None, "params": None, "ttft": None}
     alias = (table if table is not None else table_impact())["alias"]
     noms = [n for n in dict.fromkeys((normaliser_canonical(canonical), normaliser_canonical(modele))) if n]
-    for nom in noms:
-        if (profil := _profil_exact(nom)) is not None:
-            return profil
-    for nom in noms:
-        if nom in alias and (profil := _profil_exact(alias[nom])) is not None:
-            return profil
     fam = normaliser_canonical(famille)
+    candidats = noms + [alias[nom] for nom in noms if nom in alias]
+    partiel = None
+    for nom in candidats:  # profil complet d'abord (exact puis alias), puis paramètres exacts et TTFT de famille
+        profil = _profil_exact(nom, fam)
+        if profil is not None and profil["qualite"] == "profil":
+            return profil
+        partiel = partiel or profil
+    if partiel is not None:
+        return partiel
     cle = _cle_famille(fam) if fam else None
     if cle is not None:
         mc = _mc()
@@ -668,7 +684,7 @@ def _raison_impact(profil: dict) -> str:
     if qualite == "profil":
         return f"impact : profil exact ({profil['cle']})"
     if qualite == "proxy":
-        return f"impact : proxy de la famille {profil['cle']}"
+        return f"impact : proxy ({profil['motif']})" if profil.get("motif") else f"impact : proxy de la famille {profil['cle']}"
     if qualite == "local":
         return "impact : modele local, formule a venir (non estime pour l'instant)"
     return "impact : ni profil ni famille connus (non estime)"
@@ -729,6 +745,8 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
         if ecarts:
             raisons.append(f"{ecarts} ligne(s) dont le cout stocke s'ecarte du recalcul")
         profil = resoudre_profil(liste[0]["provider"], liste[0]["modele"], liste[0].get("canonical"), liste[0].get("famille"))
+        if gratuit and profil["qualite"] == "profil":  # spec (Résolution) : le modèle gratuit n'a que le profil du vrai modèle
+            profil = {**profil, "qualite": "proxy", "motif": f"modele gratuit, profil de {profil['cle']}"}
         impact = calculer_impact(liste, profil, mix, methode)
         qualite = profil["qualite"] if impact is not None or profil["qualite"] == "local" else "non_estime"
         if impact is None and qualite != "local":
