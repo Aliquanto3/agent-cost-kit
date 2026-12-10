@@ -48,6 +48,13 @@ Intro personnelle, à conserver.
 """
 
 
+@pytest.fixture(autouse=True)
+def _env_neutre(monkeypatch):
+    """Les variables du poste (AGENT_COST_KIT_HOME, VIBE_HOME) ne doivent pas changer l'oracle."""
+    monkeypatch.delenv("AGENT_COST_KIT_HOME", raising=False)
+    monkeypatch.delenv("VIBE_HOME", raising=False)
+
+
 def _main(tmp_path, capsys, appliquer=False, extra=None):
     args = ["--vibe-dir", str(tmp_path)] + (extra or [])
     if appliquer:
@@ -288,3 +295,62 @@ def test_miroir_agent_modifie_sauvegarde(tmp_path, capsys):
     assert (agents / "lookup.toml").read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
     suffixe = f".avant-cost-kit-{date.today():%Y%m%d}"
     assert (agents / f"lookup.toml{suffixe}").read_text(encoding="utf-8") == "ancienne version du fichier\n"
+
+
+def test_portage_suivi_d_un_titre_de_niveau_un(tmp_path, capsys):
+    """Revue passe 1 : le portage s'arrêtait au prochain « ## » et emportait un « # » personnel."""
+    (tmp_path / "config.toml").write_text(CONFIG_PERSONNEL, encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text(
+        "## Coût de développement (porté d'agent-cost-kit)\n\n- Règle portée.\n\n# Mes notes perso\n\nTexte précieux\n",
+        encoding="utf-8",
+    )
+    _main(tmp_path, capsys, appliquer=True)
+    consignes = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Règle portée." not in consignes
+    assert consignes.index(iv.FIN_CONSIGNES) < consignes.index("# Mes notes perso\n\nTexte précieux\n")
+
+
+def test_portage_ne_mange_pas_le_bloc_du_kit():
+    texte = "## Coût de développement (porté d'agent-cost-kit)\n- r\n" + iv.DEBUT_CONSIGNES + "\nx\n" + iv.FIN_CONSIGNES + "\n"
+    resultat = iv.avec_bloc_consignes(texte, iv.DEBUT_CONSIGNES + "\nNEUF\n" + iv.FIN_CONSIGNES)
+    assert resultat == iv.DEBUT_CONSIGNES + "\nNEUF\n" + iv.FIN_CONSIGNES + "\n"
+
+
+def test_seconde_application_le_meme_jour_garde_la_premiere_sauvegarde(tmp_path, capsys):
+    """Revue passe 1 : la sauvegarde du jour était écrasée par une seconde application."""
+    (tmp_path / "config.toml").write_text(CONFIG_PERSONNEL, encoding="utf-8")
+    _main(tmp_path, capsys, appliquer=True)
+    chemin = tmp_path / "config.toml"
+    chemin.write_text(chemin.read_text(encoding="utf-8").replace('thinking = "low"', 'thinking = "high"'), encoding="utf-8")
+    modifie = chemin.read_text(encoding="utf-8")
+    _main(tmp_path, capsys, appliquer=True)
+    suffixe = f".avant-cost-kit-{date.today():%Y%m%d}"
+    assert (tmp_path / f"config.toml{suffixe}").read_text(encoding="utf-8") == CONFIG_PERSONNEL
+    assert (tmp_path / f"config.toml{suffixe}-2").read_text(encoding="utf-8") == modifie
+
+
+def test_tableau_multiligne_et_entete_commente(tmp_path, capsys):
+    """Revue passe 1 : une ligne « [1, 2], » d'un tableau était prise pour un en-tête (faux refus),
+    « [utility_models]  # note » n'était pas reconnu."""
+    config = 'matrice = [\n  [1, 2],\n  [3, 4],\n]\n\n[utility_models]  # mes réglages\ntitle = "zai-glm-5-3-flash"\n'
+    (tmp_path / "config.toml").write_text(config, encoding="utf-8")
+    retour = _main(tmp_path, capsys, appliquer=True)
+    assert "à régler à la main" not in retour
+    donnees = _config(tmp_path)
+    assert donnees["matrice"] == [[1, 2], [3, 4]]
+    assert donnees["default_approval_policy"] == "accept-edits"
+    assert donnees["utility_models"] == {
+        "title": "zai-glm-5-3-flash",
+        "smart_approve": "cost-kit-lookup",
+        "prompt_suggestion": "cost-kit-lookup",
+    }
+
+
+def test_variables_vibe_home_et_depot(tmp_path, capsys, monkeypatch):
+    depot = tmp_path / "ailleurs" / "kit"
+    monkeypatch.setenv("VIBE_HOME", str(tmp_path / "vibe"))
+    monkeypatch.setenv("AGENT_COST_KIT_HOME", str(depot))
+    assert iv.main(["--appliquer"]) == 0, capsys.readouterr().out
+    chemins = tomllib.loads((tmp_path / "vibe" / "plugins" / "agent-cost-kit" / "chemins.toml").read_text(encoding="utf-8"))
+    assert chemins["depot"] == str(depot)
+    assert (tmp_path / "vibe" / "config.toml").is_file()

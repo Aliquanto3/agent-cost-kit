@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tomllib
@@ -59,6 +60,9 @@ GRILLE = [
 DEBUT_MODELES, FIN_MODELES = "# agent-cost-kit:debut", "# agent-cost-kit:fin"
 DEBUT_CONSIGNES, FIN_CONSIGNES = "<!-- agent-cost-kit:debut -->", "<!-- agent-cost-kit:fin -->"
 TITRE_PORTAGE = "## Coût de développement (porté d'agent-cost-kit)"  # portage manuel remplacé par le bloc marqué
+FIN_PORTAGE = re.compile(r"#{1,2}[ \t]")  # titre Markdown de niveau 1 ou 2
+# En-tête de table TOML ([t], [[t]], [a."b"]), commentaire final permis ; un tableau ([1, 2],) n'en est pas un.
+ENTETE_TABLE = re.compile(r"\s*\[\[?\s*[A-Za-z0-9_\-.\"' ]+?\s*\]\]?\s*(#.*)?$")
 MODELE_CONSIGNES = RACINE / "modeles" / "VIBE.global.md"
 NOM_PLUGIN = "agent-cost-kit"
 AGENTS = ["dev-story", "dev-story-fort", "second-avis", "reviewer", "lookup"]
@@ -90,12 +94,16 @@ def bloc_consignes() -> str:
 
 
 def span_portage(texte: str) -> tuple[int, int] | None:
-    """Portion du portage manuel : de son titre à la prochaine ligne « ## » (exclusive)."""
+    """Portion du portage manuel : de son titre au prochain titre de niveau 1 ou 2, ou au prochain
+    marqueur du kit (exclusifs) : un « # Mes notes » qui suit n'est jamais emporté."""
     lignes = texte.splitlines(keepends=True)
     debut = next((i for i, l in enumerate(lignes) if l.startswith(TITRE_PORTAGE)), None)
     if debut is None:
         return None
-    fin = next((i for i in range(debut + 1, len(lignes)) if lignes[i].startswith("## ")), len(lignes))
+    fin = next(
+        (i for i in range(debut + 1, len(lignes)) if FIN_PORTAGE.match(lignes[i]) or lignes[i].startswith("<!-- agent-cost-kit:")),
+        len(lignes),
+    )
     return sum(map(len, lignes[:debut])), sum(map(len, lignes[:fin]))
 
 
@@ -139,14 +147,18 @@ def premier_header(texte: str) -> int | None:
     """Position d'insertion d'une clé de premier niveau : avant le premier header de table."""
     lignes = texte.splitlines(keepends=True)
     for i, ligne in enumerate(lignes):
-        if ligne.strip().startswith("["):
+        if ENTETE_TABLE.match(ligne):
             return sum(map(len, lignes[:i]))
     return None
 
 
+def est_entete(ligne: str, table: str) -> bool:
+    """« [table] », espaces et commentaire final permis."""
+    return re.fullmatch(rf"\s*\[\s*{re.escape(table)}\s*\]\s*(#.*)?", ligne.rstrip("\r\n")) is not None
+
+
 def a_header_table(texte: str, table: str) -> bool:
-    entete = f"[{table}]"
-    return any(ligne.strip() == entete for ligne in texte.splitlines())
+    return any(est_entete(ligne, table) for ligne in texte.splitlines())
 
 
 def placer_cle_niveau_un(texte: str, cle: str, valeur: str) -> str:
@@ -160,9 +172,8 @@ def placer_cle_niveau_un(texte: str, cle: str, valeur: str) -> str:
 def placer_cle_table(texte: str, table: str, cle: str, valeur: str) -> str:
     """Ajoute une clé à une table [existante] ; crée la table en fin de fichier sinon."""
     lignes = texte.splitlines(keepends=True)
-    entete = f"[{table}]"
     for i, ligne in enumerate(lignes):
-        if ligne.strip() == entete:
+        if est_entete(ligne, table):
             position = sum(map(len, lignes[: i + 1]))
             return texte[:position] + f'{cle} = "{valeur}"\n' + texte[position:]
     bloc = f"\n[{table}]\n{cle} = \"{valeur}\"\n"
@@ -222,6 +233,16 @@ def etat_plugin(vibe_dir: Path) -> tuple[str, list[Path]]:
         if (dest / "chemins.toml").exists() and (dest / "chemins.toml").read_text(encoding="utf-8") == contenu_chemins():
             return "a jour", collisions
     return "a copier", collisions
+
+
+def sauvegarder(chemin: Path, suffixe: str) -> Path:
+    """Copie datée de chemin ; une sauvegarde du jour déjà présente n'est jamais écrasée (-2, -3…)."""
+    cible, n = chemin.with_name(chemin.name + suffixe), 1
+    while cible.exists():
+        n += 1
+        cible = chemin.with_name(f"{chemin.name}{suffixe}-{n}")
+    shutil.copy2(chemin, cible)
+    return cible
 
 
 def miroir_agents(vibe_dir: Path) -> dict[Path, Path]:
@@ -394,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         if contenu == avant:
             continue
         if chemin.exists():
-            shutil.copy2(chemin, chemin.with_name(chemin.name + suffixe))
+            sauvegarder(chemin, suffixe)
         chemin.parent.mkdir(parents=True, exist_ok=True)
         chemin.write_text(contenu, encoding="utf-8")
         print(f"Écrit : {chemin}")
@@ -408,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Écrit : {plugin} (plugin natif + chemins.toml)")
     for cible in agents_a_ecrire:
         if cible.exists():
-            shutil.copy2(cible, cible.with_name(cible.name + suffixe))
+            sauvegarder(cible, suffixe)
         cible.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(miroir[cible], cible)
         print(f"Écrit : {cible} (miroir de l'agent du plugin)")

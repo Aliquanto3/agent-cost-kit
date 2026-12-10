@@ -203,3 +203,19 @@ Relecture Claude Code (Opus 5.5) du delta `ff48c6b..153a946`, avec second avis (
 - Écart local attendu, pas un constat : `test_parite_corps[lookup]` échoue sur le poste à cause d'une modification non commitée de `agents/lookup.md` par une autre session ; la parité vaut sur l'état commité (CI).
 
 Décision : constat Important corrigé dans la passe ; correctif mécanique et couvert par le test, pas de passe 3 nécessaire sauf CI rouge.
+
+### Story 2, passe 1 (2026-12-10, SHA revu 2328d15, CI verte)
+
+Relecture Claude Code (Opus 5.5) de la PR #63 (écrite par Mistral Vibe), base à jour de `master`, avec second avis (Haiku).
+
+- Important, medium, second avis 1 : le portage manuel était coupé au prochain « ## » seulement ; un « # Mes notes perso » qui le suivait était supprimé sans avertissement (reproduit), contre « contenu personnel hors marqueurs conservé ». Corrigé : `span_portage` s'arrête au prochain titre de niveau 1 ou 2 ou au prochain marqueur du kit (le bloc du kit n'est jamais emporté) ; tests `test_portage_suivi_d_un_titre_de_niveau_un`, `test_portage_ne_mange_pas_le_bloc_du_kit`.
+- Nit, low, second avis 2 : une seconde application le même jour écrasait la sauvegarde `.avant-cost-kit-AAAAMMJJ` (perte de l'état d'origine). Corrigé : `sauvegarder()` prend `-2`, `-3`… si la sauvegarde du jour existe, pour `config.toml`, `AGENTS.md` et le miroir d'agents ; test `test_seconde_application_le_meme_jour_garde_la_premiere_sauvegarde`.
+- Nit, low, second avis 4 : `test_appliquer` dépendait de `AGENT_COST_KIT_HOME` du poste. Corrigé : fixture autouse qui retire `AGENT_COST_KIT_HOME` et `VIBE_HOME`, plus `test_variables_vibe_home_et_depot` qui couvre les deux variables.
+- Nit, low, second avis 5 et 6 : une ligne `[1, 2],` d'un tableau multiligne était prise pour un en-tête (clé insérée dans le tableau, refus « config composé invalide », reproduit) ; `[utility_models]  # note` n'était pas reconnu (message « table inline » trompeur). Corrigé : en-têtes reconnus par expression (`ENTETE_TABLE`, `est_entete`), commentaire final permis ; test `test_tableau_multiligne_et_entete_commente`.
+- Nit, low, second avis 3 : `rmtree` de `~/.vibe/plugins/agent-cost-kit` sans sauvegarde. Écarté : dossier propre au kit (n'est remplacé que s'il porte `plugin.json` sans marqueur Claude Code), régénéré depuis le dépôt ; une copie de sauvegarde à côté, avec son `plugin.json`, risquerait d'être chargée par Vibe comme second plugin.
+- Nit, low, second avis 7 : fins de ligne CRLF converties selon l'OS à l'écriture. Écarté : contenu conservé, TOML et Markdown acceptent les deux, la sauvegarde garde l'original ; préserver les fins de ligne mélangerait les deux dans le bloc inséré.
+- Nit, low, second avis 8 : tests manquants. Traité par les tests ci-dessus ; marqueurs orphelins ou dupliqués déjà refusés par le code (`ValueError`), non retestés.
+- Écarté, second avis 9 : `test_config_chargee_par_vibe` sauté partout (pas de `vibe` en CI ni sur le poste) ; déjà consigné dans « Vérifications de la story 2 », vérification au démarrage réel faite.
+- Pre-existing, low, reviewer : `ruff` (règles du dépôt) relève SIM102, F541 et PLW1510 dans le code de la story hors correctifs ; la CI ne lance pas ruff. Non corrigé.
+
+Décision : le constat Important est corrigé dans la passe, avec tests de régression qui échouent sur l'ancien code ; correctifs locaux et couverts, pas de passe 2 nécessaire sauf CI rouge.
