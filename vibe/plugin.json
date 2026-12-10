@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agent-cost-kit",
   "version": "0.28.0",
-  "description": "Setup de développement par agents économe en tokens pour Mistral Vibe : quatre sous-agents routés par rôle (dev-story et reviewer sur un grand modèle, second-avis et lookup sur un modèle flash), un contrôle rapide de fin de story, une mesure du coût réel des agents et un banc pour calibrer la grille modèle×effort.",
+  "description": "Setup de développement par agents économe en tokens pour Mistral Vibe : cinq sous-agents routés par rôle (dev-story, dev-story-fort et reviewer sur un grand modèle, second-avis et lookup sur un modèle flash), un contrôle rapide de fin de story, une mesure du coût réel des agents et un banc pour calibrer la grille modèle×effort.",
   "author": { "name": "Anaël Yahi" },
   "license": "MIT",
   "keywords": ["cost", "subagents", "tokens", "routing", "vibe"],

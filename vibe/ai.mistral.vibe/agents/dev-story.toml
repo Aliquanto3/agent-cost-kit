@@ -34,7 +34,9 @@ Rapport final, 5 lignes au plus : statut, SHA du commit, tests, reports, fichier
 '''
 
 [tools.bash]
+default_timeout = 120.0
 max_timeout_seconds = 600.0
 
 [tools.git_bash]
+default_timeout = 120.0
 max_timeout_seconds = 600.0

@@ -1,0 +1,445 @@
+"""Partie Vibe du kit, une fois par PC : alias de rôle, consignes globales, plugin natif.
+
+Python 3.11+ (tomllib en lecture ; la bibliothèque standard n'écrit pas de TOML :
+config.toml est édité par blocs entre marqueurs, le reste du fichier est préservé
+tel quel). Sans option : aperçu, rien n'est écrit. Avec --appliquer : sauvegarde
+.avant-cost-kit-AAAAMMJJ de chaque fichier modifié, puis écriture.
+
+- cinq alias [[models]] (cost-kit-dev, cost-kit-review, cost-kit-avis,
+  cost-kit-lookup, cost-kit-dev-fort) entre marqueurs dans ~/.vibe/config.toml ;
+  refus d'écrire un alias dont le modèle est absent du catalogue connu du kit
+  (MODELES_CONNUS) plutôt qu'un repli silencieux ;
+- default_approval_policy = "accept-edits" et utility_models (titre,
+  smart_approve, prompt_suggestion -> cost-kit-lookup) posés seulement s'ils
+  sont absents ; une valeur déjà posée et différente est signalée, jamais écrasée ;
+- consignes de coût dans ~/.vibe/AGENTS.md entre marqueurs : remplacent le
+  portage manuel « Coût de développement (porté d'agent-cost-kit) », le contenu
+  personnel hors marqueurs est conservé ;
+- copie de vibe/ vers ~/.vibe/plugins/agent-cost-kit/ + chemins.toml (clé depot,
+  la variable AGENT_COST_KIT_HOME posée l'emporte) ; une installation au format
+  Claude Code du kit est signalée avec sa proposition de retrait, jamais
+  supprimée par le script ;
+- miroite les cinq TOML d'agents dans ~/.vibe/agents/ (sauvegardés, idempotents) :
+  la build Vibe Desktop du 2026-12-10 n'enregistre pas les agents de plugin au
+  spawn (subagent_type_not_found), quand les agents du dossier utilisateur se
+  résolvent à l'ouverture de session ; à retirer quand Vibe corrige ;
+- signale sans les modifier les réglages contraires (modèle par défaut hors
+  grille, bypass_tool_permissions, default_approval_policy ou utility_models
+  déjà posés à une autre valeur).
+
+Usage : uv run --no-project python scripts/installer_vibe.py [--appliquer] [--vibe-dir CHEMIN]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import tomllib
+from datetime import date
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+
+# Modèles du catalogue connus du kit (relevés le 2026-12-10, spec 0.28.0).
+MODELES_CONNUS = {"mistral-large-4-0", "zai-glm-5-3", "zai-glm-5-3-flash", "deepseek-v4-1-flash-1017"}
+
+# Grille provisoire (spec 0.28.0) : un alias par couple modèle×effort, `thinking`
+# se règle sur l'entrée [[models]], pas sur l'agent. Pas de medium sur les flash.
+GRILLE = [
+    ("cost-kit-dev", "mistral-large-4-0", "medium"),
+    ("cost-kit-review", "mistral-large-4-0", "high"),
+    ("cost-kit-avis", "zai-glm-5-3-flash", "high"),
+    ("cost-kit-lookup", "zai-glm-5-3-flash", "low"),
+    ("cost-kit-dev-fort", "mistral-large-4-0", "high"),
+]
+
+DEBUT_MODELES, FIN_MODELES = "# agent-cost-kit:debut", "# agent-cost-kit:fin"
+DEBUT_CONSIGNES, FIN_CONSIGNES = "<!-- agent-cost-kit:debut -->", "<!-- agent-cost-kit:fin -->"
+TITRE_PORTAGE = "## Coût de développement (porté d'agent-cost-kit)"  # portage manuel remplacé par le bloc marqué
+FIN_PORTAGE = re.compile(r"#{1,2}[ \t]")  # titre Markdown de niveau 1 ou 2
+# En-tête de table TOML ([t], [[t]], [a."b"]), commentaire final permis ; un tableau ([1, 2],) n'en est pas un.
+ENTETE_TABLE = re.compile(r"\s*\[\[?\s*[A-Za-z0-9_\-.\"' ]+?\s*\]\]?\s*(#.*)?$")
+MODELE_CONSIGNES = RACINE / "modeles" / "VIBE.global.md"
+NOM_PLUGIN = "agent-cost-kit"
+AGENTS = ["dev-story", "dev-story-fort", "second-avis", "reviewer", "lookup"]
+SOURCE_AGENTS = RACINE / "vibe" / "ai.mistral.vibe" / "agents"
+# La build Vibe Desktop du 2026-12-10 charge le plugin (skills, instantané) mais n'enregistre pas
+# ses agents comme types spawnables (subagent_type_not_found, avant et après redémarrage du
+# serveur d'app), quand les agents de ~/.vibe/agents/ se résolvent à l'ouverture de session :
+# l'installateur y miroite les cinq TOML, sauvegardés et idempotents, pour que la chaîne du kit
+# tourne. À retirer quand une version de Vibe enregistre les agents de plugin au spawn
+# (vérifié par le skill new-model / le banc Vibe du kit).
+MIROIR_AGENTS = True
+UTILITAIRES = {"title": "cost-kit-lookup", "smart_approve": "cost-kit-lookup", "prompt_suggestion": "cost-kit-lookup"}
+POLITIQUE = "accept-edits"
+
+
+def bloc_modeles() -> str:
+    lignes = [
+        DEBUT_MODELES,
+        "# Alias de rôle du kit, écrits par scripts/installer_vibe.py : une mise à jour du kit remplace ce bloc.",
+    ]
+    for alias, modele, effort in GRILLE:
+        lignes += ["[[models]]", f'name = "{modele}"', 'provider = "mistral"', f'alias = "{alias}"', f'thinking = "{effort}"', ""]
+    return "\n".join(lignes).rstrip() + "\n" + FIN_MODELES
+
+
+def bloc_consignes() -> str:
+    contenu = MODELE_CONSIGNES.read_text(encoding="utf-8-sig").strip()
+    return f"{DEBUT_CONSIGNES}\n{contenu}\n{FIN_CONSIGNES}"
+
+
+def span_portage(texte: str) -> tuple[int, int] | None:
+    """Portion du portage manuel : de son titre au prochain titre de niveau 1 ou 2, ou au prochain
+    marqueur du kit (exclusifs) : un « # Mes notes » qui suit n'est jamais emporté."""
+    lignes = texte.splitlines(keepends=True)
+    debut = next((i for i, l in enumerate(lignes) if l.startswith(TITRE_PORTAGE)), None)
+    if debut is None:
+        return None
+    fin = next(
+        (i for i in range(debut + 1, len(lignes)) if FIN_PORTAGE.match(lignes[i]) or lignes[i].startswith("<!-- agent-cost-kit:")),
+        len(lignes),
+    )
+    return sum(map(len, lignes[:debut])), sum(map(len, lignes[:fin]))
+
+
+def avec_bloc_consignes(texte: str, bloc: str) -> str:
+    """Insère le bloc entre ses marqueurs, remplace le portage manuel, sinon l'ajoute à la fin."""
+    debuts, fins = texte.count(DEBUT_CONSIGNES), texte.count(FIN_CONSIGNES)
+    if debuts or fins:
+        if debuts != 1 or fins != 1 or texte.index(DEBUT_CONSIGNES) > texte.index(FIN_CONSIGNES):
+            raise ValueError("marqueurs du kit incohérents (absents, dupliqués ou dans le désordre) : corriger à la main")
+        avant, reste = texte.split(DEBUT_CONSIGNES, 1)
+        texte = avant + bloc + reste.split(FIN_CONSIGNES, 1)[1]
+        span = span_portage(texte)  # marqueurs déjà posés : un portage manuel restant est en trop
+        return texte if span is None else texte[: span[0]] + texte[span[1] :]
+    span = span_portage(texte)
+    if span is not None:
+        debut, fin = span
+        return texte[:debut] + bloc + ("\n\n" if fin < len(texte) else "\n") + texte[fin:]
+    return (texte.rstrip() + "\n\n" if texte.strip() else "") + bloc + "\n"
+
+
+def avec_bloc_modeles(texte: str, bloc: str) -> str:
+    """Place le bloc [[models]] entre ses marqueurs (l'ajouter en fin de fichier reste légal : un
+    header rouvre toujours la portée)."""
+    debuts, fins = texte.count(DEBUT_MODELES), texte.count(FIN_MODELES)
+    if debuts == fins == 0:
+        return (texte.rstrip() + "\n\n" if texte.strip() else "") + bloc + "\n"
+    if debuts != 1 or fins != 1 or texte.index(DEBUT_MODELES) > texte.index(FIN_MODELES):
+        raise ValueError("marqueurs du kit incohérents (absents, dupliqués ou dans le désordre) : corriger à la main")
+    avant, reste = texte.split(DEBUT_MODELES, 1)
+    return avant + bloc + reste.split(FIN_MODELES, 1)[1]
+
+
+def sans_bloc_modeles(texte: str) -> str:
+    if texte.count(DEBUT_MODELES) != 1 or texte.count(FIN_MODELES) != 1:
+        return texte
+    avant, reste = texte.split(DEBUT_MODELES, 1)
+    return avant + reste.split(FIN_MODELES, 1)[1]
+
+
+def premier_header(texte: str) -> int | None:
+    """Position d'insertion d'une clé de premier niveau : avant le premier header de table."""
+    lignes = texte.splitlines(keepends=True)
+    for i, ligne in enumerate(lignes):
+        if ENTETE_TABLE.match(ligne):
+            return sum(map(len, lignes[:i]))
+    return None
+
+
+def est_entete(ligne: str, table: str) -> bool:
+    """« [table] », espaces et commentaire final permis."""
+    return re.fullmatch(rf"\s*\[\s*{re.escape(table)}\s*\]\s*(#.*)?", ligne.rstrip("\r\n")) is not None
+
+
+def a_header_table(texte: str, table: str) -> bool:
+    return any(est_entete(ligne, table) for ligne in texte.splitlines())
+
+
+def placer_cle_niveau_un(texte: str, cle: str, valeur: str) -> str:
+    bout = f'{cle} = "{valeur}"\n'
+    position = premier_header(texte)
+    if position is None:
+        return texte + bout if (not texte or texte.endswith("\n")) else texte + "\n" + bout
+    return texte[:position] + bout + texte[position:]
+
+
+def placer_cle_table(texte: str, table: str, cle: str, valeur: str) -> str:
+    """Ajoute une clé à une table [existante] ; crée la table en fin de fichier sinon."""
+    lignes = texte.splitlines(keepends=True)
+    for i, ligne in enumerate(lignes):
+        if est_entete(ligne, table):
+            position = sum(map(len, lignes[: i + 1]))
+            return texte[:position] + f'{cle} = "{valeur}"\n' + texte[position:]
+    bloc = f"\n[{table}]\n{cle} = \"{valeur}\"\n"
+    return texte + (bloc if (not texte or texte.endswith("\n")) else "\n" + bloc)
+
+
+def contenu_chemins() -> str:
+    depot = os.environ.get("AGENT_COST_KIT_HOME") or str(RACINE)
+    if "'" not in depot:
+        return (
+            "# Chemins du kit, écrit par scripts/installer_vibe.py (la variable AGENT_COST_KIT_HOME posée l'emporte).\n"
+            f"depot = '{depot}'\n"
+        )
+    return (
+        "# Chemins du kit, écrit par scripts/installer_vibe.py (la variable AGENT_COST_KIT_HOME posée l'emporte).\n"
+        f'depot = "{depot.replace(chr(92), chr(92) * 2)}"\n'
+    )
+
+
+def fichiers(racine: Path) -> dict[str, Path]:
+    return {p.relative_to(racine).as_posix(): p for p in racine.rglob("*") if p.is_file()}
+
+
+def collisions_format_claude(vibe_dir: Path) -> list[Path]:
+    """Dossiers de plugins au format Claude Code portant le nom du kit (collision de skills)."""
+    trouve = []
+    plugins = vibe_dir / "plugins"
+    if not plugins.is_dir():
+        return trouve
+    for enfant in sorted(plugins.iterdir()):
+        marqueur = enfant / ".claude-plugin" / "plugin.json"
+        if not marqueur.is_file():
+            continue
+        try:
+            nom = json.loads(marqueur.read_text(encoding="utf-8-sig")).get("name")
+        except (OSError, json.JSONDecodeError):
+            nom = None
+        if nom == NOM_PLUGIN or enfant.name == NOM_PLUGIN:
+            trouve.append(enfant)
+    return trouve
+
+
+def etat_plugin(vibe_dir: Path) -> tuple[str, list[Path]]:
+    """('a jour' | 'a copier' | 'collision' | 'inattendu'), dossiers au format Claude Code détectés."""
+    source = RACINE / "vibe"
+    dest = vibe_dir / "plugins" / NOM_PLUGIN
+    collisions = collisions_format_claude(vibe_dir)
+    if dest in collisions:
+        return "collision", collisions
+    if dest.exists() and not (dest / "plugin.json").is_file():
+        return "inattendu", collisions
+    if not dest.exists():
+        return "a copier", collisions
+    attendu = fichiers(source)
+    present = {r: p for r, p in fichiers(dest).items() if r != "chemins.toml"}
+    if set(present) == set(attendu) and all(p.read_bytes() == attendu[r].read_bytes() for r, p in present.items()):
+        if (dest / "chemins.toml").exists() and (dest / "chemins.toml").read_text(encoding="utf-8") == contenu_chemins():
+            return "a jour", collisions
+    return "a copier", collisions
+
+
+def sauvegarder(chemin: Path, suffixe: str) -> Path:
+    """Copie datée de chemin ; une sauvegarde du jour déjà présente n'est jamais écrasée (-2, -3…)."""
+    cible, n = chemin.with_name(chemin.name + suffixe), 1
+    while cible.exists():
+        n += 1
+        cible = chemin.with_name(f"{chemin.name}{suffixe}-{n}")
+    shutil.copy2(chemin, cible)
+    return cible
+
+
+def miroir_agents(vibe_dir: Path) -> dict[Path, Path]:
+    """Cibles du miroir des TOML d'agents dans le dossier utilisateur : cible -> fichier source."""
+    dossier = vibe_dir / "agents"
+    return {dossier / f"{nom}.toml": SOURCE_AGENTS / f"{nom}.toml" for nom in AGENTS}
+
+
+def alertes(donnees: dict) -> list[str]:
+    messages = []
+    if donnees.get("bypass_tool_permissions") is True:
+        messages.append("bypass_tool_permissions = true : tout passe sans approbation ; le kit ne le pose jamais.")
+    actif = donnees.get("active_model")
+    modeles_grille = {modele for _, modele, _ in GRILLE}
+    if actif and actif not in modeles_grille:
+        messages.append(f"active_model = {actif!r} : hors de la grille du kit ({', '.join(sorted(modeles_grille))}).")
+    if donnees.get("default_approval_policy") not in (None, POLITIQUE):
+        messages.append(
+            f"default_approval_policy = {donnees.get('default_approval_policy')!r} (le kit pose {POLITIQUE!r}) : "
+            "valeur déjà posée, conservée telle quelle."
+        )
+    for cle, valeur in UTILITAIRES.items():
+        actuel = donnees.get("utility_models", {}).get(cle)
+        if actuel is not None and actuel != valeur:
+            messages.append(f"utility_models.{cle} = {actuel!r} (le kit pose {valeur!r}) : valeur déjà posée, conservée.")
+    return messages
+
+
+def main(argv: list[str] | None = None) -> int:
+    for flux in (sys.stdout, sys.stderr):
+        reconfigurer = getattr(flux, "reconfigure", None)
+        if reconfigurer is not None:
+            reconfigurer(encoding="utf-8")  # type: ignore[union-attr]
+    analyseur = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    analyseur.add_argument("--appliquer", action="store_true", help="écrire les changements (sinon simple aperçu)")
+    analyseur.add_argument(
+        "--vibe-dir", default=os.environ.get("VIBE_HOME") or "~/.vibe", help="dossier racine de Vibe (VIBE_HOME par défaut)"
+    )
+    options = analyseur.parse_args(argv)
+    vibe_dir = Path(options.vibe_dir).expanduser()
+
+    for _, modele, _ in GRILLE:
+        if modele not in MODELES_CONNUS:
+            print(
+                f"Erreur : le modèle {modele!r} est absent du catalogue connu du kit ({', '.join(sorted(MODELES_CONNUS))}). "
+                "Rien n'est écrit : mettre à jour le kit plutôt que de replier l'alias sur un autre modèle."
+            )
+            return 1
+
+    chemin_config = vibe_dir / "config.toml"
+    texte_config = chemin_config.read_text(encoding="utf-8-sig") if chemin_config.exists() else ""
+    try:
+        donnees = tomllib.loads(texte_config) if texte_config.strip() else {}
+    except tomllib.TOMLDecodeError as erreur:
+        print(f"Erreur : {chemin_config} n'est pas un TOML valide ({erreur}). Rien n'est écrit.")
+        return 1
+    definis_hors_bloc = tomllib.loads(sans_bloc_modeles(texte_config)) if texte_config.strip() else {}
+    conflits = {e.get("alias") for e in definis_hors_bloc.get("models", [])} & {alias for alias, _, _ in GRILLE}
+    if conflits:
+        print(
+            f"Erreur : {', '.join(sorted(conflits))} déjà défini hors du bloc du kit dans {chemin_config} : "
+            "deux entrées [[models]] de même alias rendent le choix ambigu. Le retirer à la main, rien n'est écrit."
+        )
+        return 1
+
+    chemin_consignes = vibe_dir / "AGENTS.md"
+    texte_consignes = chemin_consignes.read_text(encoding="utf-8-sig") if chemin_consignes.exists() else ""
+    changements: list[str] = []
+    try:
+        nouveau_consignes = avec_bloc_consignes(texte_consignes, bloc_consignes())
+        nouveau_config = texte_config
+        if "default_approval_policy" not in donnees:
+            nouveau_config = placer_cle_niveau_un(nouveau_config, "default_approval_policy", POLITIQUE)
+            changements.append(f'default_approval_policy : posé "{POLITIQUE}"')
+        utilitaires = donnees.get("utility_models", {})
+        for cle, valeur in UTILITAIRES.items():
+            if cle in utilitaires:
+                continue
+            if "utility_models" in donnees and not a_header_table(texte_config, "utility_models"):
+                # table déjà posée en forme inline : jamais la réécrire
+                changements.append(f"utility_models.{cle} : absent d'une table inline utility_models : à régler à la main")
+                continue
+            nouveau_config = placer_cle_table(nouveau_config, "utility_models", cle, valeur)
+            changements.append(f"utility_models.{cle} : posé {valeur!r}")
+        actuels = {e.get("alias"): e for e in donnees.get("models", [])}
+        for alias, modele, effort in GRILLE:
+            entree = actuels.get(alias)
+            if entree is None:
+                changements.append(f"[[models]] : + {alias} ({modele}, thinking {effort})")
+            elif entree.get("name") != modele or entree.get("thinking") != effort:
+                changements.append(
+                    f"[[models]] : ~ {alias} ({entree.get('name')}, thinking {entree.get('thinking')}) "
+                    f"-> ({modele}, thinking {effort})"
+                )
+        nouveau_config = avec_bloc_modeles(nouveau_config, bloc_modeles())
+    except ValueError as erreur:
+        print(f"Erreur : {erreur}. Rien n'est écrit.")
+        return 1
+
+    try:
+        verifie = tomllib.loads(nouveau_config)
+    except tomllib.TOMLDecodeError as erreur:
+        print(f"Erreur : config.toml composé invalide ({erreur}). Rien n'est écrit : signaler ce défaut au kit.")
+        return 1
+    ecrits = {e.get("alias"): e for e in verifie.get("models", [])}
+    for alias, modele, effort in GRILLE:
+        e = ecrits.get(alias)
+        if not e or e.get("name") != modele or e.get("thinking") != effort:
+            print(f"Erreur interne : l'alias {alias} n'a pas atterri comme prévu. Rien n'est écrit : signaler ce défaut au kit.")
+            return 1
+
+    etat, collisions = etat_plugin(vibe_dir)
+    plugin = vibe_dir / "plugins" / NOM_PLUGIN
+    miroir = miroir_agents(vibe_dir) if MIROIR_AGENTS else {}
+    agents_a_ecrire = [
+        cible for cible, source in miroir.items() if not cible.exists() or cible.read_bytes() != source.read_bytes()
+    ]
+
+    print(f"{chemin_config} :")
+    for ligne in changements or ["déjà conforme"]:
+        print(f"  {ligne}")
+    remplace_portage = span_portage(texte_consignes) is not None
+    etat_consignes = "bloc du kit à jour" if nouveau_consignes == texte_consignes else "bloc du kit à écrire"
+    if remplace_portage and nouveau_consignes != texte_consignes:
+        etat_consignes += " (remplace le portage manuel)"
+    print(f"{chemin_consignes} : {etat_consignes}")
+    if etat == "a jour":
+        print(f"{plugin} : déjà conforme")
+    elif etat == "a copier":
+        nb = sum(1 for p in (RACINE / "vibe").rglob("*") if p.is_file())
+        print(f"{plugin} : {nb} fichiers à copier + chemins.toml")
+    elif etat == "collision":
+        print(
+            f"Attention : {plugin} porte le marqueur Claude Code (.claude-plugin/) : c'est l'installation au format "
+            "Claude Code du kit ; Vibe n'y charge que des skills, jamais les agents, et ses skills entrent en "
+            "collision avec le plugin natif. Le plugin natif n'est PAS copié."
+        )
+        print(f"  Proposition (à faire toi-même, le script ne supprime rien) : rm -rf '{plugin}' puis relancer --appliquer.")
+    else:
+        print(f"Attention : {plugin} existe sans plugin.json du kit : contenu inattendu, la copie est sautée.")
+    if miroir:
+        dossier_agents = vibe_dir / "agents"
+        if agents_a_ecrire:
+            print(
+                f"{dossier_agents} : {len(agents_a_ecrire)} TOML d'agents à miroiter "
+                f"({', '.join(sorted(cible.stem for cible in agents_a_ecrire))})"
+            )
+            print(
+                "  (build Vibe Desktop du jour : les agents de plugin ne s'enregistrent pas au spawn, "
+                "le miroir du dossier utilisateur rend la chaîne utilisable)"
+            )
+        else:
+            print(f"{dossier_agents} : miroir des {len(miroir)} agents déjà conforme")
+    for autre in collisions:
+        if autre != plugin:
+            print(f"Attention : {autre} : installation au format Claude Code du kit : à retirer (collision de skills).")
+    for message in alertes(donnees):
+        print(f"Attention : {message}")
+    if not changements and nouveau_consignes == texte_consignes and etat == "a jour" and not agents_a_ecrire:
+        print("Rien à faire.")
+    if not options.appliquer:
+        print("Aperçu seulement : rien n'est écrit. Relancer avec --appliquer.")
+        return 0
+
+    suffixe = f".avant-cost-kit-{date.today():%Y%m%d}"
+    for chemin, contenu, avant in (
+        (chemin_config, nouveau_config, texte_config),
+        (chemin_consignes, nouveau_consignes, texte_consignes),
+    ):
+        if contenu == avant:
+            continue
+        if chemin.exists():
+            sauvegarder(chemin, suffixe)
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_text(contenu, encoding="utf-8")
+        print(f"Écrit : {chemin}")
+    if etat == "a copier":
+        source = RACINE / "vibe"
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        if plugin.exists():
+            shutil.rmtree(plugin)
+        shutil.copytree(source, plugin)
+        (plugin / "chemins.toml").write_text(contenu_chemins(), encoding="utf-8")
+        print(f"Écrit : {plugin} (plugin natif + chemins.toml)")
+    for cible in agents_a_ecrire:
+        if cible.exists():
+            sauvegarder(cible, suffixe)
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(miroir[cible], cible)
+        print(f"Écrit : {cible} (miroir de l'agent du plugin)")
+    print("Redémarrer Vibe : les alias, consignes et le plugin ne se chargent qu'au démarrage d'une session.")
+    print(
+        "Vérifier au démarrage qu'aucun avertissement de configuration n'apparaît "
+        "(VIBE_STRICT_CONFIG=1 pour un contrôle strict, `vibe config schema` pour la liste des clés reconnues)."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

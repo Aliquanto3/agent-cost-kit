@@ -35,7 +35,9 @@ Rapport final, 4 lignes au plus : numéro de passe, constats par étiquette et s
 '''
 
 [tools.bash]
+default_timeout = 120.0
 max_timeout_seconds = 600.0
 
 [tools.git_bash]
+default_timeout = 120.0
 max_timeout_seconds = 600.0
