@@ -11,7 +11,8 @@ Source : ``$OPENCODE_DB`` ou ``~/.local/share/opencode/opencode.db`` (OpenCode 2
   message ``compaction`` (``ventilation: compaction``), puis une ligne ``ventilation: reste`` par session = agrégats
   ``session_v2`` moins (assistant + compaction), bornée à zéro par compteur (``reste_negatif``). ``type`` inconnu :
   anomalie ``type_inconnu``. Si le reste d'un parent couvre les agrégats de ses enfants, ils en sont retirés
-  (``parent_agrege``). Un message créé avant la session (fork) n'est pas compté (``message_fork_ignore``).
+  (``parent_agrege``). Un message créé avant la session (fork) n'est pas compté (``message_fork_ignore``), ni comme
+  appel ni dans le reste quand les agrégats l'incluent. Le reste n'est pas un appel (``appels: 0``).
 - **Normalisation** (format commun de ``mesure_codex``) : ``tokens.input`` EXCLUT déjà le cache, donc ``entree = input``,
   ``lu = cache.read``, ``ecrit_5m = cache.write`` (TTL inconnu : ``ttl_inconnu``), ``sortie = output + reasoning``,
   ``sortie_declaree = output``, ``raisonnement`` gardé à part (sous-ensemble de ``sortie``). ``cout`` : ``data.cost`` tel
@@ -110,15 +111,25 @@ def _compteur(valeur) -> int | None:
     return int(valeur)
 
 
+def _fini(valeur) -> bool:
+    """Nombre (hors booléen) fini et convertible en flottant : un entier JSON géant (10**400) ne lève pas."""
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return False
+    try:
+        return math.isfinite(valeur)
+    except OverflowError:
+        return False
+
+
 def _cout(valeur) -> float | None:
-    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)) or not math.isfinite(valeur) or valeur < 0:
+    if not _fini(valeur) or valeur < 0:
         return None
     return float(valeur)
 
 
 def horodatage_ms(valeur) -> str | None:
     """Époque en millisecondes -> ISO UTC ``AAAA-MM-JJTHH:MM:SS.mmmZ``, ``None`` si absente ou hors plage."""
-    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)) or not math.isfinite(valeur):
+    if not _fini(valeur):
         return None
     try:
         instant = datetime.fromtimestamp(valeur / 1000, UTC)
@@ -184,9 +195,12 @@ def _extraire(texte, anomalies: Counter) -> dict | None:
 
 
 def _duree(a, b) -> float | None:
-    if isinstance(a, bool) or isinstance(b, bool) or not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+    if not _fini(a) or not _fini(b):
         return None
-    d = (b - a) / 1000
+    try:
+        d = (b - a) / 1000
+    except OverflowError:
+        return None
     return d if math.isfinite(d) and d >= 0 else None
 
 
@@ -194,7 +208,8 @@ def _appel(session: dict, ventilation: str, ts: str, valeurs: dict, **extra) -> 
     sortie = valeurs["sortie_declaree"] + valeurs["raisonnement"]
     return {
         "source": SOURCE, "session": session["id"], "projet": session["projet"], "agent": valeurs.get("agent") or session["agent"],
-        "modele": valeurs["modele"], "provider": valeurs.get("provider"), "ts": ts, "ventilation": ventilation, "appels": 1,
+        "modele": valeurs["modele"], "provider": valeurs.get("provider"), "ts": ts, "ventilation": ventilation,
+        "appels": 0 if ventilation == "reste" else 1,  # le reste n'est pas un appel (convention non_ventiles de Codex)
         "entree": valeurs["entree"], "ecrit_5m": valeurs["ecrit_5m"], "ecrit_1h": 0, "lu": valeurs["lu"],
         "sortie_declaree": valeurs["sortie_declaree"], "sortie": sortie, "raisonnement": valeurs["raisonnement"],
         "ttl_inconnu": valeurs["ecrit_5m"] > 0, "cout": valeurs["cout"], "cout_source": SOURCE, "duree_s": None,
@@ -247,7 +262,8 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
     finally:
         con.close()
     sessions = {s["id"]: s for s in (_session(ligne, anomalies) for ligne in lignes_sessions) if s}
-    sommes = {sid: dict.fromkeys((*COMPTEURS_SESSION, "cout"), 0) for sid in sessions}
+    sommes: dict[str, dict[str, float]] = {sid: {**dict.fromkeys(COMPTEURS_SESSION, 0), "cout": 0.0} for sid in sessions}
+    forks: dict[str, dict[str, float]] = {sid: {**dict.fromkeys(COMPTEURS_SESSION, 0), "cout": 0.0} for sid in sessions}
     vus: set = set()
     for mid, sid, genre, cree, data in lignes_messages:
         session = sessions.get(sid)
@@ -265,6 +281,11 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
             continue
         if cree < session["cree_ms"]:
             anomalies["message_fork_ignore"] += 1
+            herite = _extraire(data, Counter())  # ses anomalies éventuelles ne sont pas recomptées
+            if herite is not None:  # retiré du reste si les agrégats l'incluent (voir _ajouter_restes)
+                for nom in COMPTEURS_SESSION:
+                    forks[sid][nom] += herite[nom]
+                forks[sid]["cout"] += herite["cout"] or 0.0
             continue
         valeurs = _extraire(data, anomalies)
         if valeurs is None:
@@ -276,7 +297,7 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
         for nom in COMPTEURS_SESSION:
             sommes[sid][nom] += valeurs[nom]
         sommes[sid]["cout"] += valeurs["cout"] or 0.0
-    _ajouter_restes(sessions, sommes, anomalies)
+    _ajouter_restes(sessions, sommes, anomalies, forks)
     retenues = []
     cible = _normaliser_dossier(projet) if projet else None
     for s in sessions.values():
@@ -288,8 +309,12 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
     return retenues, {"anomalies": dict(sorted(anomalies.items())), "version_attendue": VERSION_ATTENDUE}
 
 
-def _ajouter_restes(sessions: dict, sommes: dict, anomalies: Counter) -> None:
-    """Ligne ``reste`` par session : agrégats - (assistant + compaction), borné à 0 ; enfants retirés d'un parent qui les agrège."""
+def _ajouter_restes(sessions: dict, sommes: dict, anomalies: Counter, forks: dict | None = None) -> None:
+    """Ligne ``reste`` par session : agrégats - (assistant + compaction), borné à 0 ; enfants retirés d'un parent qui les agrège.
+
+    Les messages hérités d'un fork sont retirés du reste quand il les couvre (agrégats qui les incluent) : comptés dans
+    la session d'origine, ils ne le sont jamais une seconde fois.
+    """
     enfants: dict[str, list[dict]] = {}
     for s in sessions.values():
         if s["parent"] in sessions:
@@ -300,6 +325,9 @@ def _ajouter_restes(sessions: dict, sommes: dict, anomalies: Counter) -> None:
         if any(v < 0 for nom, v in reste.items() if nom != "cout") or reste["cout"] < -1e-9:
             anomalies["reste_negatif"] += 1
         reste = {nom: max(0 if nom != "cout" else 0.0, v) for nom, v in reste.items()}
+        herite = (forks or {}).get(sid)
+        if herite and any(herite.values()) and all(reste[nom] >= herite[nom] - (1e-9 if nom == "cout" else 0) for nom in reste):
+            reste = {nom: max(0 if nom != "cout" else 0.0, reste[nom] - herite[nom]) for nom in reste}
         kids = enfants.get(sid, [])
         if kids:
             cumul = {nom: sum(k["agregats"][nom] for k in kids) for nom in COMPTEURS_SESSION}

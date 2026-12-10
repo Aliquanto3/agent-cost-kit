@@ -163,6 +163,35 @@ def test_type_inconnu(base):
     assert infos["anomalies"] == {"type_inconnu": 1}
 
 
+@pytest.mark.parametrize("agrege", [True, False])
+def test_fork_jamais_recompte_dans_le_reste(base, agrege):
+    """Revue passe 1 : que session_v2 agrège ou non les messages hérités, ils ne reviennent pas par la ligne reste."""
+    base.session("s1", agg=(10 + 7 + (999 if agrege else 0), 0, 0, 0, 0), cout=0.5 + (3.0 if agrege else 0), cree=T0 + 5000)
+    base.msg("s1", "assistant", data(999, 0, cost=3.0), cree=T0 + 1000)  # hérité du parent
+    base.msg("s1", "assistant", data(10, 0, cost=0.5), cree=T0 + 6000)
+    out, infos = lignes(base.fini())
+    assert [(a["ventilation"], a["entree"]) for a in out] == [("appel", 10), ("reste", 7)]
+    assert out[1]["cout"] == pytest.approx(0.0, abs=1e-9)
+    assert infos["anomalies"] == {"message_fork_ignore": 1}
+
+
+def test_reste_ne_compte_pas_comme_appel(base):
+    base.session("s1", agg=(15, 0, 0, 0, 0))
+    base.msg("s1", "assistant", data(10, 0))
+    out, _ = lignes(base.fini())
+    assert [(a["ventilation"], a["appels"]) for a in out] == [("appel", 1), ("reste", 0)]
+
+
+def test_entiers_json_geants_ne_plantent_pas(base):
+    """Revue passe 1 : 10**400 dans cost ou time ne lève pas OverflowError (A4)."""
+    base.session("s1", agg=(20, 0, 0, 0, 0))
+    base.msg("s1", "assistant", json.dumps({"tokens": {"input": 10}, "cost": 10**400, "time": {"created": 0, "completed": 10**400}}))
+    base.msg("s1", "assistant", data(10, 0))
+    out, _ = lignes(base.fini())
+    assert [(a["entree"], a["cout"], a["duree_s"]) for a in out] == [(10, None, None), (10, 0.0, 2.5)]
+    assert mo.horodatage_ms(10**400) is None and mo._cout(10**400) is None and mo._duree(0, 10**400) is None
+
+
 def test_reste_negatif_borne_a_zero(base):
     base.session("s1", agg=(5, 0, 0, 0, 0), cout=0.0)
     base.msg("s1", "assistant", data(10, 0, 0, 0, 0, 0.5))

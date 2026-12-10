@@ -326,3 +326,17 @@ une méthode nouvelle sans donnée réelle sur le poste (aucun appel `ollama` da
 affichés comme hypothèses, `/api/show` optionnel et testé par simulation seulement. Ordre : 1 → 2 → 3 → 4a → 4b → 5,
 en série, car toutes touchent `mesure_opencode.py`. `--projet` compare `session_v2.directory` après normalisation
 Windows (casse, barres, slash final).
+
+## Revue
+
+### Passe 1 (2026-12-10, SHA revu 5ad339d, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Story 1. Pas de rebase : branche empilée sur `feat/0.25.0-agents-tiers` (PR #56), déjà à jour.
+
+- Important · medium · second avis 1 · corrigé : un entier JSON géant (`10**400`) dans `cost` ou `time` levait `OverflowError` hors `try` (`_cout`, `_duree`, et aussi `horodatage_ms`, non signalé), ce qui plantait tout le bilan, contrairement à A4. Ajout de `_fini`, garde dans `_duree`. Test `test_entiers_json_geants_ne_plantent_pas`.
+- Important · medium · second avis 2 · corrigé : les tokens d'un message forké revenaient par la ligne `reste` si `session_v2` les agrège. Ils sont désormais retirés du reste quand il les couvre, selon la même règle que `parent_agrege` (A3). Un message illisible reste ignoré et compté : ses tokens, s'ils sont agrégés, tombent dans le reste, ce qui est voulu (c'est un usage réel, compté nulle part ailleurs). Test `test_fork_jamais_recompte_dans_le_reste` (deux hypothèses).
+- Nit · low · second avis 4 · corrigé : la ligne `reste` portait `appels: 1`. Elle porte maintenant `appels: 0`, comme la convention `non_ventiles` de Codex. Test `test_reste_ne_compte_pas_comme_appel`.
+- Nit · low · second avis 3 · rejeté : le schéma 2.4.5 déclare les agrégats `NOT NULL DEFAULT 0`. Une valeur NULL ou du texte signale une base corrompue, et la session est alors écartée et comptée (`session_illisible`).
+- Nit · low · second avis 5 · rejeté : la coïncidence numérique qui déclenche `parent_agrege` est l'heuristique prévue par A3 (« reste ≥ somme des enfants »).
+- Nit · low · pyright · corrigé pour `sommes` (flottant dans un dict d'int). Rejeté pour `:183` (`temps` est toujours un dict) et pour les types des arguments de la fixture de test (faux positifs).
+- Complexité : 0 constat (une passe linéaire sur les messages, une boucle par session pour les enfants).
