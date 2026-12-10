@@ -602,6 +602,7 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
                          and "attente humaine" not in s["drapeaux"])
         s["attend"] = manque
     decisions = [e["resultat"] for e in evts if "pour anaël" in e["brut"].lower()]
+    ouvertes = decisions_ouvertes(evts, stories, connus)
     rythme = rythme_observe(stories, maintenant, evts)
     estimation = estimer(stories, plan["parallelisme"], rythme, maintenant)
     sources = {}
@@ -622,9 +623,30 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
             "futures": [{"t": e["t"], "stories": e["stories"], "etape": e["brut"],
                          "commit_t": futures_commit.get(e["ligne"])} for e in evts
                         if e["source"] == "journal" and e["t"] and (e["t"] > maintenant or e["ligne"] in futures_commit)],
-            "rythme": rythme, "estimation": estimation, "decisions": decisions, "sources_heures": sources,
+            "rythme": rythme, "estimation": estimation, "decisions": decisions,
+            "decisions_ouvertes": ouvertes, "sources_heures": sources,
             "hors_run": sorted(plan["hors_run"], key=str) if any(isinstance(x, str) for x in plan["hors_run"])
             else sorted(plan["hors_run"])}
+
+
+def decisions_ouvertes(evts: list[dict], stories: dict, connus: set[str]) -> list[dict]:
+    """Questions « pour Anaël » du journal encore sans réponse (mod ``suivi-run``).
+
+    Une question porte sur la story de sa colonne, sinon sur le premier identifiant cité dans son texte, sinon
+    sur le run (``run``). Elle est close quand sa story est terminée, ou quand une étape ``décision`` plus loin
+    au journal (sans « pour Anaël ») cite sa story ; une question sur le run, par toute ``décision`` plus loin."""
+    reponses = [(i, set(e["stories"]) | {rattacher(x, connus) for x in ID.findall(e["resultat"])} | {"run"})
+                for i, e in enumerate(evts) if e["etape"] == "décision" and "pour anaël" not in e["brut"].lower()]
+    sortie = []
+    for i, e in enumerate(evts):
+        if "pour anaël" not in e["brut"].lower():
+            continue
+        m = ID.search(e["resultat"])
+        sid = e["stories"][0] if e["stories"] else (rattacher(m[0], connus) if m else "run")
+        if stories.get(sid, {}).get("etat") == "fait" or any(j > i and sid in ids for j, ids in reponses):
+            continue
+        sortie.append({"id": sid, "texte": e["resultat"]})
+    return sortie
 
 
 def hors_suivi(evts: list[dict], plan: dict, statuts: dict[str, str], maintenant: datetime) -> list[str]:
@@ -1112,6 +1134,41 @@ def rapport(a: dict, detail: bool = False, stories: bool = False) -> str:
                             + ("" if stories or not consolide else " Tableau par story : option `--stories`."), width=110)]
     return "\n".join(L).rstrip("\n") + "\n"
 
+def heure_courte(t: datetime, maintenant: datetime) -> str:
+    """« 04:40 » le jour même, « 19/10 04:40 » un autre jour."""
+    return t.strftime("%H:%M") if t.date() == maintenant.date() else t.strftime("%d/%m %H:%M")
+
+
+def synthese(a: dict) -> dict:
+    """Vue prête à afficher (mod ``suivi-run``) : mêmes chiffres que ``rapport``, sans mise en page."""
+    S, N, es, now = a["stories"], a["noms"], a["estimation"], a["maintenant"]
+    f, c, r, pct = agregat(list(S.values()))
+    fin = es.get("fin")
+    if es["reste"] == 0:
+        fin_texte = "terminé, suivi incomplet" if a["hors_suivi"] else "terminé"
+    elif fin:
+        fin_texte = (f"{heure_courte(fin['centrale'], now)} ({heure_courte(fin['optimiste'], now)}"
+                     f" – {heure_courte(fin['pessimiste'], now)})")
+    else:
+        fin_texte = "indisponible"
+    epics = []
+    for ep in sorted({s["epic"] for s in S.values()}):
+        liste = [s for s in S.values() if s["epic"] == ep]
+        fe, ce, re_, pe = agregat(liste)
+        epics.append({"id": ep, "nom": court(N["epics"].get(ep, "Hors epic" if ep == HORS_EPIC else ""), 38),
+                      "pct": int(f"{pe:.0f}"), "faites": fe, "en_cours": ce, "a_faire": re_,
+                      "statut": statut_epic(liste)})
+    actives = [{"id": k, "pivot": s["pivot"], "etape": s["etape"], "pct": s["pct"], "emoji": emoji_story(s)}
+               for k, s in S.items() if s["etat"] == "en cours"]
+    a_agir = [{"id": k, "motif": "bloquée"} for k, s in S.items() if "bloquée" in s["drapeaux"]]
+    a_agir += [{"id": k, "motif": "attend Anaël"} for k, s in S.items()
+               if "attente humaine" in s["drapeaux"] and "bloquée" not in s["drapeaux"]]
+    a_agir += [{"id": d["id"], "motif": "attend une décision : " + court(d["texte"], 80)}
+               for d in a["decisions_ouvertes"]]
+    return {"projet": a["projet"], "maintenant": fmt_t(now), "pct": int(f"{pct:.0f}"), "faites": f, "total": len(S),
+            "en_cours": c, "a_faire": r, "reste": es["reste"], "meteo": a["meteo"],
+            "fin": {k: fmt_t(fin[k]) for k in ("centrale", "optimiste", "pessimiste")} if fin else None,
+            "fin_texte": fin_texte, "puces": puces(a), "epics": epics, "actives": actives, "a_agir": a_agir}
 
 
 def serialisable(o):
@@ -1139,7 +1196,11 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.json:
-        print(json.dumps(a, default=serialisable, ensure_ascii=False, indent=1))
+        try:
+            vue = synthese(a)
+        except Exception as e:  # noqa: BLE001  la synthèse (mod suivi-run) ne casse jamais le JSON existant
+            vue = {"erreur": f"{type(e).__name__}: {e}"}
+        print(json.dumps({**a, "synthese": vue}, default=serialisable, ensure_ascii=False, indent=1))
     else:
         print(rapport(a, args.detail, args.stories), end="")
     return 0

@@ -1,8 +1,10 @@
 import { describe, expect, test, mock } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { AgentInfo, On, RenderElement } from 'claude-code'
 
 import type { Cumul } from '../types'
 import { colonnes, duree, tete } from '../hooks/rendu'
+import { agent } from './doubles'
 
 const PLUGIN = 'couts-session'
 
@@ -59,10 +61,11 @@ const fin = (agentId: string, avecUsage = true) => ({
     : undefined,
 })
 
-const debut = (agentId: string) => ({ prompt: 'x', turnId: `s-${Math.random()}`, agentId })
+const debut = (agentId: string) => ({ text: 'x', turnId: `s-${Math.random()}`, agentId })
 
 const props = (bodyColumns: number) => ({
   hasSurvey: false,
+  isCollapsed: false,
   isWorking: false,
   maxRows: 20,
   bodyColumns,
@@ -74,7 +77,7 @@ const plein = { columns: 120, rows: 40, isFullscreen: true }
 async function texte(ui: { findAll: (q: { type: string }) => Promise<{ text: string }[]> }) {
   return (await ui.findAll({ type: 'Text' })).map(t => t.text)
 }
-const monter = ($: Parameters<Parameters<typeof test>[1]>[0], largeur = 100) =>
+const monter = ($: Engine, largeur = 100) =>
   $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: props(largeur), viewport: plein })
 
 const enTete = async (ui: { find: (q: { key: string }) => Promise<unknown> }) => JSON.stringify(await ui.find({ key: 'niveau' }))
@@ -85,7 +88,7 @@ describe('sous-agents en cours', () => {
     const horloge = mock.clock(on, { now: 10_000 })
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     await $.agent.spawn(lancement('Implémente la story 3', 'dev-story'))
-    m.agents = [{ id: 'A1', description: 'Implémente la story 3', type: 'dev-story', status: 'running' }]
+    m.agents = [agent('A1', 'Implémente la story 3', 'dev-story', 'running')]
     const ui = await monter($)
 
     // Niveau 0 : mention discrète à la fin de la ligne, avant la flèche.
@@ -142,7 +145,7 @@ describe('sous-agents en cours', () => {
     await $.agent.spawn(lancement('Long', 'general-purpose'))
     const ui = await monter($)
     expect(await enTete(ui)).toContain('⏳ 1 en cours')
-    m.agents = [{ id: 'A1', description: 'Long', type: 'general-purpose', status: 'killed' }]
+    m.agents = [agent('A1', 'Long', 'general-purpose', 'killed')]
     await horloge.advance(30_000)
     expect(await enTete(ui)).not.toContain('en cours')
   })
@@ -176,11 +179,11 @@ describe('sous-agents en cours', () => {
     }
     const m = monde(on, store)
     const horloge = mock.clock(on, { now: 0 })
-    m.agents = [{ id: 'B7', description: 'Cherche', type: 'Explore', status: 'running' }]
+    m.agents = [agent('B7', 'Cherche', 'Explore', 'running')]
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
     const ui = await monter($)
     expect(await enTete(ui)).toContain('⏳ 1 en cours')
-    m.agents = [{ id: 'B7', description: 'Cherche', type: 'Explore', status: 'killed' }]
+    m.agents = [agent('B7', 'Cherche', 'Explore', 'killed')]
     await horloge.advance(30_000)
     expect(await enTete(ui)).not.toContain('en cours')
   })
@@ -194,7 +197,7 @@ describe('sous-agents en cours', () => {
     await $.turn.complete({ ...opus, usage: { ...opus.usage!, model: 'claude-opus-5-5' } })
     await $.turn.complete(fin('A1')) // sonnet de nouveau : il redevient le dernier
     await $.turn.start(debut('A1'))
-    m.agents = [{ id: 'A1', description: 'Étape 1', type: 'dev-story', status: 'running' }]
+    m.agents = [agent('A1', 'Étape 1', 'dev-story', 'running')]
     const ui = await monter($)
     await ui.press({ key: 'niveau' })
     expect((await texte(ui)).some(l => l.includes('⏳ en cours') && l.includes('sonnet-5-5'))).toBe(true)
