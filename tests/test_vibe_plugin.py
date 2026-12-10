@@ -1,4 +1,4 @@
-"""0.28.0 : plugin natif Vibe (plugin.json, OUTILS.md, quatre agents TOML)."""
+"""0.28.0 : plugin natif Vibe (plugin.json, OUTILS.md, cinq agents TOML)."""
 import json
 import tomllib
 from pathlib import Path
@@ -6,16 +6,18 @@ from pathlib import Path
 import pytest
 
 RACINE = Path(__file__).resolve().parent.parent
-AGENTS = ["dev-story", "second-avis", "reviewer", "lookup"]
+AGENTS = ["dev-story", "dev-story-fort", "second-avis", "reviewer", "lookup"]
 ALIAS = {
     "dev-story": "cost-kit-dev",
+    "dev-story-fort": "cost-kit-dev-fort",
     "second-avis": "cost-kit-avis",
     "reviewer": "cost-kit-review",
     "lookup": "cost-kit-lookup",
 }
-PLAFONDS = {"dev-story": 38, "second-avis": 24, "reviewer": 40, "lookup": 12}
+PLAFONDS = {"dev-story": 38, "dev-story-fort": 38, "second-avis": 24, "reviewer": 40, "lookup": 12}
 OUTILS_AGENTS = {
     "dev-story": ["read_file", "edit", "write_file", "bash", "git_bash"],
+    "dev-story-fort": ["read_file", "edit", "write_file", "bash", "git_bash"],
     "second-avis": ["read_file", "bash", "git_bash"],
     "reviewer": ["read_file", "edit", "write_file", "bash", "git_bash"],
     "lookup": ["read_file", "bash", "git_bash"],
@@ -26,6 +28,10 @@ OUTILS_AGENTS = {
 # remplacement de `marqueur` par `remplacement`. Toute autre divergence échoue.
 DIVERGENCES = {
     "dev-story": [
+        ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
+    ],
+    # dev-story-fort : même corps que dev-story, seul l'alias diffère (spec 0.28.0, story 2).
+    "dev-story-fort": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
     ],
     "reviewer": [
@@ -46,8 +52,14 @@ def _lire(rel):
     return (RACINE / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
+# Source du corps de parité : dev-story-fort reprend le corps de dev-story
+# (seuls description et active_model diffèrent, spec 0.28.0 story 2).
+SOURCE_CORPS = {"dev-story-fort": "dev-story"}
+
+
 def _corps_md(nom):
-    return _lire(f"agents/{nom}.md").split("\n---\n", 1)[1].strip("\n").split("\n")
+    source = SOURCE_CORPS.get(nom, nom)
+    return _lire(f"agents/{source}.md").split("\n---\n", 1)[1].strip("\n").split("\n")
 
 
 def _toml(nom):
@@ -88,9 +100,13 @@ def test_agent_structure(nom):
     assert len(donnees["instructions"]) <= 65536
     assert donnees["disabled_skills"] == ["*"]
     assert donnees["enabled_tools"] == OUTILS_AGENTS[nom]
-    if nom in ("dev-story", "reviewer"):  # suite complète, gh run watch
+    if nom in ("dev-story", "dev-story-fort", "reviewer"):  # suite complète, gh run watch
         for shell in ("bash", "git_bash"):
+            # default_timeout est obligatoire dès que max_timeout_seconds est posé
+            # (rejet du fichier agent au spawn sans lui, constat story 2) ; 120 s = défaut du shell,
+            # 600 s = plafond pour les commandes longues (gh run watch --interval 60).
             assert donnees["tools"][shell]["max_timeout_seconds"] == 600.0
+            assert donnees["tools"][shell]["default_timeout"] == 120.0
 
 
 @pytest.mark.parametrize("nom", ["second-avis", "lookup"])
@@ -113,3 +129,13 @@ def test_divergences_presentes(nom):
     corps = "\n".join(_corps_md(nom))
     for marqueur, _ in DIVERGENCES[nom]:
         assert marqueur in corps
+
+
+def test_dev_story_fort_meme_corps():
+    """dev-story-fort : même corps que dev-story, seuls description et alias diffèrent (spec 0.28.0)."""
+    fort = _lire("vibe/ai.mistral.vibe/agents/dev-story-fort.toml")
+    simple = _lire("vibe/ai.mistral.vibe/agents/dev-story.toml")
+    assert _toml("dev-story-fort")["instructions"] == _toml("dev-story")["instructions"]
+    assert 'active_model = "cost-kit-dev-fort"' in fort
+    assert 'active_model = "cost-kit-dev"' in simple
+    assert "transverse" in _toml("dev-story-fort")["description"]

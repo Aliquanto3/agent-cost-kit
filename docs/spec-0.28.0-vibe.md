@@ -1,6 +1,6 @@
 ---
 title: "agent-cost-kit 0.28.0 : prise en charge comportementale de Vibe (agents, efforts, installation, banc)"
-status: proposée (plan validé le 2026-12-10 : cible Desktop + CLI ; banc léger d'abord ; run pilote auto-hébergé sur agent-cost-kit ; relue contre le dépôt le 2026-12-10, 13 corrections ; essais de la story 1 joués le 2026-12-10 en session Vibe Desktop ; renumérotée 0.28.0, la 0.27.0 étant laissée à la PR 61 ; revue passe 1 du 2026-12-10, SHA revu ff48c6b, CI verte : 2 Important corrigés ; passe 2 du 2026-12-10, SHA revu 153a946, CI verte : 1 Important corrigé)
+status: proposée (plan validé le 2026-12-10 : cible Desktop + CLI ; banc léger d'abord ; run pilote auto-hébergé sur agent-cost-kit ; relue contre le dépôt le 2026-12-10, 13 corrections ; essais de la story 1 joués le 2026-12-10 en session Vibe Desktop ; renumérotée 0.28.0, la 0.27.0 étant laissée à la PR 61 ; revue passe 1 du 2026-12-10, SHA revu ff48c6b, CI verte : 2 Important corrigés ; passe 2 du 2026-12-10, SHA revu 153a946, CI verte : 1 Important corrigé ; vérifications de la story 2 jouées le 2026-12-10 sur le poste d'Anaël : installation sans avertissement, cinq spawns réels, miroir des agents et correctif default_timeout consignés)
 date: 2026-12-10
 source: "Vibe : skill de référence vibe:vibe relu le 2026-12-10 (subagents TOML, thinking par [[models]], hooks.toml, plugins natifs Agent Plugins 1.0) ; catalogue modèles de la session (mistral-large-4-0, zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017) ; demande d'Anaël du 2026-12-10 ; cadrage de session consigné"
 ---
@@ -45,6 +45,17 @@ Les quatre points de la revue ont été tranchés par des essais réels (sous-ag
 - **Noms d'outils** (constatés par un sous-agent réel, forme qualifiée `file_system.*`) : `Read` → `read_file`, `Edit` → `edit`, `Write` → `write_file`, `Bash`/`PowerShell` → `bash`, `Grep`/`Glob` → **aucun outil dédié** (recherche par le shell : `rg`/`grep` via `bash`), `LSP` → aucun. La table de la revue est corrigée d'après ces noms (`edit`, pas `search_replace` ; pas d'outil `grep`) ; `vibe/OUTILS.md`, les listes d'outils des TOML et le test de parité partent de là. Le corps des agents qui cite un outil Claude par son nom est réécrit avec le nom Vibe (divergence acceptée, listée).
 - **Thinking `off`** : refusé sur `zai-glm-5-3-flash` (« Pick one of: low, high, max »), rejet explicite, aucune écriture silencieuse : l'installateur peut s'appuyer dessus. Offert par `deepseek-v4-1-flash-1017` (catalogue ; non retenté en démarrage, pour ne pas créer une session jetable). Candidate `lookup` du banc : glm-flash/low contre deepseek-flash/off (story 5).
 
+## Vérifications de la story 2 (jouées le 2026-12-10, poste d'Anaël, Windows natif, Git Bash)
+
+Installation réelle : aperçu puis `--appliquer` avec l'accord d'Anaël ; sauvegardes `.avant-cost-kit-20261210` de `config.toml` et `AGENTS.md` ; installation au format Claude Code du kit détectée (`~/.vibe/plugins/agent-cost-kit`, copie du 2026-11-24), retirée avec son accord, plugin natif copié ; second passage « Rien à faire » (idempotence) ; aucun avertissement de configuration au démarrage de Vibe (`vibe.log` silencieux sur les clés, le plugin et les agents ; le CLI `vibe` est absent du PATH du poste, la vérification `VIBE_STRICT_CONFIG` du test reste donc sautée, comme en CI).
+
+Spawns réels (sessions neuves, `agents.spawn` par `config_name`) :
+
+- **Les agents du plugin ne s'enregistrent pas au spawn dans la build Desktop du jour** : `subagent_type_not_found` pour les cinq, formes nue et préfixée (`agent-cost-kit:<nom>`), avant et après redémarrage du serveur d'app, alors que le plugin se charge (skill visible, instantané complet) et qu'un spawn générique fonctionne ; les agents de `~/.vibe/agents/` se résolvent eux à l'ouverture de session (sonde dédiée). Décision : `installer_vibe.py` miroite les cinq TOML dans `~/.vibe/agents/` (étape 3 bis de l'Architecture), le plugin reste la source de vérité.
+- **`max_timeout_seconds` sans `default_timeout` rejette le fichier agent** (`subagent_type_rejected` : « Set both, or neither ») : le correctif de la passe 2 rendait `dev-story`, `dev-story-fort` et `reviewer` non spawnables. Corrigé dans la story : `default_timeout = 120.0` (défaut du shell, inchangé) posé à côté du plafond 600 s dans les trois TOML, test étendu aux deux clés.
+- **Après correctif, les cinq agents se spawnent** (`dev-story`, `dev-story-fort`, `second-avis`, `reviewer`, `lookup`), aucun `subagent_type_rejected` ni `not_found`, chaque shell répond (`echo verification-ok`), aucun avertissement dans `vibe.log`. Un alias inconnu rejetant le fichier agent (aucun repli), chaque spawn réussi prouve que l'alias `active_model` est résolu et appliqué ; les journaux enfants ne consignent pas le modèle par tour (attribution : story 3) et les réponses de rôle sont des paraphrases libres (un enfant refuse de citer ses instructions) : elles ne servent pas de preuve.
+- **Point reporté de la passe 2, tranché** : la session n'expose qu'un des deux shells (`bash` ici, pas `git_bash`) ; nommer la forme absente dans `enabled_tools` est silencieusement ignoré — les cinq agents démarrent et leur shell répond, sans avertissement. La forme absente est inerte, pas bloquante. La variante inverse (session POSIX n'exposant que `git_bash`) n'a pas pu être essayée sur ce poste (CI sans `vibe`) : à couvrir au run pilote (story 7) ou au banc (story 5) sur un poste Linux.
+
 ## Décisions
 
 - **Un plugin natif dans le dépôt, `vibe/`** : le dépôt reste le plugin Claude Code (`.claude-plugin/plugin.json`) et devient en plus la racine d'un plugin Vibe natif. Un dossier séparé évite la détection « format étranger » : un plugin portant le marqueur Claude Code n'exporte ni agents ni hooks côté Vibe. Installation : copie de `vibe/` vers `~/.vibe/plugins/agent-cost-kit/` (une fois par machine) par `installer_vibe.py`. Les skills du plugin natif remplacent l'actuelle adaptation du format Claude Code, à retirer à l'installation (collision de noms sinon, signalée par l'installateur).
@@ -78,6 +89,7 @@ vibe/
 └── ai.mistral.vibe/
     ├── agents/
     │   ├── dev-story.toml       # active_model = "cost-kit-dev"
+    │   ├── dev-story-fort.toml  # même corps que dev-story, active_model = "cost-kit-dev-fort" (stories transverses ou à risque)
     │   ├── second-avis.toml     # active_model = "cost-kit-avis", sans outil d'édition
     │   ├── reviewer.toml         # active_model = "cost-kit-review"
     │   └── lookup.toml           # active_model = "cost-kit-lookup", sans outil d'édition
@@ -91,6 +103,7 @@ L'installateur `scripts/installer_vibe.py` (Python 3.11+, `tomllib` en lecture, 
 1. définit les cinq alias `[[models]]` (les quatre de la grille courante plus `cost-kit-dev-fort`) dans `~/.vibe/config.toml`, entrées du kit écrites entre marqueurs de commentaires et reste du fichier préservé tel quel (jamais de réécriture entière : la bibliothèque standard n'écrit pas de TOML), sauvegarde ; pose `default_approval_policy` et `utility_models` s'ils sont absents (voir Décisions) ;
 2. écrit le bloc `VIBE.global.md` entre marqueurs dans `~/.vibe/AGENTS.md`, sauvegarde ;
 3. copie `vibe/` vers `~/.vibe/plugins/agent-cost-kit/`, en écrasant une version antérieure du plugin natif, et y écrit `chemins.toml` ;
+3 bis. miroite les cinq TOML d'agents dans `~/.vibe/agents/` (sauvegardés, idempotents) : la build Vibe Desktop du 2026-12-10 n'enregistre pas les agents de plugin au spawn (voir « Vérifications de la story 2 ») ; à retirer quand une version de Vibe corrige ;
 4. signale l'installation au format Claude Code du kit si présente (collision de skills), sans la supprimer seul : proposition affichée ;
 5. signale sans les modifier les réglages contraires (modèle par défaut hors grille, `bypass_tool_permissions`, `default_approval_policy` ou `utility_models` déjà posés à une autre valeur) ;
 6. vérifie : `config.toml` sans avertissement au démarrage (`vibe config schema`, `VIBE_STRICT_CONFIG=1` en test), alias connus, dossier plugin visible.
