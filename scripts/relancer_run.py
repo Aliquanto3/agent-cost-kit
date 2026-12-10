@@ -16,8 +16,10 @@ import shutil
 import subprocess
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
+
+UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mesurer_couts as mc

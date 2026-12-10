@@ -6,6 +6,7 @@
 
 ```
 python scripts/mesurer_couts.py --projet /chemin/du/depot
+python scripts/mesurer_couts.py --antigravity
 ```
 
 Le résumé donne :
@@ -33,7 +34,13 @@ Le script estime aussi l'énergie, le GWP (gCO2e, usage et fabrication du matér
 - `impactia` (défaut, **expérimental**) : la méthode Impact'IA de la PR EcoLogits [#259](https://github.com/mlco2/ecologits/pull/259), non fusionnée. Les tokens d'entrée allongent la durée de traitement (prefill), donc l'énergie du serveur et du réseau et la fabrication ; réseau et bâtiment du centre de données s'ajoutent. Lecture du cache : 0 en borne basse, prefill complet en borne haute. Détail, formules et banc : [impact-input-impactia.md](impact-input-impactia.md) ;
 - `ecologits` : la méthodologie [EcoLogits](https://ecologits.ai/latest/methodology/llm_inference/) publiée, sortie seule, identique à la version 0.8.0.
 
-Les coefficients sont dans `tarifs.json` (données EcoLogits du 2026-10-14) : pas de dépendance. Mix électrique des États-Unis par défaut, `--mix {USA,FRA,SWE,WOR}` pour en changer. La méthode figure dans `agents.csv` (`methode_impact`) et dans `resume.md`.
+Les coefficients sont dans `tarifs.json` (données EcoLogits du 2026-10-14 pour Anthropic et 2026-12-10 pour Google Gemini 4 et Mistral, avec PUE/WUE par fournisseur) : pas de dépendance. Mix électrique des États-Unis par défaut, `--mix {USA,FRA,SWE,WOR}` pour en changer. La méthode figure dans `agents.csv` (`methode_impact`) et dans `resume.md`.
+
+Aucun repli silencieux vers `opus` : si un modèle est absent des tables EcoLogits (ou sans tarif public sur `--antigravity`), ses tokens sont comptés et signalés explicitement en fin de sortie et dans `resume.md`.
+
+### Sessions Antigravity (`--antigravity`)
+
+`--antigravity [dossier]` (défaut `~/.gemini/antigravity/brain`) lit les transcriptions locales `<id>/.system_generated/logs/transcript.jsonl` (conversations principales et sous-agents) : `input_tokens` (entrée fraîche hors cache), `cache_read_tokens` (cache implicite, sans surcoût d'écriture) et `output_tokens` (réflexion déjà incluse, sans réestimation par caractères). Les étapes `CHECKPOINT` (compaction sans champ `model`) héritent du dernier modèle vu dans la conversation.
 
 Trois limites, dites dans `resume.md` :
 - en `ecologits`, seuls les tokens de **sortie** comptent ; le cache, qui fait environ 85 % du coût en dollars, n'a aucun impact, donc empreinte et coût ne sont pas proportionnels. En `impactia`, la fourchette porte surtout l'incertitude sur la lecture du cache, et l'énergie GPU du prefill n'est pas modélisée ;

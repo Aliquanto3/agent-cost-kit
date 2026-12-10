@@ -2,10 +2,10 @@
 export const TARIFS = {
   "version": 2,
   "prix": {
-    "source": "https://platform.claude.com/docs/en/about-claude/pricing ; https://docs.mistral.ai/inference/pricing (Mistral, 2026-10)",
-    "verifie_le": "2026-11-23",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing ; https://docs.mistral.ai/inference/pricing (Mistral, 2026-12) ; https://ai.google.dev/gemini-api/docs/pricing (Google Gemini 4, 2026-12-10)",
+    "verifie_le": "2026-12-10",
     "unite": "USD par million de tokens",
-    "note": "Une entrée par identifiant de modèle : le plus long préfixe de l'identifiant l'emporte, sinon repli par 'familles' (la première dont le nom figure dans l'identifiant, au tarif de la dernière génération). Lecture du cache = 'lecture' (0,1 x l'entrée, 0,05 x pour Opus 5.5 et Sonnet 5.5, 0,025 x pour Fable 5.1 et Fable 5.2). Écriture du cache = entrée x 'ecriture_cache' (5 min ou 1 h). 'long_contexte' : une requête dont le prompt (entrée + lecture + écriture du cache) dépasse le seuil paie tous ses prix x facteur. 'geo_us' : false pour les modèles antérieurs à Claude 4.6, hors du multiplicateur inference_geo. Mistral (sessions Vibe) : lecture du cache à 10 % de l'entrée, écriture sans surcoût (ecriture_cache 1.0).",
+    "note": "Une entrée par identifiant de modèle : le plus long préfixe de l'identifiant l'emporte, sinon repli par 'familles' (la première dont le nom figure dans l'identifiant, au tarif de la dernière génération). Lecture du cache = 'lecture' (0,1 x l'entrée, 0,05 x pour Opus 5.5, Sonnet 5.5 et Gemini 4, 0,025 x pour Fable 5.1 et Fable 5.2). Écriture du cache = entrée x 'ecriture_cache' (5 min ou 1 h). 'long_contexte' : une requête dont le prompt (entrée + lecture + écriture du cache) dépasse le seuil paie tous ses prix x facteur. 'geo_us' : false pour les modèles antérieurs à Claude 4.6, hors du multiplicateur inference_geo. Mistral (sessions Vibe) : lecture du cache à 10 % de l'entrée, 0,007 $ pour DeepSeek V4.1 Flash. Mistral (sessions Vibe) et Google Gemini 4 (sessions Antigravity) : écriture sans surcoût (ecriture_cache 1.0).",
     "modeles": {
       "claude-fable-5-2": {
         "entree": 8.0,
@@ -166,6 +166,51 @@ export const TARIFS = {
           "5m": 1.0,
           "1h": 1.0
         }
+      },
+      "deepseek-v4-1-flash-1017": {
+        "entree": 0.3,
+        "sortie": 1.2,
+        "lecture": 0.007,
+        "ecriture_cache": {
+          "5m": 1.0,
+          "1h": 1.0
+        }
+      },
+      "gemini-4-hydrogen": {
+        "entree": 1.5,
+        "sortie": 7.5,
+        "lecture": 0.075,
+        "ecriture_cache": {
+          "5m": 1.0,
+          "1h": 1.0
+        }
+      },
+      "gemini-4-neon": {
+        "entree": 3.0,
+        "sortie": 15.0,
+        "lecture": 0.15,
+        "ecriture_cache": {
+          "5m": 1.0,
+          "1h": 1.0
+        }
+      },
+      "gemini-4-argon": {
+        "entree": 4.0,
+        "sortie": 20.0,
+        "lecture": 0.2,
+        "ecriture_cache": {
+          "5m": 1.0,
+          "1h": 1.0
+        }
+      },
+      "gemini-4-carbon": {
+        "entree": 4.0,
+        "sortie": 20.0,
+        "lecture": 0.2,
+        "ecriture_cache": {
+          "5m": 1.0,
+          "1h": 1.0
+        }
       }
     },
     "familles": {
@@ -191,6 +236,15 @@ export const TARIFS = {
         "entree": 1.4,
         "sortie": 4.4,
         "lecture": 0.14,
+        "ecriture_cache": {
+          "5m": 1.0,
+          "1h": 1.0
+        }
+      },
+      "deepseek": {
+        "entree": 0.3,
+        "sortie": 1.2,
+        "lecture": 0.007,
         "ecriture_cache": {
           "5m": 1.0,
           "1h": 1.0
@@ -237,8 +291,8 @@ export const TARIFS = {
   },
   "ecologits": {
     "source": "https://ecologits.ai/latest/methodology/llm_inference/",
-    "donnees": "EcoLogits, commit d0b76e3, données du 2026-10-14",
-    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille, sinon opus.",
+    "donnees": "EcoLogits, commit d0b76e3 (Anthropic, 2026-10-14) et main (Google Gemini 4 / Mistral, 2026-12-10)",
+    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, aucun repli silencieux dans mesurer_couts.py (tokens signalés comme non estimés). Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), mistral-large-3 (HF mistralai/Mistral-Large-3-675B-Instruct-2512, 675 Md, 39 Md actifs pour le langage, 41 Md avec l'encodeur de vision), mistral-small-4 (HF mistralai/Mistral-Small-4-119B-2603, 119 Md, 6,5 Md actifs), deepseek-v4-1-flash-1017 (HF deepseek-ai/DeepSeek-V4.1-Flash, 552 Md ; 8 Md actifs au prefill, 16 Md au décodage : seuls les 16 Md comptent, la formule n'applique les paramètres actifs qu'aux tokens de sortie, le prefill de la méthode impactia passant par le TTFT). Mistral Medium (poids fermés) : estimations EcoLogits main du 2026-12-10 pour mistral-medium-3 (128 Md, dense) et mistral-medium (70 à 120 Md), reprises de la branche Antigravity ; hors de ces préfixes, repli de la famille mistral (Large 4), signalé dans les mises en garde.",
     "parametres": {
       "claude-opus-5-5": [
         670,
@@ -287,6 +341,78 @@ export const TARIFS = {
         1340,
         134,
         400
+      ],
+      "gemini-4-hydrogen": [
+        187.5,
+        187.5,
+        18.75,
+        62.5
+      ],
+      "gemini-4-neon": [
+        375,
+        375,
+        38,
+        112
+      ],
+      "gemini-4-argon": [
+        1200,
+        1200,
+        120,
+        400
+      ],
+      "gemini-4-carbon": [
+        1200,
+        1200,
+        120,
+        400
+      ],
+      "mistral-large-4": [
+        1050,
+        1050,
+        52,
+        52
+      ],
+      "zai-glm-5-3": [
+        744,
+        753,
+        40,
+        40
+      ],
+      "zai-glm-5-3-flash": [
+        320,
+        320,
+        18,
+        18
+      ],
+      "deepseek-v4-1-flash-1017": [
+        552,
+        552,
+        16,
+        16
+      ],
+      "mistral-large-3": [
+        675,
+        675,
+        39,
+        41
+      ],
+      "mistral-small-4": [
+        119,
+        119,
+        6.5,
+        6.5
+      ],
+      "mistral-medium-3": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "mistral-medium": [
+        70,
+        120,
+        70,
+        120
       ]
     },
     "parametres_famille": {
@@ -313,6 +439,24 @@ export const TARIFS = {
         1340,
         134,
         400
+      ],
+      "mistral": [
+        1050,
+        1050,
+        52,
+        52
+      ],
+      "glm": [
+        320,
+        753,
+        18,
+        40
+      ],
+      "deepseek": [
+        552,
+        552,
+        16,
+        16
       ]
     },
     "famille_par_defaut": "opus",
@@ -349,6 +493,38 @@ export const TARIFS = {
       0.13,
       0.999
     ],
+    "fournisseurs": {
+      "anthropic": {
+        "pue": [
+          1.09,
+          1.14
+        ],
+        "wue_site_l_par_kwh": [
+          0.13,
+          0.999
+        ]
+      },
+      "google": {
+        "pue": [
+          1.09,
+          1.09
+        ],
+        "wue_site_l_par_kwh": [
+          0.999,
+          0.999
+        ]
+      },
+      "mistral": {
+        "pue": [
+          1.16,
+          1.16
+        ],
+        "wue_site_l_par_kwh": [
+          0.09,
+          0.09
+        ]
+      }
+    },
     "mix": {
       "USA": {
         "kgco2e": 0.3844,
@@ -382,7 +558,7 @@ export const TARIFS = {
     "source": "https://github.com/mlco2/ecologits/pull/259",
     "pr_sha": "4c552f64a1770514525914e2bbebc6368104374f",
     "statut": "Méthode expérimentale : PR EcoLogits #259 (Impact'IA, https://github.com/SNCFdevelopers/ImpactIA) ouverte, non fusionnée ; voir docs/impact-input-impactia.md.",
-    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits.",
+    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits. TTFT Vibe : mistral-large-4 1,11 s (EcoLogits main, 2026-12-10) ; zai-glm-5-3 et deepseek-v4-1-flash-1017 0,5 s (médiane des bancs publics jour/nuit : GLM 0,35-0,66 s, DeepSeek 0,25-0,83 s) ; familles glm et deepseek 0,5 s, mistral 1,11 s.",
     "prefill_coef_ref_s_par_token": 6.2e-05,
     "prefill_ttft_ref_s": 0.44,
     "prefill_ordonnee_s": 0.01788,
@@ -404,13 +580,24 @@ export const TARIFS = {
       "claude-sonnet-4-6": 1.15,
       "claude-sonnet-4-5": 1.15,
       "claude-haiku-5-5": 1.75,
-      "claude-haiku-4-5": 0.5
+      "claude-haiku-4-5": 0.5,
+      "gemini-4-argon": 5.19,
+      "gemini-4-carbon": 4.11,
+      "gemini-4-hydrogen": 2.76,
+      "gemini-4-neon": 3.27,
+      "mistral-large-4": 1.11,
+      "mistral-medium-3": 0.41,
+      "zai-glm-5-3": 0.5,
+      "deepseek-v4-1-flash-1017": 0.5
     },
     "ttft_famille_s": {
       "opus": 2.68,
       "sonnet": 2.21,
       "haiku": 1.75,
-      "fable": 3.89
+      "fable": 3.89,
+      "mistral": 1.11,
+      "glm": 0.5,
+      "deepseek": 0.5
     }
   }
 } as const

@@ -9,7 +9,8 @@ Un bilan sans champ ``methode`` (avant 0.9.0) a été calculé en ``ecologits``.
 Deux modes :
 
 - **Collecte** (défaut) : parcourt récursivement ``~/.claude/projects`` (ou ``--racine``), plus
-  éventuellement les sessions **Mistral Vibe** (``--vibe``, voir ``mesurer_couts.agents_vibe``),
+  éventuellement les sessions **Mistral Vibe** (``--vibe``, voir ``mesurer_couts.agents_vibe``) et
+  **Antigravity** (``--antigravity``, voir ``mesurer_couts.agents_antigravity``),
   éventuellement limité aux dossiers de projet dont le nom encodé commence par celui de
   ``--dossier`` (même encodage que ``mesurer_couts.dossier_transcriptions`` : un dossier
   encode son chemin absolu en remplaçant tout caractère hors ``[A-Za-z0-9]`` par ``-``, donc
@@ -19,6 +20,9 @@ Deux modes :
   (``id == "<synthetic>"``, injectés par Claude Code, sans coût réel), garde les appels dont
   l'horodatage (UTC, tel qu'écrit par Claude Code) commence par ``--mois`` (``AAAA-MM``, défaut :
   mois UTC courant), puis agrège par modèle.
+- **Codex** (``--codex [dossier]``, défaut ``$CODEX_HOME/sessions`` ou ``~/.codex/sessions``) : voir
+  ``mesure_codex.py`` (blocs ``"source": "codex"``, coût en équivalent API OpenAI ou ``null``, impact ``null``).
+  ``--detail`` ne couvre pas les appels Codex.
 - **Fusion** (``--fusionner a.json b.json ...``) : combine plusieurs bilans ``<mois>-<machine>.json``
   du même mois, un par machine, en un ``<mois>-consolide.json`` + ``.html``.
 
@@ -48,6 +52,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bilan_detail as bd
 import bilan_i18n as i18n
+import mesure_codex as mcx
 import mesurer_couts as mc
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
@@ -134,11 +139,40 @@ def collecter(projets: list[Path], mois: str, du: str | None = None, au: str | N
     return retenir(collecter_bruts(projets)[0], mois, du, au)
 
 
+def completer_pour_detail(appel: dict, session: str) -> dict:
+    """Champs attendus par ``bilan_detail`` (--detail) pour un appel hors Claude Code : appel de session
+    principale (``agent_type`` None), sans outil ni effort connus."""
+    for cle, valeur in (("session", session), ("agent_type", None), ("effort", None), ("outils", [])):
+        appel.setdefault(cle, valeur)
+    return appel
+
+
+def repertoire_codex(valeur: str | Path | None) -> tuple[Path | None, str | None]:
+    """``--codex`` absent : (None, None) ; sans valeur : répertoire par défaut (``CODEX_HOME``) ; sinon le chemin donné."""
+    if valeur is None:
+        return None, None
+    if valeur == "":
+        return mcx.repertoire_defaut()
+    return Path(valeur), "option"
+
+
 def collecter_bruts_vibe(racine_vibe: Path) -> list[dict]:
     """Appels des sessions Mistral Vibe sous ``racine_vibe`` (une entrée par appel de journal)."""
     bruts: list[dict] = []
-    for _session, _ident, _chemin, _meta, liste in mc.agents_vibe(racine_vibe):
-        bruts.extend(liste)
+    for session, _ident, _chemin, _meta, liste in mc.agents_vibe(racine_vibe):
+        bruts.extend(completer_pour_detail(a, session) for a in liste)
+    bruts.sort(key=lambda a: mc.instant(a["ts"]))
+    vus: dict[str, dict] = {}
+    for a in bruts:
+        vus.setdefault(a["id"], a)
+    return list(vus.values())
+
+
+def collecter_bruts_antigravity(racine_ag: Path) -> list[dict]:
+    """Appels des conversations Antigravity sous ``racine_ag`` (une entrée par étape modèle)."""
+    bruts: list[dict] = []
+    for session, _ident, _chemin, _meta, liste in mc.agents_antigravity(racine_ag):
+        bruts.extend(completer_pour_detail(a, session) for a in liste)
     bruts.sort(key=lambda a: mc.instant(a["ts"]))
     vus: dict[str, dict] = {}
     for a in bruts:
@@ -157,6 +191,8 @@ def par_modele(appels_retenus: list[dict], mix: str, methode: str = mc.METHODE_D
     resultat = []
     for modele in ordre:
         liste = sorted(groupes[modele], key=lambda a: mc.instant(a["ts"]))
+        prix_connu = mc.prix(modele, strict=False) is not None
+        impact_connu = mc.impact(modele, 0, mix, methode=methode) is not None
         c = mc.couts(liste)
         imp = mc.impact_appels(liste, mix, methode)
         entree = sum(a["entree"] for a in liste)
@@ -168,32 +204,73 @@ def par_modele(appels_retenus: list[dict], mix: str, methode: str = mc.METHODE_D
         sans_cache = mc.couts(
             [{**a, "entree": a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"], "ecrit_5m": 0, "ecrit_1h": 0, "lu": 0} for a in liste]
         )["parts"]["entree"]
-        resultat.append(
-            {
-                "modele": modele,
-                "appels": len(liste),
-                "entree": entree,
-                "ecrit_5m": ecrit_5m,
-                "ecrit_1h": ecrit_1h,
-                "lu": lu,
-                "sortie_declaree": sum(a["sortie_declaree"] for a in liste),
-                "sortie": sum(a["sortie"] for a in liste),
-                "cout": {k: round(v, 6) for k, v in c["parts"].items()},
-                "cout_sans_cache": round(sans_cache, 6),
-                "impact": {g: [imp[g]["min"], imp[g]["max"]] for g in mc.GRANDEURS},
-            }
-        )
+        cout = {k: round(v, 6) for k, v in c["parts"].items()} if prix_connu else None
+        cout_sans_cache = round(sans_cache, 6) if prix_connu else None
+        impact = {g: [imp[g]["min"], imp[g]["max"]] for g in mc.GRANDEURS} if impact_connu else None
+        bloc = {
+            "modele": modele,
+            "appels": len(liste),
+            "entree": entree,
+            "ecrit_5m": ecrit_5m,
+            "ecrit_1h": ecrit_1h,
+            "lu": lu,
+            "sortie_declaree": sum(a["sortie_declaree"] for a in liste),
+            "sortie": sum(a["sortie"] for a in liste),
+            "cout": cout,
+            "cout_sans_cache": cout_sans_cache,
+            "impact": impact,
+        }
+        if not prix_connu:
+            bloc["prix_connu"] = False
+        if not impact_connu:
+            bloc["impact_connu"] = False
+        resultat.append(bloc)
     return resultat
+
+
+def couverture_modeles(modeles: list[dict]) -> dict | None:
+    """Volumes de tokens et d'appels sans tarif public ou sans estimation EcoLogits ; ``None`` si 100 % couverts."""
+    def vide() -> dict:
+        return {"appels": 0, "entree": 0, "lu": 0, "sortie": 0, "tokens": 0, "modeles": []}
+
+    prix_nc, imp_ne = vide(), vide()
+    for m in modeles:
+        entree = m["entree"] + m["ecrit_5m"] + m["ecrit_1h"]
+        lu = m["lu"]
+        sortie = m["sortie"]
+        if m.get("prix_connu") is False:
+            prix_nc["appels"] += m["appels"]
+            prix_nc["entree"] += entree
+            prix_nc["lu"] += lu
+            prix_nc["sortie"] += sortie
+            prix_nc["tokens"] += entree + lu + sortie
+            prix_nc["modeles"].append(m["modele"])
+        if m.get("impact_connu") is False:
+            imp_ne["appels"] += m["appels"]
+            imp_ne["entree"] += entree
+            imp_ne["lu"] += lu
+            imp_ne["sortie"] += sortie
+            imp_ne["tokens"] += entree + lu + sortie
+            imp_ne["modeles"].append(m["modele"])
+    if not prix_nc["appels"] and not imp_ne["appels"]:
+        return None
+    return {
+        **({"prix_inconnu": prix_nc} if prix_nc["appels"] else {}),
+        **({"impact_non_estime": imp_ne} if imp_ne["appels"] else {}),
+    }
 
 
 def table_prix(modeles: list[str]) -> dict:
     sortie = {}
     for m in modeles:
-        tarif = mc.prix(m)
+        tarif = mc.prix(m, strict=False)
+        if tarif is None:
+            continue
+        ecriture = tarif.get("ecriture_cache", mc.ECRITURE)
         entree = {
             "entree": tarif["entree"],
-            "ecriture_5m": tarif["entree"] * mc.ECRITURE["5m"],
-            "ecriture_1h": tarif["entree"] * mc.ECRITURE["1h"],
+            "ecriture_5m": tarif["entree"] * ecriture["5m"],
+            "ecriture_1h": tarif["entree"] * ecriture["1h"],
             "lecture": tarif["lecture"],
             "sortie": tarif["sortie"],
         }
@@ -209,6 +286,8 @@ def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
     fusion: dict[str, dict] = {}
     for liste in blocs:
         for m in liste:
+            if m.get("source") == mcx.SOURCE:
+                continue
             if m["modele"] not in fusion:
                 ordre.append(m["modele"])
                 fusion[m["modele"]] = {
@@ -220,20 +299,43 @@ def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
                     "lu": 0,
                     "sortie_declaree": 0,
                     "sortie": 0,
-                    "cout": {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0},
-                    "cout_sans_cache": 0.0,
-                    "impact": {g: [0.0, 0.0] for g in mc.GRANDEURS},
+                    "cout": None if m["cout"] is None else {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0},
+                    "cout_sans_cache": None if m["cout"] is None else 0.0,
+                    "impact": None if m["impact"] is None else {g: [0.0, 0.0] for g in mc.GRANDEURS},
                 }
             dest = fusion[m["modele"]]
             for champ in ("appels", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree", "sortie"):
                 dest[champ] += m[champ]
-            for poste in dest["cout"]:
-                dest["cout"][poste] += m["cout"].get(poste, 0.0)
-            dest["cout_sans_cache"] += m["cout_sans_cache"]
-            for g in mc.GRANDEURS:
-                dest["impact"][g][0] += m["impact"][g][0]
-                dest["impact"][g][1] += m["impact"][g][1]
-    return [fusion[m] for m in ordre]
+            if dest["cout"] is None or m["cout"] is None:
+                dest["cout"] = dest["cout_sans_cache"] = None
+            else:
+                for poste in dest["cout"]:
+                    dest["cout"][poste] += m["cout"].get(poste, 0.0)
+                dest["cout_sans_cache"] += m["cout_sans_cache"]
+            if dest["impact"] is None or m["impact"] is None:
+                dest["impact"] = None
+            else:
+                for g in mc.GRANDEURS:
+                    dest["impact"][g][0] += m["impact"][g][0]
+                    dest["impact"][g][1] += m["impact"][g][1]
+            if m.get("prix_connu") is False:
+                dest["prix_connu"] = False
+            if m.get("impact_connu") is False:
+                dest["impact_connu"] = False
+    return [fusion[m] for m in ordre] + mcx.sommer_blocs(blocs)
+
+
+def normaliser_inconnus(modeles: list[dict]) -> None:
+    """Coût ou impact à ``None`` quand ``prix_connu`` / ``impact_connu`` vaut ``False``, sur place.
+
+    Un bilan écrit avant que ces blocs portent ``null`` (développement de la 0.25.0) avait des zéros :
+    les additionner donnerait un faux « 0 $ » dans le consolidé.
+    """
+    for m in modeles:
+        if m.get("prix_connu") is False:
+            m["cout"] = m["cout_sans_cache"] = None
+        if m.get("impact_connu") is False:
+            m["impact"] = None
 
 
 def totaux_machine(modeles: list[dict]) -> dict:
@@ -248,12 +350,19 @@ def totaux_machine(modeles: list[dict]) -> dict:
     for m in modeles:
         for champ in ("appels", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree", "sortie"):
             t[champ] += m[champ]
-        for poste in t["cout"]:
-            t["cout"][poste] += m["cout"].get(poste, 0.0)
-        t["cout_sans_cache"] += m["cout_sans_cache"]
-        for g in mc.GRANDEURS:
-            t["impact"][g][0] += m["impact"][g][0]
-            t["impact"][g][1] += m["impact"][g][1]
+        if m["cout"] is not None:  # coût indisponible (Codex non tarifé) : exclu de la somme, signalé plus bas
+            for poste in t["cout"]:
+                t["cout"][poste] += m["cout"].get(poste, 0.0)
+            t["cout_sans_cache"] += m["cout_sans_cache"]
+        if m["impact"] is not None:
+            for g in mc.GRANDEURS:
+                t["impact"][g][0] += m["impact"][g][0]
+                t["impact"][g][1] += m["impact"][g][1]
+    t.update(mcx.marques_partielles(modeles))
+    if t.get("cout_partiel") and len(t["modeles_sans_cout"]) == len(modeles):
+        t["cout"] = t["cout_sans_cache"] = None
+    if t.get("impact_partiel") and len(t["modeles_sans_impact"]) == len(modeles):
+        t["impact"] = None
     return t
 
 
@@ -307,20 +416,23 @@ def page_html(bilan: dict, langue: str = i18n.LANGUE_SOURCE, liens: dict[str, st
     donnees = i18n.traduire_donnees(bilan, langue, recos)
     injection = json.dumps(donnees, ensure_ascii=False).replace("</", "<\\/")
     page = page.replace(PLACEHOLDER, f"const BILAN={injection};")
-    # Étiquette de source : un bilan Vibe (seul ou mixte) ne doit pas s'afficher « Claude Code ».
+    # Étiquette de source : un bilan Vibe ou Antigravity (seul ou mixte) ne doit pas s'afficher « Claude Code ».
     sources = set(donnees.get("sources") or ["claude-code"])
-    if "vibe" in sources:
-        vibe_seul = sources == {"vibe"}
-        if vibe_seul:
-            page = page.replace("~/.claude/projects", "~/.vibe/logs/session/unified")
-            page = page.replace("CLAUDE.md", "AGENTS.md")
-        else:
-            page = page.replace(
-                "(<code>~/.claude/projects</code>)",
-                "(<code>~/.claude/projects</code> + <code>~/.vibe/logs/session/unified</code>)",
-            )
-        label = "Mistral Vibe" if vibe_seul else "Claude Code + Mistral Vibe"
-        page = page.replace("Claude Code", label).replace("Claude-Code", label.replace(" ", "-"))
+    if sources != {"claude-code"}:
+        catalogue = mcx.SOURCES_PAGE
+        actives = [(nom, chemin) for cle, nom, chemin in catalogue if cle in sources]
+        if actives:
+            noms = [nom for nom, _ in actives]
+            chemins = [chemin for _, chemin in actives]
+            label = " + ".join(noms)
+            if len(chemins) == 1:
+                page = page.replace("~/.claude/projects", chemins[0])
+            else:
+                chemins_html = " + ".join(f"<code>{c}</code>" for c in chemins)
+                page = page.replace("(<code>~/.claude/projects</code>)", f"({chemins_html})")
+            if "claude-code" not in sources:
+                page = page.replace("CLAUDE.md", "AGENTS.md")
+            page = page.replace("Claude Code", label).replace("Claude-Code", label.replace(" ", "-"))
     return page
 
 
@@ -338,17 +450,36 @@ def langues_demandees(valeur: str | None) -> tuple[str, ...]:
     return tuple(l for l in i18n.LANGUES if l in demandees | {i18n.LANGUE_SOURCE})
 
 
-def afficher_tableau(modeles: list[dict], titre: str) -> None:
+def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None = None) -> None:
     print(f"\n{titre}")
     print(f"{'modèle':28} {'input traité':>14} {'output':>10} {'coût $':>9} {'kgCO2e':>14}")
     for m in modeles:
         entree_tot = m["entree"] + m["ecrit_5m"] + m["ecrit_1h"] + m["lu"]
-        cout = sum(m["cout"].values())
-        gwp = m["impact"]["gwp_gco2e"]
-        print(
-            f"{m['modele']:28} {entree_tot / 1e6:12.2f} M {m['sortie'] / 1e6:8.2f} M {cout:9.2f} "
-            f"{mc.fourchette(gwp[0] / 1000, gwp[1] / 1000, 1):>14}"
+        cout_txt = (
+            f"{'indispo.':>9}" if m["cout"] is None
+            else f"{sum(m['cout'].values()):9.2f}" if m.get("prix_connu") is not False else f"{'N/A':>9}"
         )
+        gwp = m["impact"]["gwp_gco2e"] if m["impact"] is not None else None
+        if m["impact"] is None:
+            gwp_txt = f"{'indispo.':>14}"
+        elif m.get("impact_connu") is not False:
+            gwp_txt = f"{mc.fourchette(gwp[0] / 1000, gwp[1] / 1000, 1):>14}"
+        else:
+            gwp_txt = f"{'N/A':>14}"
+        print(f"{m['modele']:28} {entree_tot / 1e6:12.2f} M {m['sortie'] / 1e6:8.2f} M {cout_txt} {gwp_txt}")
+    couv = couverture_modeles(modeles)
+    if couv:
+        total_tok = sum(m["entree"] + m["ecrit_5m"] + m["ecrit_1h"] + m["lu"] + m["sortie"] for m in modeles)
+        if "prix_inconnu" in couv:
+            p = couv["prix_inconnu"]
+            part_p = f" ({p['tokens'] / total_tok:.1%})" if total_tok else ""
+            print(f"Coût non chiffré (tarif public absent) : {p['tokens']:,} tokens{part_p} ({', '.join(p['modeles'])})")
+        if "impact_non_estime" in couv:
+            i = couv["impact_non_estime"]
+            part_i = f" ({i['tokens'] / total_tok:.1%})" if total_tok else ""
+            print(f"Impact non estimé (absent d'EcoLogits) : {i['tokens']:,} tokens{part_i} ({', '.join(i['modeles'])})")
+    for ligne_codex in mcx.lignes_console(modeles, entete_codex):
+        print(ligne_codex)
 
 
 def commande_collecte(options) -> int:
@@ -360,46 +491,88 @@ def commande_collecte(options) -> int:
     racines = liste_racines(options)
     projets = [p for racine in racines for p in projets_retenus(racine, options.dossier)]
     vibe = getattr(options, "vibe", None)
+    antigravity = getattr(options, "antigravity", None)
     if vibe is not None and not vibe.is_dir():
         print(f"Aucun dossier de sessions Vibe sous {vibe}", file=sys.stderr)
         return 1
-    if not projets and vibe is None:
+    if antigravity is not None and not antigravity.is_dir():
+        print(f"Aucun dossier de sessions Antigravity sous {antigravity}", file=sys.stderr)
+        return 1
+    codex, codex_type = repertoire_codex(getattr(options, "codex", None))
+    if codex is not None and not codex.is_dir():
+        print(f"Aucun dossier de sessions Codex sous {codex}", file=sys.stderr)
+        return 1
+    if not projets and vibe is None and antigravity is None and codex is None:
         print(f"Aucun dossier de transcriptions sous {', '.join(map(str, racines))}" + (f" pour {options.dossier}" if options.dossier else ""), file=sys.stderr)
         return 1
-    uniques, infos = collecter_bruts(projets, detail) if projets else ([], {})
-    if vibe is not None:
-        uniques = uniques + collecter_bruts_vibe(vibe)
+    uniques_claude, infos = collecter_bruts(projets, detail) if projets else ([], {})
+    uniques = list(uniques_claude)
+    bruts_vibe = collecter_bruts_vibe(vibe) if vibe is not None else []
+    bruts_ag = collecter_bruts_antigravity(antigravity) if antigravity is not None else []
+    if bruts_vibe or bruts_ag:
+        uniques = uniques + bruts_vibe + bruts_ag
         uniques.sort(key=lambda a: mc.instant(a["ts"]))
         vus: dict[str, dict] = {}
         for a in uniques:
             vus.setdefault(a["id"], a)
         uniques = list(vus.values())
     retenus = retenir(uniques, mois, du, au)
-    if not retenus:
-        print(f"Aucun appel pour {libelle}.", file=sys.stderr)
+    codex_retenus: list[dict] = []
+    codex_infos: dict = {}
+    if codex is not None:
+        codex_appels, codex_infos = mcx.collecter(codex)
+        codex_retenus = [a for a in codex_appels if dans_periode(a["ts"], mois, du, au)]
+        if not codex_appels:
+            print(f"Aucun usage Codex reconnaissable sous {codex} (token_usage_record ou token_count attendus).", file=sys.stderr)
+    if not retenus and all(a["non_ventiles"] for a in codex_retenus):
+        # Des tokens Codex non ventilés seuls ne font aucune ligne de modèle : pas de bilan vide.
+        non_ventiles = sum(a["non_ventiles"] for a in codex_retenus)
+        nombre = f"{non_ventiles:,}".replace(",", " ")
+        suite = f" ({nombre} tokens Codex non ventilés seulement, sans détail par catégorie)" if non_ventiles else ""
+        print(f"Aucun appel pour {libelle}{suite}.", file=sys.stderr)
         return 1
+    ids_claude = {a["id"] for a in uniques_claude}
+    ids_vibe = {a["id"] for a in bruts_vibe}
+    ids_ag = {a["id"] for a in bruts_ag}
+    sources = [
+        nom
+        for nom, present in (
+            ("claude-code", any(a["id"] in ids_claude for a in retenus)),
+            ("vibe", vibe is not None and any(a["id"] in ids_vibe for a in retenus)),
+            ("antigravity", antigravity is not None and any(a["id"] in ids_ag for a in retenus)),
+            (mcx.SOURCE, bool(codex_retenus)),
+        )
+        if present
+    ]
     modeles = par_modele(retenus, options.mix, options.methode)
+    couverture = couverture_modeles(modeles)
+    tous = sorted(retenus + codex_retenus, key=lambda a: mc.instant(a["ts"]))
     bilan = {
         "schema": SCHEMA,
         "machine": options.machine,
         "mois": mois,
-        "sources": ["claude-code"] + (["vibe"] if vibe is not None else []),
+        "sources": sources,
         **({"du": du, "au": au} if du else {}),
         "dossier": str(options.dossier.resolve()) if options.dossier else None,
         "genere_le": datetime.now(UTC).isoformat(timespec="seconds"),
-        "premier_appel": retenus[0]["ts"],
-        "dernier_appel": retenus[-1]["ts"],
+        "premier_appel": tous[0]["ts"],
+        "dernier_appel": tous[-1]["ts"],
         "mix": options.mix,
         "methode": options.methode,
         "modeles": modeles,
         "prix": table_prix([m["modele"] for m in modeles]),
+        **({"couverture": couverture} if couverture else {}),
     }
+    if codex_retenus:
+        modeles.extend(mcx.par_modele(codex_retenus, options.methode))
+        bilan["codex"] = mcx.entete(codex_retenus, codex_infos, codex_type)
+    bilan.update(mcx.marques_partielles(modeles))
     if detail:
         config = bd.charger_config(getattr(options, "config", None))
         bilan["detail"] = bd.construire(retenus, infos, config, options.mix, options.methode)
     ecrire_bilan(bilan, options.out, f"{du}_{au}" if du else mois, options.machine,
                  langues_demandees(getattr(options, "langues", None)))
-    afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}")
+    afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}", bilan.get(mcx.SOURCE))
     return 0
 
 
@@ -455,10 +628,13 @@ def commande_fusion(options) -> int:
         sys.exit(f"Portées différentes : certains bilans couvrent tous les projets, d'autres un dossier ({dossiers}).")
     distincts = sorted({d for d in dossiers if d})
     mois_unique = next(iter(mois))
+    for b in bilans:
+        normaliser_inconnus(b["modeles"])
     modeles = sommer_blocs([b["modeles"] for b in bilans])
     prix = {}
     for b in bilans:
         prix.update(b.get("prix", {}))
+    couverture = couverture_modeles(modeles)
     consolide = {
         "schema": SCHEMA,
         "mois": mois_unique,
@@ -476,7 +652,11 @@ def commande_fusion(options) -> int:
         ],
         "modeles": modeles,
         "prix": prix,
+        **({"couverture": couverture} if couverture else {}),
     }
+    if any(mcx.SOURCE in b for b in bilans):
+        consolide[mcx.SOURCE] = mcx.fusionner_entetes([b[mcx.SOURCE] for b in bilans if mcx.SOURCE in b])
+    consolide.update(mcx.marques_partielles(modeles))
     if all("detail" in b for b in bilans):
         config = bd.charger_config(getattr(options, "config", None))
         consolide["detail"] = bd.fusionner([b["detail"] for b in bilans], config, consolide["mix"], consolide["methode"])
@@ -484,7 +664,8 @@ def commande_fusion(options) -> int:
         print("Avertissement : tous les bilans n'ont pas de détail (--detail), le consolidé n'en a pas.", file=sys.stderr)
     periode = f"{du}_{au}" if du else mois_unique
     ecrire_bilan(consolide, options.out, periode, "consolide", langues_demandees(getattr(options, "langues", None)))
-    afficher_tableau(modeles, f"Bilan {du + ' au ' + au if du else mois_unique} — consolidé ({', '.join(machines)})")
+    afficher_tableau(modeles, f"Bilan {du + ' au ' + au if du else mois_unique} — consolidé ({', '.join(machines)})",
+                     consolide.get(mcx.SOURCE))
     return 0
 
 
@@ -499,6 +680,11 @@ def main() -> int:
     analyseur.add_argument("--racine", type=Path, action="append", help="racine de transcriptions, répétable (défaut : ~/.claude/projects)")
     analyseur.add_argument("--vibe", type=Path, nargs="?", const=Path.home() / ".vibe" / "logs" / "session" / "unified", default=None,
                            help="ajoute les sessions Mistral Vibe sous ce dossier (défaut si --vibe sans valeur : ~/.vibe/logs/session/unified)")
+    analyseur.add_argument("--antigravity", type=Path, nargs="?", const=Path.home() / ".gemini" / "antigravity" / "brain", default=None,
+                           help="ajoute les sessions Antigravity sous ce dossier (défaut si --antigravity sans valeur : ~/.gemini/antigravity/brain)")
+    analyseur.add_argument("--codex", nargs="?", const="", default=None, metavar="DOSSIER",
+                           help="ajoute les sessions Codex sous ce dossier (défaut si --codex sans valeur : $CODEX_HOME/sessions, "
+                                "sinon ~/.codex/sessions) ; coût en équivalent aux tarifs API OpenAI publics, impact non calculé")
     analyseur.add_argument("--detail", action="store_true", help="ajoute le détail par projet, étape et rôle (JSON et sections 04 à 07)")
     analyseur.add_argument("--config", type=Path, default=bd.CONFIG_DEFAUT, help="config du détail (défaut : ~/.claude/cost-kit/bilan-config.json)")
     analyseur.add_argument("--machine", default=platform.node())
