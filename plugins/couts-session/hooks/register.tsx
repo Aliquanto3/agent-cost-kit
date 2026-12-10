@@ -282,7 +282,7 @@ function retirer(ids: string[]): void {
   const reste = { ...cumul.enCours }
   for (const i of ids) delete reste[i]
   cumul = { ...cumul, enCours: reste }
-  if (Object.keys(cumul.enCours).length === 0) arreter()
+  if (Object.keys(reste).length === 0) arreter()
 }
 
 /** Marque un sous-agent en cours (sans toucher à un début déjà noté) et lance le minuteur. */
@@ -420,7 +420,9 @@ export const register: Register = on => {
       sessionNeeDuMod = true
       if (cumul && cumul.sessionId === e.sessionId) {
         cumul = null
-        await sansEchec($, () => $.ui.invalidate('ui.render'))
+        await sansEchec($, async () => {
+          await $.ui.invalidate('ui.render')
+        })
       }
     }
     return result

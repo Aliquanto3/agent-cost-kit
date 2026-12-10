@@ -84,6 +84,7 @@ const plein = { columns: 120, rows: 40, isFullscreen: true }
 
 const props = (bodyColumns: number) => ({
   hasSurvey: false,
+  isCollapsed: false,
   isWorking: false,
   maxRows: 20,
   bodyColumns,

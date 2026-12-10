@@ -1,6 +1,6 @@
 # Suivre un run autonome
 
-[← README](../README.md)
+[← README](../README.md) · [mod suivi-run](suivi-run.md) : le même avancement au-dessus du prompt, sans token
 
 ## Suivre un run autonome
 
@@ -9,6 +9,7 @@
 - « Ce qu'il faut savoir » : trois à cinq puces sans jargon (faits marquants, points d'attention, décisions attendues d'Anaël) ;
 - un tableau par epic (nom tiré de `epics.md`, barre `█░`, terminées, en cours, à faire, statut) ; les stories à signaler (en cours, bloquées, attente humaine) sont dans « Ce qu'il faut savoir ». Le tableau par story (état en emoji, pourcentage, ★ pour les pivots) n'apparaît que sans niveau de consolidation (un seul epic) ou avec `--stories` ;
 - avec `--detail` : rythme observé (stories fusionnées par heure sur 3 h, durée médiane « dev lancé -> fusion »), vagues, chemin critique, méthode d'estimation, heures interpolées.
+- avec `--json` : toutes les données de l'analyse, plus (0.27.0) `synthese` (les chiffres du rapport, prêts à afficher) et `decisions_ouvertes` (questions « pour Anaël » sans réponse), lues par le [mod `suivi-run`](suivi-run.md).
 
 La fin estimée retient le plus contraignant de deux calculs : le reste divisé par le débit (plafonné par le parallélisme du plan), et le chemin critique des dépendances restantes. Elle ne compte ni les étapes humaines, ni les limites d'usage, ni les ressources à activer (Ollama, GPU), ni les reprises en cas d'échec.
 

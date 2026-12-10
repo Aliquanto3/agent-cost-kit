@@ -47,3 +47,19 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.280
       - name: Valider le plugin (strict)
         run: claude plugin validate . --strict
+
+  # Même validation sous la version locale épinglée (2.1.341), qui vérifie aussi les types. Job à part :
+  # le contrôle requis `validation` garde son nom (protection de master).
+  validation-2-1-341:
+    name: validation (Claude Code 2.1.341)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Installer Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.341
+      - name: Valider le plugin (strict)
+        run: claude plugin validate . --strict

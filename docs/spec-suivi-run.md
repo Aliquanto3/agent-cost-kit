@@ -48,3 +48,14 @@ Structure, types et tests calqués sur `couts-session` : `register.tsx` (hooks, 
 ## Reports
 
 Garde-fous sur les outils, suivi des `gh run watch` lancés en arrière-plan : 0.2 du mod. Vérification en session réelle par Anaël (placement, clic, touche `3`, notification).
+
+## Revue
+
+Écarts de l'implémentation, à juger :
+
+- `couts-session` 0.2.3 : sous 2.1.341, `validate --strict` vérifie aussi les types des tests (61 erreurs, constatées le 2026-12-10). Correctif de typage des doubles seul (`isCollapsed`, `AgentInfo` complet via `tests/doubles.ts`, `TurnStartInput.text`, `Engine` de `claude-code/testing`), 53 tests inchangés.
+- `ci.yml` : la validation du kit sous 2.1.341 est un job à part ; le contrôle requis `validation` (protection de master) garde son nom et sa version 2.1.280.
+- Mod : un résultat arrivé après un changement de projet est ignoré (`REVIEW.md` § 4) ; un code 2 du script vide le panneau sans erreur.
+- Test « synthèse en erreur » : panne injectée en remplaçant `avancement_run.synthese` (seul moyen de la provoquer sans toucher au script).
+
+Constats de la revue : à remplir.

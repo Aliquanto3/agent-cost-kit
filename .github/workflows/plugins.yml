@@ -2,7 +2,8 @@ name: Valider les mods
 
 # Évite la régression qui a cassé couts-session sous Claude Code 2.1.280 (atom/read/update
 # retirés de 'claude-code' sans le signaler autrement qu'au chargement) : la CI valide et teste
-# chaque mod du dépôt à chaque changement sous plugins/**.
+# chaque mod du dépôt à chaque changement sous plugins/**, sous la plus ancienne version supportée
+# (2.1.280) et sous la version locale épinglée (2.1.341, qui seule vérifie les types en --strict).
 on:
   push:
     paths:
@@ -15,14 +16,19 @@ on:
 
 jobs:
   valider:
+    name: mods (Claude Code ${{ matrix.claude }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        claude: ["2.1.280", "2.1.341"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Installer Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.280
+        run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude }}
       - name: Valider les mods (strict)
         run: |
           set -e

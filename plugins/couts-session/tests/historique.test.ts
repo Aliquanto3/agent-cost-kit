@@ -1,9 +1,11 @@
 import { describe, expect, test, mock } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { AgentInfo, On } from 'claude-code'
 
 import type { Cumul } from '../types'
 import { analyser, nomDossierProjet } from '../hooks/historique'
 import { tete } from '../hooks/rendu'
+import { agent } from './doubles'
 
 const DEBUT = Date.parse('2026-10-18T10:00:00Z')
 const MAINTENANT = Date.parse('2026-10-18T11:00:00Z')
@@ -127,7 +129,7 @@ function monde(on: On, fichiers: Record<string, string>, store: Record<string, u
   return m
 }
 
-type Moteur = { session: { start: (a: object) => Promise<unknown> }; turn: { complete: (a: object) => Promise<unknown> } }
+type Moteur = Engine
 /** Un aller-retour avec le moteur (fin de tour sans usage : le mod n'en fait rien). */
 const passer = ($: Moteur) => $.turn.complete({ answer: '', durationMs: 0, isAborted: false, turnId: 'x', reason: 'answer' })
 const demarrer = ($: Moteur) =>
@@ -178,8 +180,8 @@ describe('reprise de l’historique', () => {
     const store: Record<string, unknown> = {}
     const m = monde(on, { [principal]: ligne('m1', 10), [`${sous}/agent-A1.jsonl`]: ligne('s1', 20), [`${sous}/agent-A2.jsonl`]: ligne('s2', 8) }, store)
     m.agents = [
-      { id: 'A1', description: '', type: 'dev-story', status: 'running' },
-      { id: 'A2', description: '', type: 'dev-story', status: 'completed' },
+      agent('A1', '', 'dev-story', 'running'),
+      agent('A2', '', 'dev-story', 'completed'),
     ]
     mock.clock(on, { now: MAINTENANT })
     await demarrer($)
@@ -206,7 +208,7 @@ describe('reprise de l’historique', () => {
     mock.clock(on, { now: MAINTENANT })
     await demarrer($)
     await attendre($, store)
-    await $.turn.start({ prompt: 'x', turnId: 't1' })
+    await $.turn.start({ text: 'x', turnId: 't1' })
     await $.turn.complete(finTour(100))
     const c = (await attendre($, store, x => x?.tours === 5))!
     expect(c.modeles['claude-opus-5-5']?.output).toBe(110)
@@ -240,10 +242,10 @@ describe('reprise de l’historique', () => {
   test('sous-agent en cours au chargement qui finit pendant la lecture : compté en direct, une fois', async ($, on) => {
     const store: Record<string, unknown> = {}
     const m = monde(on, { [principal]: ligne('m1', 10), [`${sous}/agent-A1.jsonl`]: ligne('s1', 20) }, store)
-    m.agents = [{ id: 'A1', description: 'Story', type: 'dev-story', status: 'running' }]
+    m.agents = [agent('A1', 'Story', 'dev-story', 'running')]
     mock.clock(on, { now: MAINTENANT })
     await demarrer($)
-    m.agents = [{ id: 'A1', description: 'Story', type: 'dev-story', status: 'completed' }]
+    m.agents = [agent('A1', 'Story', 'dev-story', 'completed')]
     await $.turn.complete(finTour(20, 'A1'))
     const c = (await attendre($, store, x => x?.reprise !== undefined && x.tours === 5))!
     expect(c.modeles['claude-opus-5-5']?.output).toBe(30)
@@ -253,7 +255,7 @@ describe('reprise de l’historique', () => {
   test('sous-agent fini au chargement dont la fin de tour arrive tard : compté une fois', async ($, on) => {
     const store: Record<string, unknown> = {}
     const m = monde(on, { [principal]: ligne('m1', 10), [`${sous}/agent-A1.jsonl`]: ligne('s1', 20) }, store)
-    m.agents = [{ id: 'A1', description: 'Story', type: 'dev-story', status: 'completed' }]
+    m.agents = [agent('A1', 'Story', 'dev-story', 'completed')]
     mock.clock(on, { now: MAINTENANT })
     await demarrer($)
     await $.turn.complete(finTour(20, 'A1'))
@@ -267,7 +269,7 @@ describe('reprise de l’historique', () => {
   test('sous-agent idle (entre deux tours) : relu', async ($, on) => {
     const store: Record<string, unknown> = {}
     const m = monde(on, { [principal]: ligne('m1', 10), [`${sous}/agent-A1.jsonl`]: ligne('s1', 20) }, store)
-    m.agents = [{ id: 'A1', description: '', type: 'dev-story', status: 'idle' }]
+    m.agents = [agent('A1', '', 'dev-story', 'idle')]
     mock.clock(on, { now: MAINTENANT })
     await demarrer($)
     const c = (await attendre($, store))!
@@ -314,7 +316,7 @@ function finTour(sortie: number, agentId?: string) {
     durationMs: 1,
     isAborted: false,
     turnId: `t-${sortie}-${agentId ?? ''}`,
-    reason: 'answer',
+    reason: 'answer' as const,
     ...(agentId ? { agentId } : {}),
     usage: { model: 'claude-opus-5-5', input_tokens: 1, output_tokens: sortie, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   }

@@ -24,6 +24,12 @@ Pour voir en direct ce que coûte la session, au-dessus du prompt, le mod seul s
 
 Le mod exige les mods de code de Claude Code, en accès anticipé : ajoutez `"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1"` au bloc `env` de `~/.claude/settings.json`, puis redémarrez Claude Code. Sans cette variable, la bande ne s'affiche pas, sans message d'erreur. Testé avec Claude Code 2.1.280 et 2.1.306.
 
+Pour suivre un run autonome sans relancer `/agent-cost-kit:avancement-run`, le mod `suivi-run` (même variable, kit installé, `uv` dans le `PATH`) :
+
+```
+/plugin install suivi-run@agent-cost-kit
+```
+
 ## Ce que vous obtenez
 
 | Quoi | Pour quoi faire |
@@ -32,6 +38,7 @@ Le mod exige les mods de code de Claude Code, en accès anticipé : ajoutez `"CL
 | Mod `couts-session` | Coût, tokens, contexte et carbone estimé de la session, par modèle et par sous-agent ([doc](docs/couts-session.md)). |
 | `/agent-cost-kit:mesurer-couts` | Le coût réel de chaque agent et de chaque story, relu dans vos transcriptions locales (Claude Code) ou journaux de session (Mistral Vibe, Google Antigravity, OpenCode), sans appel d'API ([doc](docs/mesurer-couts.md)). |
 | `/agent-cost-kit:avancement-run` | La synthèse d'avancement d'un run autonome BMAD ([doc](docs/avancement-run.md)). |
+| Mod `suivi-run` | L'avancement du run autonome au-dessus du prompt (taux, météo, fin estimée, actions qui vous attendent, sous-agents en cours), sans relancer `avancement-run` ni dépenser de token ([doc](docs/suivi-run.md)). |
 | `scripts/menage_run.py` | Le ménage de clôture d'un run : worktrees, verrous et branches des stories fusionnées, en simulation par défaut ([doc](docs/menage-run.md)). |
 | `scripts/relancer_run.py` | Expérimental : pilote un run autonome en sessions `claude -p` successives, nouvelle session seulement au-delà d'un seuil de contexte, avec un `## Brief` de reprise ([doc](docs/relancer-run.md)). |
 | `/bilan-tokens` | Le bilan mensuel des tokens par modèle (coût API équivalent, impact ImpactIA ou EcoLogits), en page HTML en français, anglais et allemand, avec consolidation de plusieurs PC, période en jours et, avec `--detail`, détail par projet, étape et rôle avec recommandations chiffrées. Avec `--vibe` ou `--antigravity`, ajoute les sessions Mistral Vibe ou Google Antigravity. Avec `--opencode`, ajoute les sessions OpenCode (coût stocké par OpenCode, impact hébergé ou local). Avec `--codex`, ajoute les sessions Codex : tokens observés, coût en équivalent aux tarifs API OpenAI publics (pas la facture de l'abonnement) quand le modèle a un tarif, impact indisponible. |
@@ -83,7 +90,7 @@ Mesurez votre point de départ avant de changer de méthode : `/agent-cost-kit:m
 
 ## English summary
 
-A Claude Code plugin for agent-based development at a fraction of the cost. Measured on 3 projects, 109 stories and about $1,850 of API-equivalent spend: cache reads and writes make up about 80 % of the cost, an agent that spawns agents takes 36 to 47 % of a story, and a 1-hour subagent cache costs about 30 % more for most subagents. The kit ships Sonnet for coding, a Haiku second opinion, an Opus reviewer, a Haiku lookup agent, a cost-measurement script that reads local transcripts, and a live cost band above the prompt (`couts-session`). Mistral Vibe sessions are measured too (`mesurer_couts.py --vibe`), with tariffs for the Mistral-hosted models (Mistral, GLM, DeepSeek) built in. Google Antigravity (`--antigravity`), OpenAI Codex (`bilan_tokens.py --codex`) and OpenCode (`--opencode`) sessions are supported in the same way. Its rules were then checked against a review of 47 public repositories and 20 practical tests (blind human ratings, seeded defects, pre-registered criteria): none of the tools reviewed did strictly better than the simplest option of the setup studied, native Claude Code or BMAD with the kit (`docs/genese.md`). Install with the three commands above. Details are in `docs/` (in French).
+A Claude Code plugin for agent-based development at a fraction of the cost. Measured on 3 projects, 109 stories and about $1,850 of API-equivalent spend: cache reads and writes make up about 80 % of the cost, an agent that spawns agents takes 36 to 47 % of a story, and a 1-hour subagent cache costs about 30 % more for most subagents. The kit ships Sonnet for coding, a Haiku second opinion, an Opus reviewer, a Haiku lookup agent, a cost-measurement script that reads local transcripts, and a live cost band above the prompt (`couts-session`). A second mod, `suivi-run`, shows an autonomous run's progress (rate, weather, estimated end, actions waiting for you, running subagents) in a pane that folds into one line above the prompt, at zero tokens: `/plugin install suivi-run@agent-cost-kit` (French doc: `docs/suivi-run.md`). Mistral Vibe sessions are measured too (`mesurer_couts.py --vibe`), with tariffs for the Mistral-hosted models (Mistral, GLM, DeepSeek) built in. Google Antigravity (`--antigravity`), OpenAI Codex (`bilan_tokens.py --codex`) and OpenCode (`--opencode`) sessions are supported in the same way. Its rules were then checked against a review of 47 public repositories and 20 practical tests (blind human ratings, seeded defects, pre-registered criteria): none of the tools reviewed did strictly better than the simplest option of the setup studied, native Claude Code or BMAD with the kit (`docs/genese.md`). Install with the three commands above. Details are in `docs/` (in French).
 
 ## Licence
 

@@ -1,0 +1,7 @@
+{
+  "name": "suivi-run",
+  "version": "0.1.0",
+  "description": "Panneau d'avancement d'un run autonome (stories, météo, fin estimée, sous-agents, CI) qui se replie en une ligne au-dessus du prompt. Lit scripts/avancement_run.py d'agent-cost-kit, sans réseau ni appel de modèle.",
+  "author": { "name": "Anaël Yahi" },
+  "license": "MIT"
+}
