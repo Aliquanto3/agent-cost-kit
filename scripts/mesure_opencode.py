@@ -548,6 +548,10 @@ def chiffrer(lignes: list[dict], base: Path | str, anomalies: Counter | None = N
 # --- Impact hébergé (story 4a) ---
 FICHIER_IMPACT = Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "impact-opencode.json"
 FOURNISSEURS_LOCAUX = ("ollama",)
+# Hébergeur réel (PUE/WUE) d'après le provider OpenCode. Le nom du modèle ne désigne l'hébergeur que pour un modèle
+# propriétaire (Claude, Gemini) : ``mc.fournisseur`` rattache DeepSeek, GLM et Mistral au PUE de Mistral parce que
+# Vibe les sert sur l'infrastructure de Mistral, ce qui est faux via ``opencode``, ``openrouter`` ou ``deepseek``.
+INFRA_PROVIDERS = {"anthropic": "anthropic", "google": "google", "google-vertex": "google", "mistral": "mistral"}
 QUALITES = ("profil", "proxy", "local", "non_estime")
 
 
@@ -659,7 +663,17 @@ def resoudre_profil(provider: str | None, modele: str, canonical=None, famille=N
     return {"qualite": "non_estime", "cle": None, "params": None, "ttft": None}
 
 
-def calculer_impact(lignes: list[dict], profil: dict, mix: str, methode: str) -> dict | None:
+def infra_impact(provider: str | None, cle: str | None) -> str:
+    """Fournisseur d'infrastructure (PUE/WUE) d'un modèle hébergé : celui du provider s'il est connu ; sinon celui du
+    nom pour un modèle propriétaire ; un modèle ouvert chez un hébergeur inconnu prend le PUE/WUE par défaut (``""``),
+    jamais celui de Mistral."""
+    if provider in INFRA_PROVIDERS:
+        return INFRA_PROVIDERS[provider]
+    infra = _mc().fournisseur(cle or "")
+    return "" if infra == "mistral" else infra
+
+
+def calculer_impact(lignes: list[dict], profil: dict, mix: str, methode: str, provider: str | None = None) -> dict | None:
     """Impact ``{grandeur: [min, max]}`` des lignes d'un modèle, formule ImpactIA (ou EcoLogits) du kit, ``None`` si non
     estimable. Tokens sommés (la formule est linéaire) ; ``appels`` est le nombre exact d'appels : la ligne ``reste``
     (``appels: 0``) apporte ses tokens mais pas l'ordonnée à l'origine du prefill, la compaction compte pour un appel."""
@@ -670,7 +684,7 @@ def calculer_impact(lignes: list[dict], profil: dict, mix: str, methode: str) ->
         brut = mc.impact(
             profil["cle"], sum(a["sortie"] for a in lignes), mix, entree=sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] for a in lignes),
             lu=sum(a["lu"] for a in lignes), appels=sum(a["appels"] for a in lignes), methode=methode,
-            params=tuple(profil["params"]), ttft_s=profil["ttft"])
+            params=tuple(profil["params"]), ttft_s=profil["ttft"], infra=infra_impact(provider, profil["cle"]))
         if brut is None:
             return None
         resultat = {g: [float(brut[g]["min"]), float(brut[g]["max"])] for g in mc.GRANDEURS}
@@ -747,7 +761,7 @@ def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None =
         profil = resoudre_profil(liste[0]["provider"], liste[0]["modele"], liste[0].get("canonical"), liste[0].get("famille"))
         if gratuit and profil["qualite"] == "profil":  # spec (Résolution) : le modèle gratuit n'a que le profil du vrai modèle
             profil = {**profil, "qualite": "proxy", "motif": f"modele gratuit, profil de {profil['cle']}"}
-        impact = calculer_impact(liste, profil, mix, methode)
+        impact = calculer_impact(liste, profil, mix, methode, liste[0]["provider"])
         qualite = profil["qualite"] if impact is not None or profil["qualite"] == "local" else "non_estime"
         if impact is None and qualite != "local":
             profil = {**profil, "qualite": "non_estime"}

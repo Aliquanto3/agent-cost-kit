@@ -80,7 +80,7 @@ def attendu_energie_min(entree, lu, sortie, appels, cle, ttft):
     gpus = 2 ** math.ceil(math.log2(max(1, math.ceil(1.2 * total * 16 / 8 / mc.GPU_MEMOIRE_GO))))
     e_ti = duree / 3600 * (mc.SERVEUR_PUISSANCE_W + mc.RESEAU_W) * (gpus / mc.SERVEUR_GPUS) / mc.LOT \
         + gpus * sortie * (alpha * math.exp(beta * mc.LOT) * actif + gamma)
-    return mc.pue_wue(cle)[0][0] * e_ti
+    return mc.PUE[0] * e_ti  # hébergeur openrouter : PUE par défaut, jamais celui de Mistral (revue 4a passe 2)
 
 
 def test_profil_exact_formule_impactia_et_nombre_d_appels_exact(base):
@@ -112,7 +112,7 @@ def test_methode_ecologits_compte_la_sortie_seule(base):
     chemin = une_session(base, "deepseek/deepseek-v4.1-flash-1017")
     bloc = blocs_de(chemin, methode="ecologits")["openrouter/deepseek/deepseek-v4.1-flash-1017"]
     sortie = 400 + 90 + 20
-    attendu = mc.impact("deepseek-v4-1-flash-1017", sortie, methode="ecologits")
+    attendu = mc.impact("deepseek-v4-1-flash-1017", sortie, methode="ecologits", infra="")  # openrouter : PUE/WUE par défaut
     assert bloc["impact"]["energie_wh"] == [attendu["energie_wh"]["min"], attendu["energie_wh"]["max"]]
 
 
@@ -123,7 +123,7 @@ def test_famille_donne_un_proxy(base):
     assert bloc["statut"]["impact"] == "proxy"
     params = mc.PARAMETRES_FAMILLE["glm"]
     assert params == (320, 753, 18, 40) and mc.TTFT_FAMILLE["glm"] == 0.5  # proxy glm de tarifs.json
-    direct = mc.impact("glm", 510, entree=1370, lu=5900, appels=2, params=params, ttft_s=mc.TTFT_FAMILLE["glm"])
+    direct = mc.impact("glm", 510, entree=1370, lu=5900, appels=2, params=params, ttft_s=mc.TTFT_FAMILLE["glm"], infra="")
     assert bloc["impact"]["gwp_gco2e"] == [direct["gwp_gco2e"]["min"], direct["gwp_gco2e"]["max"]]
 
 
@@ -351,3 +351,62 @@ def test_parametres_exacts_sans_ttft_exact_gardent_leurs_parametres():
     assert mo.resoudre_profil("mistral", "mistral-small-4", None, None, table)["qualite"] == "profil"
     # Famille du catalogue inconnue de tarifs.json : TTFT de la famille de la clé trouvée (mistral).
     assert mo.resoudre_profil("x", "mistral-small-4", None, "gpt")["cle"] == "mistral-small-4"  # famille de la clé : mistral
+
+
+@pytest.mark.parametrize("provider", ["opencode", "openrouter", "deepseek"])
+def test_pue_de_l_hebergeur_reel_pas_celui_de_mistral(base, provider):
+    """Revue 4a passe 2 : master rattache DeepSeek et GLM au PUE de Mistral (Vibe les sert chez Mistral). Via OpenCode,
+    l'hébergeur est le provider : PUE/WUE de Mistral seulement pour le provider ``mistral``, défaut sinon."""
+    assert mc.FOURNISSEURS["mistral"] == ((1.16, 1.16), (0.09, 0.09)) and mc.PUE == (1.09, 1.14)
+    profil = mo.resoudre_profil(provider, "deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash-1017")
+    ligne = [{"entree": 5000, "ecrit_5m": 0, "ecrit_1h": 0, "lu": 20000, "sortie": 800, "appels": 2}]
+    ailleurs = mo.calculer_impact(ligne, profil, "USA", "impactia", provider)
+    chez_mistral = mo.calculer_impact(ligne, profil, "USA", "impactia", "mistral")
+    assert chez_mistral["energie_wh"][0] / ailleurs["energie_wh"][0] == pytest.approx(1.16 / 1.09, rel=1e-12)
+    assert chez_mistral["energie_wh"][1] / ailleurs["energie_wh"][1] == pytest.approx(1.16 / 1.14, rel=1e-12)
+    assert mo.infra_impact(provider, "zai-glm-5-3") == "" and mo.infra_impact(provider, "mistral-large-4") == ""
+    # Modèles propriétaires : l'hébergeur est celui du nom, quel que soit le provider (OpenRouter route vers lui).
+    assert mo.infra_impact(provider, "gemini-4-neon") == "google" and mo.infra_impact(provider, "claude-opus-5-5") == "anthropic"
+    assert mo.infra_impact("google-vertex", "x") == "google" and mo.infra_impact(None, "deepseek-v4-1-flash-1017") == ""
+
+
+def test_fusion_bilan_mixte_et_opencode_seul_normalise_sans_toucher_aux_blocs_opencode(base, tmp_path):
+    """Revue 4a passe 2 : ``normaliser_inconnus`` (master) passe avant ``--fusionner``. Les blocs OpenCode (convention
+    Codex : ``cout: null``, ``statut``, ``qualite``) n'ont ni ``prix_connu`` ni ``impact_connu`` : il les laisse
+    intacts ; un bloc Claude Code d'un ancien bilan à zéros (``prix_connu: false``) passe, lui, à ``null``."""
+    from argparse import Namespace
+    gratuit = {"id": "deepseek-v4.1-flash-free", "cost": {"text": {"input": {"price": 0}, "output": {"price": 0}}},
+               "canonical_id": "deepseek/deepseek-v4.1-flash-1017", "family": "deepseek"}
+    base.session("s1aaaaaa-1111", agg=(2000, 400, 0, 0, 0))
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 300, 0, 0, 0, 0.0, model=modele_de("opencode", "deepseek-v4.1-flash-free")))
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 100, 0, 0, 0, None, model=modele_de("openrouter", "acme/absent")),
+             cree=1_760_000_003_000)
+    avec_catalogue(base, {**CATALOGUE, "opencode": {"id": "opencode", "models": {"deepseek-v4.1-flash-free": gratuit}}})
+    chemin = base.fini()
+    (tmp_path / "pc1").mkdir()
+    (tmp_path / "pc2").mkdir()
+    a = options(tmp_path / "pc1", racine=claude(tmp_path / "pc1"), opencode=chemin, machine="pc1")
+    b = options(tmp_path / "pc2", opencode=chemin, machine="pc2")
+    assert bt.commande_collecte(a) == 0 and bt.commande_collecte(b) == 0
+    fichier_b = b.out / f"{MOIS}-pc2.json"
+    bilan_b = json.loads(fichier_b.read_text(encoding="utf-8"))
+    ancien = {"modele": "claude-inconnu-9", "appels": 1, "entree": 10, "ecrit_5m": 0, "ecrit_1h": 0, "lu": 0, "sortie_declaree": 5,
+              "sortie": 5, "cout": {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0}, "cout_sans_cache": 0.0,
+              "impact": {g: [0.0, 0.0] for g in mc.GRANDEURS}, "prix_connu": False, "impact_connu": False}
+    bilan_b["modeles"].append(ancien)
+    fichier_b.write_text(json.dumps(bilan_b), encoding="utf-8")
+    un = {m["modele"]: m for m in lire(a)["modeles"] if m.get("source") == "opencode"}
+    out = tmp_path / "fusion"
+    assert bt.commande_fusion(Namespace(fusionner=[str(a.out / f"{MOIS}-pc1.json"), str(fichier_b)], out=out)) == 0
+    fusion = json.loads((out / f"{MOIS}-consolide.json").read_text(encoding="utf-8"))
+    assert fusion["sources"] == ["claude-code", "opencode"]
+    blocs = {m["modele"]: m for m in fusion["modeles"]}
+    libre, inconnu = blocs["opencode/deepseek-v4.1-flash-free"], blocs["openrouter/acme/absent"]
+    assert libre["qualite"] == "proxy" and libre["statut"] == un["opencode/deepseek-v4.1-flash-free"]["statut"]
+    assert libre["cout"] == {p: 0.0 for p in mcx.POSTES} and libre["appels"] == 2
+    assert libre["impact"]["energie_wh"] == [2 * v for v in un["opencode/deepseek-v4.1-flash-free"]["impact"]["energie_wh"]]
+    assert inconnu["cout"] is None and inconnu["impact"] is None and inconnu["qualite"] == "non_estime" and inconnu["appels"] == 2
+    assert blocs["claude-inconnu-9"]["cout"] is None and blocs["claude-inconnu-9"]["impact"] is None
+    assert blocs["claude-opus-5-5"]["cout"] is not None and blocs["claude-opus-5-5"]["impact"] is not None
+    assert sorted(fusion["modeles_sans_cout"]) == ["claude-inconnu-9", "openrouter/acme/absent"]
+    assert fusion["couverture"]["impact_proxy"]["modeles"] == ["opencode/deepseek-v4.1-flash-free"]

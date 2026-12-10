@@ -327,12 +327,14 @@ def ttft(modele: str) -> float | None:
 def impact(
     modele: str, sortie: float, mix: str = MIX_DEFAUT, *, entree: float = 0, lu: float = 0, appels: float = 0,
     methode: str = METHODE_DEFAUT, params: tuple[float, float, float, float] | None = None, ttft_s: float | None = None,
+    infra: str | None = None,
 ) -> dict[str, dict[str, float]] | None:
     """Impact de ``appels`` appels de ``modele`` : {grandeur: {"min", "max"}}, ou ``None`` si non estimable.
 
     ``params`` et ``ttft_s`` (optionnels) imposent le profil au lieu de le chercher par le nom : OpenCode résout le
     profil par ``canonical_id`` ou famille (``mesure_opencode.resoudre_profil``) et ``modele`` ne sert alors qu'au
-    fournisseur d'infrastructure (PUE/WUE).
+    fournisseur d'infrastructure (PUE/WUE). ``infra`` (optionnel) impose ce fournisseur (clé de ``FOURNISSEURS``,
+    inconnue : PUE/WUE par défaut) quand l'hébergeur réel n'est pas celui que suggère le nom du modèle.
 
     ``sortie`` : tokens générés ; ``entree`` : entrée fraîche + écriture du cache (prefill complet) ;
     ``lu`` : lecture du cache (0 en borne basse, prefill complet en borne haute). ``entree``, ``lu`` et
@@ -355,7 +357,7 @@ def impact(
     gwp_kwh, pe_kwh, adpe_kwh, wue_mix = MIX[mix]
     alpha, beta, gamma = GPU_ENERGIE
     la, lb, lg = GPU_LATENCE
-    pue_bornes, wue_bornes = pue_wue(modele)
+    pue_bornes, wue_bornes = pue_wue(modele) if infra is None else FOURNISSEURS.get(infra, (PUE, WUE_SITE))
     # Prefill (PR #259, llm.py l. 105-144). En ecologits, les zéros ajoutés laissent le calcul identique bit à bit.
     coef = PREFILL_COEF * ttft_val / PREFILL_TTFT_REF if impactia else 0.0
     ordonnee = PREFILL_ORDONNEE * appels if impactia else 0.0
