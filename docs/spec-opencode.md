@@ -1,13 +1,13 @@
 ---
 title: "agent-cost-kit : prise en charge d'OpenCode (coût et impact)"
-status: proposition
+status: validée avec amendements (revue du 2026-12-10, section « Amendements » en fin de fichier, qui l'emporte sur le corps)
 date: 2026-12-10
 source: "OpenCode 2.4.5 : base opencode.db, binaire opencode-cli et catalogue models.dev v4 en cache, mesurés sur le poste Windows d'Anaël ; demande du 2026-12-10"
 ---
 
 # Prise en charge d'OpenCode
 
-Version cible : prochaine version mineure (0.25.0 si la place est libre). Aucun agent du kit ne change.
+Version cible : **0.26.0** (la 0.25.0 est prise par la PR #56, Antigravity, Vibe et Codex, sur laquelle cette branche est empilée). Aucun agent du kit ne change.
 
 Surface : `scripts/mesure_opencode.py` (nouveau), `scripts/mesurer_couts.py`, `scripts/bilan_tokens.py`,
 `plugins/couts-session/donnees/impact-opencode.json` (nouveau), `tests/test_mesure_opencode.py` (nouveau),
@@ -259,3 +259,70 @@ Claude Code, Vibe et Codex.
 - Plugin OpenCode en TypeScript et bande de statut dans la TUI.
 - Réécriture du mod `couts-session` de Claude Code.
 - Génération automatique des profils d'impact depuis EcoLogits (procédure manuelle, `skills/new-model`).
+
+## Amendements (revue du 2026-12-10)
+
+Relecture contre le code de la 0.25.0 (PR #56) et contre la base réelle du poste (OpenCode 2.4.5, une session,
+272 messages, lue en `mode=ro`). Ces points l'emportent sur le corps du plan.
+
+### A1. La compaction est un message, plus un reste non attribué
+
+Le corps dit que la compaction n'est « rattachée à aucun message ». Sur la base réelle, c'est faux : la table
+`session_message` a une colonne `type` (`assistant` 260, `compaction` 3, `user` 4, `idle` 4, `synthetic` 1), et
+chaque message `compaction` porte `tokens`, `cost` et `model`. Après addition des messages `assistant` et `compaction`,
+il reste encore un écart avec `session_v2` (+983 entrée, +3 194 sortie, +826 raisonnement, +113 024 lectures de cache),
+sans message qui le porte (titre de session, appel en échec : cause inconnue).
+
+Règle : un appel par message `assistant`, une ligne par message `compaction` (`ventilation: compaction`), puis une seule
+ligne `ventilation: reste` par session = agrégats `session_v2` − (assistant + compaction), bornée à zéro par compteur
+(un reste négatif est une anomalie `reste_negatif`, jamais soustrait). Le reste porte le modèle de la session et
+l'horodatage de sa dernière mise à jour. Ne jamais calculer le delta contre les seuls messages `assistant` : la
+compaction serait comptée deux fois si elle est un jour lue aussi. Fixture : les trois sortes de lignes.
+
+### A2. Filtrer sur la colonne `type`
+
+Les messages se sélectionnent par `session_message.type`, pas par un champ `role` du JSON (absent). Un `type` inconnu
+est compté en anomalie `type_inconnu`, jamais lu comme un appel.
+
+### A3. Sous-sessions et reste
+
+La base du poste n'a ni sous-session ni fork : l'agrégation des enfants dans `session_v2` du parent n'est pas vérifiée.
+Le reste A1 est calculé sur les seuls messages de la session (`session_id`). Si le reste d'un parent est supérieur ou
+égal à la somme des agrégats de ses enfants, ces agrégats sont retirés du reste et une anomalie `parent_agrege` est
+levée ; le test couvre les deux hypothèses.
+
+### A4. Réutiliser les conventions de la 0.25.0
+
+- Statut des blocs : convention Codex (`cout: null`, `impact: null`, `marques_partielles`, `mcx.sommer_blocs`), pas
+  `prix_connu: false` d'Antigravity. Rien de nouveau dans `afficher_tableau` au-delà de « indispo. ».
+- `SOURCES_PAGE` (dans `mesure_codex.py`) : ajouter `("opencode", "OpenCode", "~/.local/share/opencode/opencode.db")`.
+- `--detail` : appels passés par `completer_pour_detail` (agent OpenCode dans `agent_type` si `bilan_detail` l'accepte).
+- `couverture_modeles` de `bilan_tokens.py` : les blocs OpenCode y entrent (la 0.25.0 a oublié Codex, à ne pas répéter).
+- Robustesse, leçon des trois revues de la 0.25.0 : JSON non-objet, compteur texte, négatif ou au-delà de
+  `MAX_TOKENS` (2^53), horodatage hors plage, `RecursionError` sur un JSON imbriqué : la ligne est ignorée et comptée
+  (`message_illisible`), jamais un plantage de tout le bilan.
+
+### A5. Pas de seconde table de paramètres
+
+`impact-opencode.json` ne duplique pas `tarifs.json` : les profils hébergés (paramètres, TTFT) viennent de
+`mesurer_couts.parametres()` et `ttft()`, qui lisent `tarifs.json` (DeepSeek, Mistral, Gemini 4 y sont déjà).
+Le nouveau fichier ne contient que la table d'alias `canonical_id` → clé de `tarifs.json` et les paramètres locaux
+(`P_machine`, fabrication, durée de vie). Normaliser le `canonical_id` avant la recherche : retirer le préfixe du
+fournisseur, points → tirets (`deepseek/deepseek-v4.1-flash-1017` → `deepseek-v4-1-flash-1017`).
+
+### A6. Données sensibles
+
+La base contient aussi `account`, `credential` et `control_account` (jetons d'accès). Le module ne lit que
+`session_v2`, `session_message` et la clé `models-dev:v4:catalog` de `kv`, par requêtes à colonnes nommées (jamais
+`SELECT *`, jamais d'autre table). Le JSON `data` des messages contient le texte (`content`) : seuls `tokens`, `cost`,
+`model`, `agent` et `time` en sont gardés. Le test sentinelle couvre un prompt, un `content` et une `credential`.
+Le catalogue (14,5 Mo) n'est décodé qu'une fois par exécution, et seulement si un recalcul ou une résolution d'impact
+en a besoin.
+
+### A7. Découpage révisé
+
+Story 4 coupée en deux : **4a** impact hébergé et couverture ; **4b** formule locale Ollama, en dernier. 4b introduit
+une méthode nouvelle sans donnée réelle sur le poste (aucun appel `ollama` dans la base) : paramètres par défaut
+affichés comme hypothèses, `/api/show` optionnel et testé par simulation seulement. Ordre : 1 → 2 → 3 → 4a → 4b → 5,
+en série, car toutes touchent `mesure_opencode.py`. `--projet` compare `session_v2.directory` après normalisation
+Windows (casse, barres, slash final).
