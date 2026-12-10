@@ -377,6 +377,17 @@ Référence vérifiée : fonction de coût d'OpenCode 2.4.5, lue dans le JS emba
 - Pre-existing · low : `ruff` (version récente) signale 4 règles dans `mesurer_couts.py` (l. 193, 1256, 1273, 1276), hors du diff.
 - Complexité : 0 constat (`lignes_opencode` : 3 passes par session, `par_modele` linéaire).
 
+### Story 2, passe 2 (2026-12-10, SHA revu c6cd78b, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Périmètre : correctifs de la passe 1 (`git diff 7b659c7 c6cd78b`). Aucun constat Important.
+
+- Vérifié : les six correctifs tiennent (overrides non liste, TTL `5m` puis première valeur, `cout_retenu`, `gte` lu comme `gt` avec paliers communs, repli `explicit.write` et unité autre que `token`, clé (fin d'id, ventilation)). Les oracles des nouveaux tests sont écrits à la main, pas recalculés par la formule du code.
+- A4 vérifié : `tarif_modele` passé sur 312 catalogues malformés (`None`, booléen, chaîne, liste, objet, `10**400`, NaN, infini dans `overrides`, `when`, `context`, `gt` / `gte`, `price`, `cache`, `explicit`, `write`, `unit`, aux contextes 0 et 100) : aucune exception.
+- Cohérence vérifiée : `cout_retenu` et `cout_usd` des lignes somment le même `a["cout"]` (stocké, sinon recalcul) sur les mêmes appels (clé (agent, ventilation) commune à `agents.csv` et aux blocs, filtre compris) ; somme des blocs = total de `resume.md`.
+- Nit · low · reviewer · noté : un modèle dont seules les lignes au-delà d'un palier ont un prix absent (surcharge au prix invalide ou négatif) donne un bloc `cout` null annoncé « exclus des totaux », alors que ses lignes sous le palier restent dans le total. Déjà possible avant la passe 1 (`_palier`), aucun cas dans le catalogue du poste.
+- Nit · low · reviewer · noté : la ligne « Écriture par TTL : `5m`, sinon le TTL le plus court » de la Réalisation est périmée ; la ligne « Revue passe 1 » qui la suit donne la règle en vigueur.
+- Complexité : 0 constat.
+
 ## Réalisation
 
 ### Story 2 (2026-12-10) : coût et analyse par projet, en revue
