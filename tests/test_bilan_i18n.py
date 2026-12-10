@@ -123,3 +123,10 @@ def test_recos_memes_champs_dans_chaque_langue(ident):
         assert traduit.keys() == fr.keys()
         for cle in fr:
             assert champs(traduit[cle]) == champs(fr[cle]), (ident, langue, cle)
+
+
+@pytest.mark.parametrize("langue,mots", [("en", ("OpenCode cost: read from the OpenCode database", "OpenCode environmental impact: estimated from the model parameters")),
+                                         ("de", ("OpenCode-Kosten: aus der OpenCode-Datenbank gelesen", "Umweltwirkung OpenCode: aus den Modellparametern geschätzt"))])
+def test_textes_opencode_traduits(langue, mots):
+    page = i18n.traduire_page(GABARIT.read_text(encoding="utf-8"), langue, LIENS)
+    assert all(m in page for m in mots) and "Coût OpenCode" not in page

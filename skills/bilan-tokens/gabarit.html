@@ -507,6 +507,7 @@ tr.me td.name{padding-left:30px;color:var(--texte-attenue);font-weight:500}
       <p class="sub" id="sub"></p>
       <div class="kpis" id="kpis"></div>
       <p class="hint" id="p-codex" hidden></p>
+      <p class="hint" id="p-opencode" hidden></p>
     </div>
     <div class="donut-card">
       <h3>💵 Où part l'argent ?</h3>
@@ -834,6 +835,18 @@ if((BILAN.sources||[]).includes("codex")){
     +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
     +((BILAN.codex||{}).tokens_non_ventiles?` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M tokens non ventilés (total sans détail par catégorie, sessions anciennes), exclus du coût et de l'impact.`:"")
     +` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`;
+}
+// --- OpenCode : coût stocké par OpenCode, impact non calculé ; null exclu des totaux ---
+if((BILAN.sources||[]).includes("opencode")){
+  const sansCout=BILAN.modeles.filter(m=>m.source==="opencode"&&m.cout==null).map(m=>esc(m.modele));
+  const ocm=BILAN.modeles.filter(m=>m.source==="opencode"),sOut=l=>l.reduce((t,m)=>t+m.sortie,0);
+  const oc={profil:ocm.filter(m=>m.qualite==="profil").length,proxy:ocm.filter(m=>m.qualite==="proxy").length,local:ocm.filter(m=>m.qualite==="local").length,total:sOut(ocm),couvert:sOut(ocm.filter(m=>m.impact!=null))};
+  const hy=(ocm.find(m=>m.hypotheses)||{}).hypotheses;
+  const p=document.getElementById("p-opencode");p.hidden=false;
+  p.innerHTML=`<b>⚠️ OpenCode.</b> Coût OpenCode : lu dans la base d'OpenCode (coût stocké par message), contrôlé par un recalcul sur le catalogue models.dev.`
+    +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
+    +((oc.profil+oc.proxy+oc.local)?` Impact environnemental OpenCode : estimé d'après les paramètres du modèle (${oc.profil} profil(s) exact(s), ${oc.proxy} proxy de famille, ${oc.local} local) ; ${pct(oc.couvert,oc.total)||"0 %"} des tokens de sortie couverts, les modèles sans profil sont exclus des totaux d'impact.`:` Impact environnemental OpenCode : aucun modèle estimé, les modèles sans profil sont exclus des totaux d'impact.`)
+    +(hy?` Modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine ${nf(hy.p_machine_w,0)} W sous charge, fabrication ${nf(hy.fabrication_kgco2e,0)} kgCO2e amortie sur ${nf(hy.duree_vie_ans,0)} ans, ${nf(hy.sortie_tokens_par_s,0)} tokens/s en sortie et ${nf(hy.entree_tokens_par_s,0)} tokens/s en entrée (débits de repli, utilisés seulement quand la durée de l'appel n'est pas mesurée), mix ${esc(hy.mix_local)}, sans réseau, PUE ni bâtiment.`:"");
 }
 
 // --- Pied de page ---

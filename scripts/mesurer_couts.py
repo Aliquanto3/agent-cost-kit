@@ -34,6 +34,7 @@ Usage :
     python mesurer_couts.py --filtre "Banc 6.11"  # agents dont la description contient le motif
     python mesurer_couts.py --vibe               # + sessions Mistral Vibe (voir --vibe ci-dessous)
     python mesurer_couts.py --antigravity        # + sessions Antigravity (voir --antigravity ci-dessous)
+    python mesurer_couts.py --opencode           # sessions OpenCode du projet (seul : base SQLite, voir mesure_opencode.py)
 
 Sorties : agents.csv, arbres.csv, resume.md dans --out (par défaut ./mesures-couts/), et un
 tableau par agent sur la sortie standard. Aucun contenu de transcription n'est recopié, sauf la
@@ -55,9 +56,11 @@ import math
 import re
 import statistics
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+import mesure_opencode as mo
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 
@@ -323,9 +326,15 @@ def ttft(modele: str) -> float | None:
 
 def impact(
     modele: str, sortie: float, mix: str = MIX_DEFAUT, *, entree: float = 0, lu: float = 0, appels: float = 0,
-    methode: str = METHODE_DEFAUT,
+    methode: str = METHODE_DEFAUT, params: tuple[float, float, float, float] | None = None, ttft_s: float | None = None,
+    infra: str | None = None,
 ) -> dict[str, dict[str, float]] | None:
     """Impact de ``appels`` appels de ``modele`` : {grandeur: {"min", "max"}}, ou ``None`` si non estimable.
+
+    ``params`` et ``ttft_s`` (optionnels) imposent le profil au lieu de le chercher par le nom : OpenCode résout le
+    profil par ``canonical_id`` ou famille (``mesure_opencode.resoudre_profil``) et ``modele`` ne sert alors qu'au
+    fournisseur d'infrastructure (PUE/WUE). ``infra`` (optionnel) impose ce fournisseur (clé de ``FOURNISSEURS``,
+    inconnue : PUE/WUE par défaut) quand l'hébergeur réel n'est pas celui que suggère le nom du modèle.
 
     ``sortie`` : tokens générés ; ``entree`` : entrée fraîche + écriture du cache (prefill complet) ;
     ``lu`` : lecture du cache (0 en borne basse, prefill complet en borne haute). ``entree``, ``lu`` et
@@ -337,18 +346,18 @@ def impact(
     """
     if methode not in METHODES:
         raise ValueError(f"méthode inconnue : {methode}")
-    params = parametres(modele)
+    params = params if params is not None else parametres(modele)
     if params is None:
         return None
     t_min, t_max, a_min, a_max = params
     impactia = methode == "impactia"
-    ttft_val = ttft(modele) if impactia else 0.0
+    ttft_val = (ttft_s if ttft_s is not None else ttft(modele)) if impactia else 0.0
     if impactia and ttft_val is None:
         return None
     gwp_kwh, pe_kwh, adpe_kwh, wue_mix = MIX[mix]
     alpha, beta, gamma = GPU_ENERGIE
     la, lb, lg = GPU_LATENCE
-    pue_bornes, wue_bornes = pue_wue(modele)
+    pue_bornes, wue_bornes = pue_wue(modele) if infra is None else FOURNISSEURS.get(infra, (PUE, WUE_SITE))
     # Prefill (PR #259, llm.py l. 105-144). En ecologits, les zéros ajoutés laissent le calcul identique bit à bit.
     coef = PREFILL_COEF * ttft_val / PREFILL_TTFT_REF if impactia else 0.0
     ordonnee = PREFILL_ORDONNEE * appels if impactia else 0.0
@@ -815,6 +824,158 @@ def section_derapage(sous: list[dict]) -> list[str]:
     return sortie
 
 
+OPENCODE_VENTILATIONS = (("appel", "appels"), ("compaction", "compaction (en delta)"), ("reste", "reste non attribué (en delta)"))
+
+
+def _profondeur_opencode(session: dict, par_id: dict) -> int:
+    n = 0
+    while session["parent"] in par_id and n < 10:
+        session, n = par_id[session["parent"]], n + 1
+    return n + (1 if session["parent"] and session["parent"] not in par_id else 0)
+
+
+def lignes_opencode(sessions: list[dict]) -> list[dict]:
+    """Une ligne d'``agents.csv`` par session et par ventilation (appels, compaction, reste) ; ``cout_usd`` vide si aucun
+    prix n'est connu, somme des seuls modèles à prix connu ou gratuit sinon (``modeles_sans_cout`` liste les autres)."""
+    par_id = {s["id"]: s for s in sessions}
+    lignes = []
+    for s in sorted(sessions, key=lambda s: s["appels"][0]["ts"]):
+        profondeur = _profondeur_opencode(s, par_id)
+        for ventilation, libelle in OPENCODE_VENTILATIONS:
+            liste = [a for a in s["appels"] if a["ventilation"] == ventilation]
+            if not liste:
+                continue
+            chiffres = [a for a in liste if a["cout"] is not None]
+            ctxs = [a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste]
+            debut, fin = instant(liste[0]["ts"]), instant(liste[-1]["ts"])
+            lignes.append({
+                "session": s["id"][:8], "agent": s["id"][-8:], "parent": (s["parent"] or "")[-8:], "profondeur": profondeur,
+                "type": "MAIN" if profondeur == 0 else "SUB", "ventilation": ventilation,
+                "description": f"session {s['id'][:8]} : {libelle} (OpenCode, {liste[0]['agent'] or 'agent inconnu'})"[:60],
+                "jour": liste[0]["ts"][:10], "modele": "+".join(sorted({a["modele"] for a in liste})),
+                "appels": sum(a["appels"] for a in liste), "duree_min": round((fin - debut).total_seconds() / 60, 1),
+                "premier_ctx": ctxs[0], "pic_ctx": max(ctxs), "entree": sum(a["entree"] for a in liste),
+                "ecrit_5m": sum(a["ecrit_5m"] for a in liste), "ecrit_1h": 0, "lu": sum(a["lu"] for a in liste),
+                "sortie_declaree": sum(a["sortie_declaree"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
+                "sortie": sum(a["sortie"] for a in liste),
+                "cout_usd": round(sum(a["cout"] for a in chiffres), 6) if chiffres else "",
+                "gratuit": all(a["gratuit"] for a in liste), "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
+                "modeles_sans_cout": "+".join(sorted({a["modele"] for a in liste if a["cout"] is None})),
+            })
+    return lignes
+
+
+def lignes_impact_opencode(blocs: list[dict], mix: str, methode: str) -> list[str]:
+    """Impact total des modèles hébergés estimés et couverture (appels et tokens de sortie), en lignes de texte."""
+    c = mo.couverture(blocs)
+    estimes = [b for b in blocs if b["impact"] is not None]
+    texte = [f"Impact ({NOM_METHODE[methode]}, mix {mix}) : "
+             + (f"{fourchette(sum(b['impact']['gwp_gco2e'][0] for b in estimes), sum(b['impact']['gwp_gco2e'][1] for b in estimes), 0)} gCO2e, "
+                f"{fourchette(sum(b['impact']['energie_wh'][0] for b in estimes), sum(b['impact']['energie_wh'][1] for b in estimes), 1)} Wh"
+                if estimes else "aucun modèle estimable")
+             + f" ({len(estimes)} modèle(s) sur {len(blocs)}).",
+             f"Couverture : profil exact {c['profil']['appels']} appels, proxy de famille {c['proxy']['appels']}, "
+             f"local {c['local']['appels']}, non estimé {c['non_estime']['appels']}"
+             + (f" ; {c['part_sortie_couverte']:.1%} des tokens de sortie couverts." if c["part_sortie_couverte"] is not None else ".")]
+    proxy = [b["modele"] for b in blocs if b["qualite"] == "proxy"]
+    if proxy:
+        texte.append("Estimé par proxy de famille (profil exact absent) : " + ", ".join(f"`{m}`" for m in proxy) + ".")
+    hypotheses = next((b["hypotheses"] for b in blocs if b.get("hypotheses")), None)
+    if hypotheses:
+        texte.append("Estimé par la formule locale, " + mo.libelle_hypotheses(hypotheses) + " : "
+                     + ", ".join(f"`{b['modele']}`" for b in blocs if b["qualite"] == "local") + " ; " + mo.phrase_durees_locales(c) + ".")
+    sans = [b["modele"] for b in blocs if b["impact"] is None]
+    if sans:
+        texte.append("Impact non estimé (ni profil ni famille, ou paramètre local invalide), exclu des totaux d'impact : "
+                     + ", ".join(f"`{m}`" for m in sans) + ".")
+    return texte
+
+
+def resume_opencode(dossier: Path, projet: Path, lignes: list[dict], blocs: list[dict], infos: dict,
+                    mix: str = MIX_DEFAUT, methode: str = METHODE_DEFAUT) -> None:
+    sans_cout = [b["modele"] for b in blocs if b["cout"] is None]
+    total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
+    sortie = [f"# Coût des agents OpenCode : {projet.resolve().name}", "",
+              f"Coût {mo.LIBELLE_COUT}. {mo.LIBELLE_IMPACT}.", "",
+              "| Ventilation | Lignes | Appels | Entrée | Écriture | Lecture | Sortie (dont raisonnement) | Coût |",
+              "|---|---|---|---|---|---|---|---|"]
+    for ventilation, libelle in OPENCODE_VENTILATIONS:
+        g = [l for l in lignes if l["ventilation"] == ventilation]
+        if not g:
+            continue
+        cout = sum(l["cout_usd"] for l in g if l["cout_usd"] != "")
+        sortie.append(f"| {libelle} | {len(g)} | {sum(l['appels'] for l in g)} | {sum(l['entree'] for l in g):,} "
+                      f"| {sum(l['ecrit_5m'] for l in g):,} | {sum(l['lu'] for l in g):,} | {sum(l['sortie'] for l in g):,} "
+                      f"({sum(l['raisonnement'] for l in g):,}) | {cout:.4f} $ |")
+    sortie += ["", "## Par modèle", "", "| Modèle | Appels | Entrée | Écriture | Lecture | Sortie | Coût | Prix |", "|---|---|---|---|---|---|---|---|"]
+    for b in blocs:
+        if b["cout"] is None:
+            cout, etat = "indispo.", "sans coût"
+        else:
+            cout, etat = f"{b['cout_retenu']:.4f} $", "gratuit" if b["gratuit"] else "connu"
+        sortie.append(f"| `{b['modele']}` | {b['appels']} | {b['entree']:,} | {b['ecrit_5m']:,} | {b['lu']:,} | {b['sortie']:,} | {cout} | {etat} |")
+    sortie += ["", f"**Total : {total:.4f} $** sur {len(lignes)} lignes (hors modèles sans coût)."]
+    sortie += [f"- {l}" for l in lignes_impact_opencode(blocs, mix, methode)]
+    if sans_cout:
+        sortie.append(f"- Modèles sans coût (prix absent du catalogue), exclus des totaux : {', '.join(f'`{m}`' for m in sans_cout)}.")
+    if any(b["gratuit"] for b in blocs):
+        sortie.append("- Modèles gratuits (prix déclarés à zéro dans le catalogue), comptés dans les totaux au coût stocké : "
+                      + ", ".join(f"`{b['modele']}`" for b in blocs if b["gratuit"]) + ".")
+    ecarts = sum(b["ecart_cout"] for b in blocs)
+    if ecarts:
+        sortie.append(f"- {ecarts} ligne(s) dont le coût stocké s'écarte du recalcul au prix actuel du catalogue (le coût stocké fait foi).")
+    if any(b["ttl_inconnu"] for b in blocs):
+        sortie.append("- TTL d'écriture du cache inconnu : OpenCode ne le ventile pas ; le recalcul prend le tarif 5 min, "
+                      "à défaut le premier tarif d'écriture du catalogue (celui que retient OpenCode).")
+    sortie.append("- La compaction et le reste (tokens facturés que ne porte aucun message : agrégats de session moins messages) "
+                  "sont des deltas, sans ventilation par événement.")
+    if infos["anomalies"]:
+        sortie.append("- Anomalies de lecture : " + ", ".join(f"{k} ({v})" for k, v in infos["anomalies"].items()) + ".")
+    (dossier / "resume.md").write_text("\n".join(sortie) + "\n", encoding="utf-8")
+
+
+def main_opencode(options: argparse.Namespace) -> int:
+    """``--opencode`` : analyse les sessions OpenCode dont le dossier est ``--projet``, écrit agents.csv et resume.md."""
+    try:
+        sessions, infos = mo.lire_sessions(options.opencode, projet=str(options.projet))
+        if options.session:
+            sessions = [s for s in sessions if any(s["id"].startswith(p) for p in options.session)]
+        anomalies = Counter(infos["anomalies"])
+        mo.chiffrer([a for s in sessions for a in s["appels"]], options.opencode, anomalies)
+    except mo.ErreurOpenCode as erreur:
+        print(f"OpenCode : {erreur}", file=sys.stderr)
+        return 1
+    infos = {**infos, "anomalies": dict(sorted(anomalies.items()))}
+    motif = re.compile(options.filtre, re.IGNORECASE) if options.filtre else None
+    lignes = [l for l in lignes_opencode(sessions) if not motif or motif.search(l["description"])]
+    if not lignes:
+        print("Aucun agent retenu.", file=sys.stderr)
+        return 1
+    options.out.mkdir(parents=True, exist_ok=True)
+    with (options.out / "agents.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(lignes[0]))
+        writer.writeheader()
+        writer.writerows(lignes)
+    # Clé (fin d'identifiant, ventilation) : le début (« ses_ » + horodatage) est commun aux sessions d'un même quart d'heure.
+    retenues = {(l["agent"], l["ventilation"]) for l in lignes}
+    blocs = mo.par_modele([a for s in sessions for a in s["appels"] if (s["id"][-8:], a["ventilation"]) in retenues],
+                          options.mix, options.methode, getattr(options, "mix_local", None))
+    resume_opencode(options.out, options.projet, lignes, blocs, infos, options.mix, options.methode)
+    print(f"{'session':8} {'agent':8} {'ventil.':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
+    for l in lignes:
+        cout = f"{l['cout_usd']:9.4f}" if l["cout_usd"] != "" else f"{'indispo.':>9}"
+        print(f"{l['session']:8} {l['agent']:8} {l['ventilation']:10} {l['appels']:6d} {l['duree_min']:6.1f} "
+              f"{l['pic_ctx'] / 1000:5.0f} k {cout}  {l['modele']}")
+    total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
+    print(f"\nTotal : {total:.2f} $ sur {len(lignes)} lignes. Détail : {options.out}/")
+    for texte in lignes_impact_opencode(blocs, options.mix, options.methode):
+        print(texte.replace("`", ""))
+    sans_cout = [b["modele"] for b in blocs if b["cout"] is None]
+    if sans_cout:
+        print(f"Coût indisponible (prix absent, exclu des totaux) : {', '.join(sans_cout)}.")
+    return 0
+
+
 def main() -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
@@ -825,6 +986,8 @@ def main() -> int:
     analyseur.add_argument("--filtre", help="motif (regex, insensible à la casse) sur la description des agents")
     analyseur.add_argument("--out", type=Path, default=Path("mesures-couts"))
     analyseur.add_argument("--mix", choices=sorted(MIX), default=MIX_DEFAUT, help="mix électrique pour l'impact (défaut : USA, choix d'EcoLogits pour Anthropic)")
+    analyseur.add_argument("--mix-local", choices=sorted(MIX), default=mo.MIX_LOCAL_DEFAUT,
+                           help="mix électrique des appels OpenCode vers un modèle Ollama local (défaut : FRA) ; --mix garde son sens pour le reste")
     analyseur.add_argument("--methode", choices=METHODES, default=METHODE_DEFAUT,
                            help="méthode d'impact : impactia (défaut, entrée comptée, expérimental) ou ecologits (sortie seule)")
     analyseur.add_argument("--car-par-token", type=float, default=2.2, help="caractères par token pour la sortie réestimée (2,2 mesuré, voir bancs/)")
@@ -844,7 +1007,20 @@ def main() -> int:
         default=None,
         help="mesure aussi les sessions Antigravity sous ce dossier (défaut si --antigravity sans valeur : ~/.gemini/antigravity/brain)",
     )
+    analyseur.add_argument(
+        "--opencode",
+        type=Path,
+        nargs="?",
+        const=mo.base_defaut(),
+        default=None,
+        help="analyse les sessions OpenCode du projet (--projet = dossier de la session), à lancer seul ; défaut si --opencode "
+        "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact paramétrique des modèles hébergés et formule locale des modèles Ollama",
+    )
     options = analyseur.parse_args()
+    if options.opencode is not None:
+        if options.vibe is not None or options.antigravity is not None:
+            analyseur.error("--opencode se lance seul (pas avec --vibe ni --antigravity)")
+        return main_opencode(options)
     global CARACTERES_PAR_TOKEN
     CARACTERES_PAR_TOKEN = options.car_par_token
     dossier = dossier_transcriptions(options.projet, options.racine)

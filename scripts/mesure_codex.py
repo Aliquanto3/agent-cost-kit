@@ -57,6 +57,8 @@ REQUISES = ("input", "cached", "cache_write", "output")  # catégories nécessai
 POSTES = ("entree", "ecriture", "lecture", "sortie")
 CHAMPS_SOMMES = ("appels", "appels_incomplets", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree", "sortie",
                  "raisonnement", "tokens_non_ventiles")
+SOURCES_BLOCS = (SOURCE, "opencode")  # sources dont les blocs passent par ``sommer_blocs`` (Codex, puis OpenCode)
+CHAMPS_OPTIONNELS = ("cout_stocke", "cout_retenu", "ecart_cout", "appels_duree_mesuree")  # blocs OpenCode seulement
 MAX_TOKENS = 2**53  # au-delà, valeur invalide (pas un compteur réel, et le coût en flottant déborderait)
 _IDENTIFIANT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,79}$")  # modèle ou version : rien qui ressemble à du texte
 
@@ -331,9 +333,12 @@ def cout_appel(appel: dict, tarif: dict) -> tuple[dict, float]:
     return parts, sans_cache
 
 
-def statut(cout: dict | None, raisons: list[str]) -> dict:
-    return {"tokens": "observe", "cout": "calcule" if cout is not None else "indisponible", "impact": "indisponible",
-            "raisons": raisons}
+ETATS_IMPACT = {"profil": "calcule", "proxy": "proxy", "local": "calcule"}  # qualité d'un impact estimé (OpenCode) -> état du statut
+
+
+def statut(cout: dict | None, raisons: list[str], qualite_impact: str | None = None) -> dict:
+    return {"tokens": "observe", "cout": "calcule" if cout is not None else "indisponible",
+            "impact": ETATS_IMPACT.get(qualite_impact, "indisponible"), "raisons": raisons}
 
 
 def par_modele(appels_retenus: list[dict], methode: str, grille: dict | None = None) -> list[dict]:
@@ -399,26 +404,44 @@ def _tarif(tarif: dict, grille: dict) -> dict:
 
 # --- Fusion et totaux ---
 def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
-    """Somme les blocs Codex de plusieurs machines par modèle ; un coût ``null`` d'un côté rend la somme ``null``."""
-    fusion: dict[str, dict] = {}
+    """Somme les blocs Codex et OpenCode de plusieurs machines par source et modèle ; un coût ``null`` d'un côté rend
+    la somme ``null``."""
+    fusion: dict[tuple[str, str], dict] = {}
     for liste in blocs:
         for m in liste:
-            if m.get("source") != SOURCE:
+            if m.get("source") not in SOURCES_BLOCS:
                 continue
-            if m["modele"] not in fusion:
-                fusion[m["modele"]] = json.loads(json.dumps(m))
+            cle = (m["source"], m["modele"])
+            if cle not in fusion:
+                fusion[cle] = json.loads(json.dumps(m))
                 continue
-            dest = fusion[m["modele"]]
+            dest = fusion[cle]
             for champ in CHAMPS_SOMMES:
                 dest[champ] = dest.get(champ, 0) + m.get(champ, 0)
+            for champ in CHAMPS_OPTIONNELS:
+                if champ in m or champ in dest:  # ``null`` (prix absent) compte pour 0 : la somme reste un indicateur
+                    dest[champ] = round((dest.get(champ) or 0) + (m.get(champ) or 0), 6)
             if dest["cout"] is None or m["cout"] is None:
                 dest["cout"] = dest["cout_sans_cache"] = None
             else:
                 dest["cout"] = {p: round(dest["cout"][p] + m["cout"][p], 6) for p in POSTES}
                 dest["cout_sans_cache"] = round(dest["cout_sans_cache"] + m["cout_sans_cache"], 6)
-            dest["impact"] = None
+            if "gratuit" in dest or "gratuit" in m:
+                dest["gratuit"] = dest["cout"] is not None and bool(dest.get("gratuit")) and bool(m.get("gratuit"))
+            if "ttl_inconnu" in dest or "ttl_inconnu" in m:
+                dest["ttl_inconnu"] = bool(dest.get("ttl_inconnu")) or bool(m.get("ttl_inconnu"))
+            if dest.get("impact") is not None and m.get("impact") is not None:  # OpenCode : impacts sommés ; Codex : toujours None
+                dest["impact"] = {g: [dest["impact"][g][0] + m["impact"][g][0], dest["impact"][g][1] + m["impact"][g][1]]
+                                  for g in dest["impact"]}
+                dest["qualite"] = "proxy" if "proxy" in (dest.get("qualite"), m.get("qualite")) else dest.get("qualite")
+            else:  # un côté sans impact : la somme n'en a pas (Codex : toujours ici)
+                dest["impact"] = None
+                dest.pop("hypotheses", None)
+                if "qualite" in dest:
+                    dest["qualite"] = "non_estime"
+                    dest["impact_cle"] = None
             raisons = dest["statut"]["raisons"] + [r for r in m["statut"]["raisons"] if r not in dest["statut"]["raisons"]]
-            dest["statut"] = statut(dest["cout"], raisons)
+            dest["statut"] = statut(dest["cout"], raisons, dest.get("qualite") if dest["impact"] is not None else None)
             dest["tarif"] = dest["tarif"] or m["tarif"]
     return list(fusion.values())
 
@@ -454,7 +477,8 @@ def marques_partielles(modeles: list[dict]) -> dict:
 
 # --- Sorties ---
 SOURCES_PAGE = (("claude-code", "Claude Code", "~/.claude/projects"), ("vibe", "Mistral Vibe", "~/.vibe/logs/session/unified"),
-                ("antigravity", "Antigravity", "~/.gemini/antigravity/brain"), (SOURCE, "Codex", "~/.codex/sessions"))
+                ("antigravity", "Antigravity", "~/.gemini/antigravity/brain"), (SOURCE, "Codex", "~/.codex/sessions"),
+                ("opencode", "OpenCode", "~/.local/share/opencode/opencode.db"))
 
 
 def lignes_console(modeles: list[dict], entete_codex: dict | None = None) -> list[str]:

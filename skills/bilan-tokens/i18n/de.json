@@ -624,6 +624,22 @@
     [
       "` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`",
       "` Umweltwirkung für Codex nicht berechnet: Keine Methode des Kits hat die Parameter dieser Modelle.`"
+    ],
+    [
+      "`<b>⚠️ OpenCode.</b> Coût OpenCode : lu dans la base d'OpenCode (coût stocké par message), contrôlé par un recalcul sur le catalogue models.dev.`",
+      "`<b>⚠️ OpenCode.</b> OpenCode-Kosten: aus der OpenCode-Datenbank gelesen (pro Nachricht gespeicherte Kosten), durch eine Neuberechnung mit dem models.dev-Katalog geprüft.`"
+    ],
+    [
+      "` Impact environnemental OpenCode : estimé d'après les paramètres du modèle (${oc.profil} profil(s) exact(s), ${oc.proxy} proxy de famille, ${oc.local} local) ; ${pct(oc.couvert,oc.total)||\"0 %\"} des tokens de sortie couverts, les modèles sans profil sont exclus des totaux d'impact.`",
+      "` Umweltwirkung OpenCode: aus den Modellparametern geschätzt (${oc.profil} exakte(s) Profil(e), ${oc.proxy} Familien-Proxy, ${oc.local} lokal); ${pct(oc.couvert,oc.total)||\"0 %\"} der Output-Tokens abgedeckt, profillose Modelle sind aus den Wirkungssummen ausgenommen.`"
+    ],
+    [
+      "` Impact environnemental OpenCode : aucun modèle estimé, les modèles sans profil sont exclus des totaux d'impact.`",
+      "` Umweltwirkung OpenCode: kein Modell geschätzt, profillose Modelle sind aus den Wirkungssummen ausgenommen.`"
+    ],
+    [
+      "` Modèles locaux (Ollama) : hypothèses par défaut, non mesurées : machine ${nf(hy.p_machine_w,0)} W sous charge, fabrication ${nf(hy.fabrication_kgco2e,0)} kgCO2e amortie sur ${nf(hy.duree_vie_ans,0)} ans, ${nf(hy.sortie_tokens_par_s,0)} tokens/s en sortie et ${nf(hy.entree_tokens_par_s,0)} tokens/s en entrée (débits de repli, utilisés seulement quand la durée de l'appel n'est pas mesurée), mix ${esc(hy.mix_local)}, sans réseau, PUE ni bâtiment.`",
+      "` Lokale Modelle (Ollama): Standardannahmen, nicht gemessen: Maschine ${nf(hy.p_machine_w,0)} W unter Last, Herstellung ${nf(hy.fabrication_kgco2e,0)} kgCO2e über ${nf(hy.duree_vie_ans,0)} Jahre abgeschrieben, ${nf(hy.sortie_tokens_par_s,0)} Tokens/s Ausgabe und ${nf(hy.entree_tokens_par_s,0)} Tokens/s Eingabe (Ersatzraten, nur verwendet, wenn die Aufrufdauer nicht gemessen wurde), Mix ${esc(hy.mix_local)}, ohne Netz, PUE oder Gebäude.`"
     ]
   ],
   "autorises": [
