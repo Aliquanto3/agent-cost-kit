@@ -58,4 +58,27 @@ Garde-fous sur les outils, suivi des `gh run watch` lancés en arrière-plan : 0
 - Mod : un résultat arrivé après un changement de projet est ignoré (`REVIEW.md` § 4) ; un code 2 du script vide le panneau sans erreur.
 - Test « synthèse en erreur » : panne injectée en remplaçant `avancement_run.synthese` (seul moyen de la provoquer sans toucher au script).
 
-Constats de la revue : à remplir.
+### Passe 1 (2026-12-10, SHA revu 35547f9, CI absente)
+
+Base `master` 8a0dadf, à jour (pas de rebase). Branche non poussée (consigne de l'orchestrateur) : pas de CI de branche sur ce SHA, contrôles joués en local sous 2.1.341 et 2.1.280. Second avis (Haiku) repris point par point ; écarts de dev-story jugés.
+
+- Important · medium · second avis 3 · corrigé : après un échec (script introuvable, `uv` absent, délai, JSON illisible, synthèse en erreur), `empreinte` restait posée et le nouvel essai attendait 5 min ou un changement de fichier, contre « nouvel essai au prochain cycle » (Cas limites). Le test de l'implémenteur avançait l'horloge de 300 s et masquait le défaut. `empreinte` remise à zéro dans le `catch` de `lancer` ; test « script introuvable » ramené à 30 s, test « script en échec : relancé au cycle suivant ».
+- Nit · low · second avis 5 · corrigé : `reste = 0` sur un plan vide (`total = 0`) notifiait « run terminé (0 / 0 stories) ». Condition `total > 0` dans `enCours` (rendu.ts) ; test.
+- Nit · low · second avis 4 · corrigé : projet changé pendant le calcul, la synthèse de l'ancien projet restait affichée jusqu'au cycle suivant (contraire à « rien de périmé », `REVIEW.md` § 4). `synthese` et `erreur` effacées avec le résultat ignoré ; test « projet changé pendant une relecture ».
+- Rejeté · medium · second avis 1 : deux `hotkey="3"` (en-tête du panneau, bande) ; déjà jugé en 0.17 : une touche ne répond que sur le site qui a le focus, et l'enchaînement est voulu (3 depuis le prompt donne le focus au panneau, 3 ensuite replie). La validation des `Button` du binaire 2.1.341 n'a pas changé sur ce point ; reste dans la vérification en session réelle.
+- Rejeté · medium · second avis 2 : (orchestrateur) les contrôles requis de master sont `tests (ubuntu-latest)`, `tests (windows-latest)` et `validation` ; le job `valider` de `plugins.yml` n'en fait pas partie, le renommer par la matrice ne casse rien.
+- Rejeté · low · second avis 6 : minuteur gardé d'une session à l'autre avec le `$` du premier `session.start` ; même schéma que `couts-session` (un rechargement du mod annule ses minuteurs), et `$.session.root()` lu à chaque battement.
+- Rejeté · low · second avis 7 : `prompt` → `text` dans les `turn.start` des tests de `couts-session` : typage exigé par `TurnStartInput` en 2.1.341, sans effet sur les 53 tests.
+- Rejeté · low · second avis 8 : `/suivi-run` pendant une lecture en vol renvoie cette lecture ; un fichier modifié après son `stat` change l'empreinte et relance au battement suivant (30 s au plus de retard).
+- Vérifié · second avis 9 : `claude plugin validate . --strict` passe sous 2.1.341 et 2.1.280 (jobs de `ci.yml`), `validate --strict` et `plugin test` des deux mods aussi.
+- Écart accepté · `couts-session` 0.2.3 : diff de `register.tsx` limité au typage (`Object.keys(reste)` équivaut à `cumul.enCours` qu'on vient d'affecter ; `invalidate` dans un `async`) ; 53/53 tests sous les deux versions.
+- Écart accepté · job `validation (Claude Code 2.1.341)` à part dans `ci.yml` : garde le nom du contrôle requis `validation`.
+- Écart accepté · résultat ignoré après changement de projet, code 2 = pas de run : conformes à `REVIEW.md` § 4 et au contrat (§ 2).
+- Nit · low · écart dev-story · accepté : le test « synthèse en erreur » remplace `avancement_run.synthese` (doublure d'un module interne, contraire à la lettre de `REVIEW.md` § 5). Aucune entrée réelle ne fait lever `synthese()` (c'est l'objet de la garde) ; la panne injectée porte sur la seule fonction protégée et tout le reste (`analyser`, `main`, sérialisation) s'exécute. Alternative écartée : un JSON d'entrée corrompu testerait `analyser`, pas la garde.
+- Écart accepté · sortie réelle versionnée en `.ts` + test pytest de péremption : seul moyen pour un test de mod de lire la sortie du script ; aucun chemin du poste dedans (assertion).
+- Nit · low · revue · corrigé (Complexité) : `couper` recalculait la largeur de tout le préfixe à chaque caractère (O(n²) par ligne coupée, à chaque rendu) ; largeur cumulée en une passe, même résultat.
+- Complexité : 1 constat (ci-dessus). `notifiees` plafonné à 200 ; `decisions_ouvertes` en O(questions × réponses) ; `fiches` croît d'une entrée par sous-agent lancé (déjà accepté en 0.17).
+
+Contrôles : `pytest` complet 687 réussis, 1 sauté ; `claude plugin test` suivi-run 33/33 et couts-session 53/53 sous 2.1.341 et 2.1.280 ; `validate --strict` du kit et des deux mods sous les deux versions. Mutation à la main : sans les deux correctifs de `register.tsx`, 4 tests échouent.
+
+Passe 2 : non nécessaire au sens strict (le seul Important est un correctif de deux lignes, couvert par deux tests qui échouent sans lui) ; à la discrétion de l'orchestrateur.

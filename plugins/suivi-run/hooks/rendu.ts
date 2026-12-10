@@ -42,8 +42,11 @@ export function couper(texte: string, largeur: number): string {
   const n = Math.max(1, largeur)
   if (colonnes(texte) <= n) return texte
   let sortie = ''
+  let largeurSortie = 0
   for (const c of texte) {
-    if (colonnes(sortie + c) > n - 1) break
+    // largeur cumulée : une passe, pas un recalcul de tout le préfixe à chaque caractère
+    largeurSortie += colonnes(c)
+    if (largeurSortie > n - 1) break
     sortie += c
   }
   return `${sortie}…`
@@ -222,7 +225,8 @@ export function alertes(s: Synthese, deja: readonly string[]): { cle: string; te
 /** Les alertes que la synthèse porte en ce moment (actions en attente, fin du run). */
 function enCours(s: Synthese): { cle: string; texte: string }[] {
   const sortie = s.a_agir.map(x => ({ cle: `${s.projet}|${x.id}|${x.motif}`, texte: `${s.projet} : ${nomAgir(x.id)} ${x.motif}` }))
-  if (s.reste === 0) sortie.push({ cle: `${s.projet}|fin`, texte: `${s.projet} : run terminé (${s.faites} / ${s.total} stories)` })
+  // Plan vide (aucune story au périmètre) : rien n'est terminé.
+  if (s.reste === 0 && s.total > 0) sortie.push({ cle: `${s.projet}|fin`, texte: `${s.projet} : run terminé (${s.faites} / ${s.total} stories)` })
   return sortie
 }
 

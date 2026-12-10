@@ -412,7 +412,7 @@ describe('panneau et bande', () => {
     const pane = await $.ui.mount(PANE('terminal'))
     expect((await textes(pane)).some(l => l.startsWith('⚠ agent-cost-kit introuvable'))).toBe(true)
     m.env['SUIVI_RUN_SCRIPT'] = SCRIPT
-    await horloge.advance(300_000)
+    await horloge.advance(30_000)
     expect(m.lancements).toEqual([['uv', 'run', '--no-project', 'python', SCRIPT, RACINE, '--json']])
     expect(JSON.stringify(await pane.find({ key: 'entete' }))).toContain('▾ Run slm · 🟡 · 52 % · fin 04:40')
   })
@@ -425,6 +425,31 @@ describe('panneau et bande', () => {
     expect(m.notifications).toEqual([])
     expect(m.store['notifiees']).toBeUndefined()
     expect(await (await $.ui.mount(BANDE('terminal'))).find({ key: 'agir' })).toBeUndefined()
+  })
+
+  test('script en échec : relancé au cycle suivant, sans changement de fichier', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { echec: 'ValueError: boom' })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    m.echec = undefined
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+    const pane = await $.ui.mount(PANE('terminal'))
+    expect((await textes(pane)).some(l => l.startsWith('⚠'))).toBe(false)
+  })
+
+  test('projet changé pendant une relecture : la synthèse de l’ancien projet est effacée', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { synthese: { ...SYNTHESE, a_agir: [{ id: '2.11', motif: 'bloquée' }] } })
+    await demarrer($, horloge)
+    const bande = await $.ui.mount(BANDE('terminal'))
+    expect(JSON.stringify(await bande.find({ key: 'agir' }))).toContain('2.11')
+    m.apres = '/projets/autre'
+    m.mtime = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+    expect(await bande.find({ key: 'agir' })).toBeUndefined()
   })
 
   test('script en code 2 (fichiers du run retirés entre-temps) : pas de run, pas d’erreur', async ($, on) => {

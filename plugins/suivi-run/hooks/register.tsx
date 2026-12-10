@@ -86,6 +86,9 @@ async function lancer($: EngineInterface, racine: string): Promise<boolean> {
     const script = await localiserScript($)
     const r = await $.process.run(['uv', 'run', '--no-project', 'python', script, racine, '--json'], { timeoutMs: 30_000 })
     if ((await $.session.root()) !== racine) {
+      // Rien de l'ancien projet ne reste affiché ; le cycle suivant lit le nouveau.
+      synthese = null
+      erreur = undefined
       empreinte = ''
       return false
     }
@@ -103,6 +106,8 @@ async function lancer($: EngineInterface, racine: string): Promise<boolean> {
     erreur = undefined
   } catch (e) {
     erreur = message(e)
+    // Nouvel essai au cycle suivant (30 s), sans attendre un changement de fichier ni les 5 min.
+    empreinte = ''
   }
   return true
 }

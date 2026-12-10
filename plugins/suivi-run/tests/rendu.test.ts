@@ -112,6 +112,8 @@ describe('rendu', () => {
     const fini = { ...SYNTHESE, reste: 0, faites: 25 }
     expect(alertes(fini, [])).toEqual([{ cle: 'slm|fin', texte: 'slm : run terminé (25 / 25 stories)' }])
     expect(alertes(fini, ['slm|fin'])).toEqual([])
+    // plan vide : reste = 0 sans run terminé
+    expect(alertes({ ...SYNTHESE, reste: 0, faites: 0, total: 0, a_agir: [] }, [])).toEqual([])
     expect(cleGardees(s, ['slm|fin', 'slm|2.11|bloquée', 'slm|1.1|bloquée', 'autre|fin'])).toEqual(['slm|2.11|bloquée', 'autre|fin'])
   })
 
