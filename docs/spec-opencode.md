@@ -1,0 +1,261 @@
+---
+title: "agent-cost-kit : prise en charge d'OpenCode (coût et impact)"
+status: proposition
+date: 2026-12-10
+source: "OpenCode 2.4.5 : base opencode.db, binaire opencode-cli et catalogue models.dev v4 en cache, mesurés sur le poste Windows d'Anaël ; demande du 2026-12-10"
+---
+
+# Prise en charge d'OpenCode
+
+Version cible : prochaine version mineure (0.25.0 si la place est libre). Aucun agent du kit ne change.
+
+Surface : `scripts/mesure_opencode.py` (nouveau), `scripts/mesurer_couts.py`, `scripts/bilan_tokens.py`,
+`plugins/couts-session/donnees/impact-opencode.json` (nouveau), `tests/test_mesure_opencode.py` (nouveau),
+`docs/mesurer-couts.md`, `docs/bilan-tokens.md`, `README.md`, `CHANGELOG.md`.
+
+## Objectif
+
+Lire les sessions OpenCode locales, en tirer le même genre de mesure que pour Claude Code, Mistral Vibe et Codex :
+tokens, coût, impact environnemental, par modèle, par agent et par projet, sans appel réseau et sans instrumentation.
+
+Deux questions ont été tranchées avant ce plan :
+
+- **Le coût est disponible et déjà calculé par OpenCode.** Le script lit, il ne réinvente pas les prix.
+- **L'impact n'est disponible nulle part.** Il reste entièrement paramétrique, à partir d'une table de profils et
+  des horodatages enregistrés. Pas de CodeCarbon, pas de mesure de puissance en direct.
+
+## Ce que fournit OpenCode (vérifié sur 2.4.5)
+
+Base SQLite unique, `~/.local/share/opencode/opencode.db` (même chemin sous Windows), tables `session_v2`,
+`session_message`, `session_part`, `kv`.
+
+| Donnée | Où | Remarque |
+|---|---|---|
+| Tokens d'entrée | `session_message.data.tokens.input` | **entrée non cachée** (`nonCachedInputTokens`) |
+| Tokens de sortie | `tokens.output` | **sortie visible** (`outputTokens − reasoningTokens`) |
+| Raisonnement | `tokens.reasoning` | séparé, facturé au prix de la sortie |
+| Cache | `tokens.cache.read`, `tokens.cache.write` | l'écriture est un total, **sans TTL 5 min / 1 h** |
+| Coût | `data.cost` (USD) | fourni par le provider s'il l'envoie, sinon calculé par OpenCode |
+| Modèle | `data.model.{providerID,id,variant}` | clé de prix |
+| Agent | `data.agent` | `build`, `plan`, etc. |
+| Durées | `data.time.{created,firstToken,streamed,completed}` | TTFT et durée par appel |
+| Session | `session_v2.{cost,tokens_*,model,agent,parent_id,directory,project_id,fork_session_id,fork_boundary}` | agrégats et hiérarchie |
+| Catalogue | `kv` clé `models-dev:v4:catalog` | `{updatedAt, digest, body}`, `body` est un JSON encodé en chaîne |
+
+Le catalogue en cache représente 335 fournisseurs et 10 921 modèles : 9 782 avec un `canonical_id`, 554 à prix
+zéro, 789 **sans prix**, 1 115 avec des paliers de contexte, 589 avec des prix d'écriture de cache par TTL.
+Sur ce poste, 375 modèles sont exposés : 337 `openrouter`, 25 `ollama` locaux, 13 `opencode`.
+
+Trois constats qui commandent la conception :
+
+- **`input` exclut le cache** : premier appel de la session de référence, `input = 394` pour
+  `cache.read = 26 624`. Le contraire de Vibe et de Codex, où l'entrée inclut le cache.
+- **La compaction est facturée mais rattachée à aucun message** : ses tokens sont dans les totaux de session.
+  Delta mesuré sur une session : +794 entrée, +1 627 sortie, +826 raisonnement, +108 160 lectures de cache.
+- **Un prix absent donne un coût de 0 sans erreur** : la fonction de coût d'OpenCode renvoie zéro quand aucun
+  palier ne correspond. Un 0 stocké ne prouve donc pas la gratuité.
+
+## Décisions
+
+1. **Deux clés, jamais une.** Le prix se résout sur `providerID/modelID` (le même modèle ne coûte pas pareil via
+   OpenRouter, OpenCode ou Ollama Cloud) ; l'impact se résout sur le `canonical_id` du catalogue, sinon `family`,
+   sinon « non estimé ». Aucun repli sur Opus : il surestimerait un modèle local de 4 B de deux ordres de grandeur.
+2. **Trois états pour le prix** : valeur connue, zéro déclaré (gratuit), prix inconnu. Le troisième donne `cout: null`,
+   jamais 0.
+3. **Trois états pour l'impact** : profil exact, proxy de famille, non estimé. Chaque bilan affiche la couverture.
+4. **Le coût stocké fait foi, le recalcul contrôle.** `data.cost` reflète le prix au moment de l'appel ; le recalcul
+   sert à détecter un écart (catalogue mis à jour depuis) et à remplir les messages anciens sans `cost`.
+5. **Tokens normalisés au format commun** (`entree`, `ecrit_5m`, `ecrit_1h`, `lu`, `sortie_declaree`, `sortie`,
+   `raisonnement`) : `entree = input`, `lu = cache.read`, `ecrit_5m = cache.write`, `ecrit_1h = 0` (OpenCode ne
+   ventile pas le TTL), `sortie = output + reasoning`, `sortie_declaree = output`. Le TTL d'écriture est inconnu :
+   convention 5 min, drapeau `ttl_inconnu: true`. `raisonnement` est un sous-ensemble de `sortie`, pour l'affichage
+   seulement : jamais additionné une seconde fois.
+6. **La compaction devient une ligne à part.** Calculée par session : agrégats `session_v2` moins la somme des
+   messages. Elle porte son modèle, son horodatage et le drapeau `ventilation: delta`.
+7. **Pas de double comptage des forks ni des sous-sessions.** Dédoublonnage sur l'identifiant de message ; pour une
+   session forké, seuls les messages créés après `time_created` comptent, comme la requête de `opencode stats`.
+   Les sous-sessions (`parent_id`) sont des agents distincts ; on vérifie qu'un parent n'agrège pas déjà ses enfants.
+8. **Impact entièrement paramétrique.** Aucune mesure de puissance. La formule ImpactIA du kit est réutilisée pour
+   l'hébergé ; une formule locale, plus simple, remplace la formule datacenter pour Ollama.
+9. **Lecture seule stricte.** `file:…?mode=ro`, `PRAGMA query_only=1`, `busy_timeout`, jamais `immutable=1` sur une
+   base vivante. Seuls les compteurs, le modèle, l'agent, les horodatages et les identifiants sont lus : aucun texte.
+
+## Architecture
+
+| Fichier | Rôle |
+|---|---|
+| `scripts/mesure_opencode.py` | ouverture de la base, lecture, normalisation, dédoublonnage, coût, résolution des profils, agrégats |
+| `scripts/mesurer_couts.py` | `--opencode [base]` : une analyse par projet, sortie `mesures-couts/` comme pour Claude Code |
+| `scripts/bilan_tokens.py` | `--opencode [base]` : agrégation mensuelle, champ `sources`, page HTML et i18n |
+| `plugins/couts-session/donnees/impact-opencode.json` | profils d'impact (`actifs`, `ttft_s`, `latence_s_par_token`), familles, paramètres locaux |
+| `tests/test_mesure_opencode.py` | fixtures SQLite synthétiques, non-régression des autres sources |
+
+Le module expose, comme `mesure_codex.py` :
+
+- `base_defaut()` → chemin (`$OPENCODE_DB`, sinon `~/.local/share/opencode/opencode.db`) ;
+- `lire_sessions(base, depuis, jusqu_a, projet)` → lignes de session et messages utiles ;
+- `appels(session)` → appels normalisés, un par message assistant, plus la ligne de compaction ;
+- `bloc_modele(appels, profils, mix)` → agrégat par modèle, avec `cout`, `impact`, `qualite` et marques partielles ;
+- `marques_partielles(...)`, `lignes_console(...)` : mêmes conventions que Codex ;
+- `verifier_schema(con)` : tables et colonnes requises, sinon message explicite avec la version lue.
+
+## Modèle de données interne
+
+Un appel retenu porte : `session`, `projet`, `agent`, `modele`, `provider`, `canonical`, `famille`, `ts`,
+`appels`, `entree`, `ecrit_5m`, `ecrit_1h`, `lu`, `sortie`, `sortie_declaree`, `raisonnement`, `cout`,
+`cout_source` (`opencode` ou `recalcul`), `gratuit`, `impact`, `qualite` (`profil`, `proxy`, `local`, `non_estime`),
+`duree_s`, `ttft_s`.
+
+Coût recalculé, identique à la fonction d'OpenCode :
+
+    cout = (entree × p_entree + sortie × p_sortie + lu × p_lecture + ecrit × p_ecriture) / 1e6
+
+avec `sortie = output + reasoning`, et le palier de contexte choisi sur `entree + lu + ecrit`. Si `p_ecriture` est un
+objet TTL, prendre `5m` s'il existe, sinon la valeur numérique, et lever `ttl_inconnu`. Un modèle sans prix ni famille
+donne `cout: null` et une anomalie, jamais un tarif voisin.
+
+## Résolution des modèles et couverture
+
+Ordre : `canonical_id` exact → alias connu (table du fichier d'impact) → `family` du catalogue → non estimé.
+Un modèle gratuit dont le `canonical_id` pointe le vrai modèle (ex. `opencode/deepseek-v4.1-flash-free` →
+`deepseek/deepseek-v4.1-flash-1017`) reçoit un profil **proxy**, marqué comme tel : le coût est nul, l'impact ne l'est pas.
+
+Couverture à afficher dans chaque bilan : nombre d'appels et part des tokens de sortie couverts par un profil exact,
+un proxy, ou non estimés. Ordre de grandeur mesuré : EcoLogits couvre 68 modèles exacts et 28 variantes datées sur
+les 375 exposés ici, soit 96 ; les 279 autres, dont les 25 modèles Ollama locaux, n'ont aucun profil.
+
+## Impact
+
+### Hébergé
+
+Formule ImpactIA existante, par appel (le module a le nombre d'appels, donc l'ordonnée de 17,88 ms est exacte, ce que
+le mod ne peut pas faire) :
+
+- `N_in(min) = entree + ecrit`, `N_in(max) = entree + ecrit + lu` ;
+- `N_out = sortie` ;
+- `T_prefill = 6,2e-5 × (ttft_s / 0,44) × N_in + 0,01788` ;
+- durée de génération `N_out × latence_s_par_token + T_prefill` ;
+- puis serveur, réseau, bâtiment, PUE/WUE et mix, comme `docs/impact-input-impactia.md`.
+
+`ttft_s` et `latence_s_par_token` viennent du profil. À défaut, de la famille. À défaut, non estimé. Les valeurs
+mesurées dans `time` sont conservées dans la sortie comme contrôle, jamais utilisées pour le calcul par défaut : elles
+incluent le réseau et la file d'attente, et ne sont pas comparables d'une machine à l'autre.
+
+### Ollama local
+
+La formule datacenter ne s'applique pas : une machine de bureau n'a ni PUE de salle, ni réseau de centre de données,
+ni bâtiment industriel, et son nombre de GPU ne se divise pas par huit. Fonction dédiée :
+
+    E_IT = durée × P_machine / 3600
+    GWP  = E_IT × mix + fabrication_kgco2e × durée / duree_vie_s
+
+`P_machine` (watts, machine entière sous charge) et `fabrication_kgco2e` sont des paramètres du fichier d'impact,
+avec des valeurs par défaut documentées et surchargeables. Pas de réseau, pas de PUE, pas de WUE. Le mix local est
+réglé par `--mix-local`, `FRA` par défaut, et affiché dans le rapport.
+
+Les paramètres du modèle local viennent du tag (`qwen3.6:35b-a3b` → 3 B actifs) et, si Ollama répond, de
+`/api/show` (`general.parameter_count` : 4,33 B pour `qwen3.5:4b`). Cette requête est optionnelle, mise en cache dans
+le rapport, et ne bloque jamais l'analyse hors ligne.
+
+## Cas particuliers
+
+| Cas | Coût | Impact | Traitement |
+|---|---|---|---|
+| Gratuit hébergé | 0 déclaré | non nul | `canonical_id` → proxy, drapeau `gratuit` + `proxy` |
+| Ollama local | 0 par construction | local | formule locale, `P_machine`, mix local, paramètres du tag ou d'`/api/show` |
+| Ollama Cloud | prix du catalogue | datacenter | fournisseur distinct (`ollama-cloud`), ne pas le confondre avec `ollama` |
+| Prix absent | `null` | non estimé | exclu des totaux, listé dans les marques partielles |
+| Modèle inconnu du catalogue | `null` | non estimé | idem, aucune ligne à zéro |
+
+## CLI et sorties
+
+- `python scripts/mesurer_couts.py --opencode [base]` : analyse d'un projet (`--projet`, comparé à
+  `session_v2.directory`) ou de sessions données (`--session` par préfixe). Sorties habituelles : `resume.md`,
+  `agents.csv`, JSON.
+- `python scripts/bilan_tokens.py --opencode [base]` : mois UTC, `--du/--au`, `--mix`, `--mix-local`, `--detail`,
+  `--langues`. Le champ `sources` et l'étiquette de page acceptent `opencode` (libellé « OpenCode », chemin de la base).
+- Mentions obligatoires sous les tableaux : coût lu depuis OpenCode, impact paramétrique, couverture, TTL d'écriture
+  inconnu, compaction en delta.
+- `--mix-local` ne s'applique qu'aux appels `ollama` locaux ; `--mix` garde son sens actuel.
+
+## Découpage
+
+### Story 1 — Lecture et normalisation
+
+`mesure_opencode.py` : ouverture en lecture seule, vérification du schéma, extraction des messages assistant et de la
+compaction, normalisation, dédoublonnage, hiérarchie. Aucun branchement CLI.
+
+- Étant donné une base synthétique avec trois messages et une compaction, quand on lit la session, alors les appels
+  portent les cinq compteurs de tokens, `cout_source` vaut `opencode`, et la compaction apparaît en ligne `delta`.
+- Étant donné un message forké antérieur à la création de la session, quand on lit la session, alors il n'est pas compté.
+- Étant donné un texte sentinelle dans un prompt, quand on lit, alors il n'apparaît dans aucune sortie.
+- Étant donné une base sans la table `session_v2`, quand on lit, alors l'erreur nomme la table manquante et la version.
+
+### Story 2 — Coût et analyse par projet
+
+`mesurer_couts.py --opencode`, recalcul de contrôle, trois états de prix, tarifs TTL, `agents.csv` et `resume.md`.
+
+- Étant donné un modèle à prix connu, quand on analyse, alors le coût stocké et le recalcul concordent à 1e-9.
+- Étant donné un modèle sans prix, quand on analyse, alors `cout` vaut `null`, le modèle est listé « sans coût » et
+  n'entre pas dans les totaux.
+- Étant donné un modèle gratuit, quand on analyse, alors `cout` vaut 0, `gratuit` est vrai, et il reste dans les totaux.
+- Étant donné un raisonnement de 911 tokens pour 224 de sortie visible, quand on analyse, alors `sortie` vaut 1 135
+  et n'est compté qu'une fois.
+
+### Story 3 — Bilan mensuel et page
+
+`bilan_tokens.py --opencode`, source `opencode`, étiquette, i18n fr/en/de, non-régression des autres sources.
+
+- Étant donné un bilan OpenCode seul, quand on génère la page, alors le titre est « OpenCode » et le chemin affiché
+  est celui de la base, pas `~/.claude/projects`.
+- Étant donné un bilan mixte Claude Code + OpenCode, quand on génère, alors l'étiquette combine les deux sources.
+- Étant donné un mois sans session OpenCode, quand on bilan, alors la sortie est identique à aujourd'hui.
+
+### Story 4 — Impact paramétrique et couverture
+
+`impact-opencode.json`, résolution `canonical_id` → famille → non estimé, formule hébergée, formule locale Ollama,
+couverture.
+
+- Étant donné un modèle avec profil exact, quand on calcule, alors `qualite = profil` et l'énergie suit la formule
+  ImpactIA avec le nombre d'appels exact.
+- Étant donné un modèle sans profil mais avec famille, quand on calcule, alors `qualite = proxy` et le bilan affiche
+  la part couverte.
+- Étant donné un modèle local, quand on calcule, alors le réseau, le PUE et le bâtiment sont nuls, le mix local est
+  appliqué et `qualite = local`.
+- Étant donné un modèle sans profil ni famille, quand on calcule, alors `impact = null`, jamais un repli Opus.
+
+### Story 5 — Documentation et version
+
+`docs/mesurer-couts.md`, `docs/bilan-tokens.md`, `README.md`, `CHANGELOG.md`, version du plugin.
+
+- Étant donné la doc, quand on la lit, alors les chemins, les trois états, la compaction et les limites y figurent.
+- Étant donné la version, quand on l'affiche, alors elle est cohérente entre `plugin.json` et le CHANGELOG.
+
+## Tests
+
+`tests/test_mesure_opencode.py`, fixtures SQLite construites par le test (aucune donnée réelle) :
+
+lecture et schéma ; `input` non caché ; `sortie = output + reasoning` ; coût stocké contre recalcul ; prix absent →
+`null` ; gratuit → 0 ; TTL inconnu → 5 min + drapeau ; compaction en delta ; fork non recompté ; sous-session et
+parent sans double comptage ; `canonical_id` → famille → non estimé ; impact local sans réseau ni PUE ; couverture ;
+mois UTC et fuseau ; base verrouillée (busy_timeout) et lecture seule ; chemins Windows avec espaces ; non-régression
+Claude Code, Vibe et Codex.
+
+## Risques et limites
+
+- **Schéma interne** : `session_v2` et le catalogue v4 ne sont pas un contrat public. `verifier_schema` et un message
+  explicite par version, plutôt qu'une lecture silencieuse qui donnerait des zéros.
+- **Base vivante** : WAL et verrou possible pendant qu'OpenCode tourne. Lecture seule, `busy_timeout`, et copie de la
+  base dans un dossier temporaire en dernier recours.
+- **Tokens rééchelonnés** : OpenCode peut ajuster les compteurs au `contextTokens` du provider ; le rapport le dit.
+- **Prix du catalogue** : instantané au moment de la lecture ; le coût stocké reste la référence.
+- **Compaction** : delta global par session, sans ventilation par événement.
+- **Impact** : fourchette, pas une mesure ; les paramètres locaux par défaut sont des hypothèses affichées.
+- **Couverture** : partielle par construction ; « non estimé » est un résultat, pas un bug.
+
+## Hors périmètre
+
+- Mesure de puissance en direct (CodeCarbon ou autre) : écartée, tout est paramétrique.
+- Plugin OpenCode en TypeScript et bande de statut dans la TUI.
+- Réécriture du mod `couts-session` de Claude Code.
+- Génération automatique des profils d'impact depuis EcoLogits (procédure manuelle, `skills/new-model`).
