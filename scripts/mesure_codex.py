@@ -57,6 +57,7 @@ REQUISES = ("input", "cached", "cache_write", "output")  # catégories nécessai
 POSTES = ("entree", "ecriture", "lecture", "sortie")
 CHAMPS_SOMMES = ("appels", "appels_incomplets", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree", "sortie",
                  "raisonnement", "tokens_non_ventiles")
+MAX_TOKENS = 2**53  # au-delà, valeur invalide (pas un compteur réel, et le coût en flottant déborderait)
 _IDENTIFIANT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,79}$")  # modèle ou version : rien qui ressemble à du texte
 
 
@@ -89,11 +90,11 @@ def horodatage(valeur) -> str | None:
     texte = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], valeur.strip().replace("Z", "+00:00"))
     try:
         instant = datetime.fromisoformat(texte)
-    except ValueError:
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=UTC)
+        return instant.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    except (ValueError, OverflowError):  # OverflowError : 0001-01-01 ou 9999-12-31 décalé hors plage en UTC
         return None
-    if instant.tzinfo is None:
-        instant = instant.replace(tzinfo=UTC)
-    return instant.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def lire_usage(bloc, anomalies: Counter) -> tuple[dict, bool]:
@@ -104,7 +105,7 @@ def lire_usage(bloc, anomalies: Counter) -> tuple[dict, bool]:
         v = bloc.get(champ)
         if v is None:
             valeurs[nom] = None
-        elif isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not math.isfinite(v)) or v < 0 or v != int(v):
+        elif isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not math.isfinite(v)) or v < 0 or v > MAX_TOKENS or v != int(v):
             anomalies["valeur_invalide"] += 1
             valeurs[nom] = None
             invalide = True
@@ -115,23 +116,26 @@ def lire_usage(bloc, anomalies: Counter) -> tuple[dict, bool]:
 
 def _lignes(chemin: Path, anomalies: Counter):
     try:
-        flux = chemin.open(encoding="utf-8", errors="replace")
+        flux = chemin.open(encoding="utf-8-sig", errors="replace")  # -sig : un BOM ne rend pas la 1re ligne illisible
     except OSError:  # fichier illisible (droits, verrou) : compté, le bilan continue
         anomalies["fichier_illisible"] += 1
         return
     with flux:
-        for brut in flux:
-            if not brut.strip():
-                continue
-            try:
-                objet = json.loads(brut)
-            except ValueError:  # dernière ligne tronquée d'une session interrompue, ou ligne corrompue
-                anomalies["ligne_illisible"] += 1
-                continue
-            if isinstance(objet, dict):
-                yield objet
-            else:
-                anomalies["ligne_illisible"] += 1
+        try:
+            for brut in flux:
+                if not brut.strip():
+                    continue
+                try:
+                    objet = json.loads(brut)
+                except (ValueError, RecursionError):  # ligne tronquée (session interrompue), corrompue ou trop imbriquée
+                    anomalies["ligne_illisible"] += 1
+                    continue
+                if isinstance(objet, dict):
+                    yield objet
+                else:
+                    anomalies["ligne_illisible"] += 1
+        except OSError:  # erreur de lecture en cours de fichier : lignes déjà lues gardées, fichier compté illisible
+            anomalies["fichier_illisible"] += 1
 
 
 def lire_session(chemin: Path, anomalies: Counter) -> dict:
@@ -207,6 +211,7 @@ def _deltas(evenements: list[dict], session: str, anomalies: Counter) -> tuple[l
     """Appels déduits des cumuls ``total_token_usage`` d'une session sans ``token_usage_record``."""
     appels: list[dict] = []
     repetitions = 0
+    premier = True  # un premier cumul à 0 n'est pas une répétition
     base = {nom: 0 for nom in CATEGORIES.values()}
     for ev in sorted(evenements, key=lambda e: e["ts"]):
         u = dict(ev["usage"])
@@ -216,8 +221,10 @@ def _deltas(evenements: list[dict], session: str, anomalies: Counter) -> tuple[l
             anomalies["cumul_sans_total"] += 1
             continue
         if u["total"] == base["total"]:
-            repetitions += 1
+            repetitions += 0 if premier else 1
+            premier = False
             continue
+        premier = False
         courant = {nom: (u[nom] if u[nom] is not None else base[nom]) for nom in base}
         if any(courant[nom] < base[nom] for nom in base):
             anomalies["cumul_en_baisse"] += 1
@@ -267,10 +274,11 @@ def collecter(racine: Path) -> tuple[list[dict], dict]:
     par_session: dict[str, dict] = {}
     dernier: dict[str, int] = {}
     for s in sessions:  # par session du journal (session_meta, sinon nom du fichier), reprises comprises
-        if s["dernier_cumul"] is None or s["session"] not in avec_records:
+        if s["session"] not in avec_records:
             continue  # une reprise sans records d'une session à records est contrôlée aussi
-        dernier[s["session"]] = max(dernier.get(s["session"], 0), s["dernier_cumul"])
-        for r in s["records"]:
+        if s["dernier_cumul"] is not None:
+            dernier[s["session"]] = max(dernier.get(s["session"], 0), s["dernier_cumul"])
+        for r in s["records"]:  # records d'un fichier sans token_count compris (session coupée en deux fichiers)
             u = r["usage"]
             total = u["total"] if u["total"] is not None else (u["input"] or 0) + (u["output"] or 0)
             par_session.setdefault(s["session"], {})[_cle_record(r)] = total

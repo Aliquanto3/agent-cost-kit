@@ -125,6 +125,55 @@ def test_horodatage_normalise_en_utc():
     assert mcx.horodatage("2026-12-01T00:00:00.1234567Z") == "2026-12-01T00:00:00.123Z"
     assert mcx.horodatage("2026-12-01") == "2026-12-01T00:00:00.000Z"
     assert mcx.horodatage("hier") is None and mcx.horodatage(None) is None
+    # Hors plage une fois ramené en UTC : illisible, pas d'OverflowError qui ferait tomber tout le bilan.
+    assert mcx.horodatage("0001-01-01T00:00:00+01:00") is None
+    assert mcx.horodatage("9999-12-31T23:59:59-01:00") is None
+
+
+def _rec(rid, usage, ts="2026-12-05T10:00:00Z", session="s"):
+    return {"timestamp": ts, "type": "token_usage_record",
+            "payload": {"model": "gpt-6-luna", "response_id": rid, "session_id": session, "usage": usage}}
+
+
+COMPLET = {"input_tokens": 100, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 10,
+           "total_tokens": 110}
+
+
+def test_journaux_hostiles_comptes_sans_faire_tomber_le_bilan(tmp_path):
+    lignes = [json.dumps(_rec("ok", COMPLET)),
+              json.dumps(_rec("hors-plage", COMPLET, ts="0001-01-01T00:00:00+01:00")),
+              json.dumps(_rec("enorme", {**COMPLET, "input_tokens": 10**400})),
+              "[" * 100000]
+    # BOM en tête : la première ligne reste lisible.
+    (tmp_path / "s.jsonl").write_text("\n".join(lignes), encoding="utf-8-sig")
+    appels, infos = mcx.collecter(tmp_path)
+    assert infos["anomalies"] == {"horodatage_invalide": 1, "ligne_illisible": 1, "valeur_invalide": 1}
+    assert [a["complet"] for a in appels] == [True, False]
+    blocs = mcx.par_modele(appels, "impactia")  # pas d'« int too large to convert to float »
+    assert blocs[0]["cout"] is None and blocs[0]["appels_incomplets"] == 1
+
+
+def test_session_coupee_records_d_un_fichier_sans_token_count(tmp_path):
+    # Fichier 1 : records sans token_count ; fichier 2 : records et cumul couvrant les deux fichiers.
+    meta = json.dumps({"timestamp": "2026-12-05T09:00:00Z", "type": "session_meta", "payload": {"id": "s"}})
+    cumul = {"timestamp": "2026-12-05T12:00:00Z", "type": "event_msg",
+             "payload": {"type": "token_count", "info": {"total_token_usage": {**COMPLET, "total_tokens": 220}}}}
+    (tmp_path / "a.jsonl").write_text("\n".join([meta, json.dumps(_rec("r1", COMPLET))]), encoding="utf-8")
+    (tmp_path / "b.jsonl").write_text("\n".join([meta, json.dumps(_rec("r2", COMPLET, ts="2026-12-05T11:00:00Z")),
+                                                 json.dumps(cumul)]), encoding="utf-8")
+    _, infos = mcx.collecter(tmp_path)
+    assert "records_manquants" not in infos["anomalies"]
+
+
+def test_premier_cumul_a_zero_n_est_pas_une_repetition(tmp_path):
+    def cumul(ts, total):
+        return json.dumps({"timestamp": ts, "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": total, "cached_input_tokens": 0, "output_tokens": 0,
+                                  "total_tokens": total}}}})
+    (tmp_path / "s.jsonl").write_text("\n".join([cumul("2026-12-05T09:00:00Z", 0), cumul("2026-12-05T09:01:00Z", 50),
+                                                 cumul("2026-12-05T09:02:00Z", 50)]), encoding="utf-8")
+    _, infos = mcx.collecter(tmp_path)
+    assert infos["doublons_ignores"] == 1
 
 
 # --- Coût ---
