@@ -593,6 +593,7 @@ def test_duree_mesuree_sinon_debits_par_defaut(base, temps, mesuree):
     ("llama3.1:8b-instruct-q4_K_M", {"total_md": 8.0, "actifs_md": None}),
     ("qwen3:30b-a3b-q4_K_M", {"total_md": 30.0, "actifs_md": 3.0}),
     ("gemma3:latest", None), ("mixtral:8x7b", None), ("gemma3n:e4b", None), ("qwen3", None), ("x:3b-a5b", None), (None, None),
+    ("x:99999999999999999999b", None), ("x:100000b", {"total_md": 100_000.0, "actifs_md": None}), ("x:", None), ("", None),
 ])
 def test_parametres_du_tag(modele, attendu):
     assert mo.parametres_tag(modele) == attendu

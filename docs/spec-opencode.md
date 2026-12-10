@@ -454,6 +454,19 @@ Base : rebasée sur master (7367892), aucun écart. Second avis (Haiku) repris p
 - Tests : test_impact_opencode, test_mesure_opencode, test_bilan_opencode, test_bilan_tokens, test_bilan_i18n, test_impact : 218 passés après correctifs. ruff sur les fichiers touchés : 5 alertes, identiques à la base (hors diff).
 - Complexité : 0 constat (parcours linéaires des lignes par bloc ; contrôle de fusion en O(blocs)).
 
+### Story 4b, passe 2 (2026-12-10, SHA revu e5903c2, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Périmètre : correctifs de la passe 1 (`git diff 4dacf90 e5903c2`). Base à jour (master 7367892 ancêtre). Aucun constat Important.
+
+- Fusion · vérifié par exécution : bilan hébergé seul (en-tête `mix_local` USA) + bilan local FRA → accepté, `mix_local` FRA (seuls les blocs locaux contraignent) ; deux bilans locaux identiques → sommés ; anciens bilans sans `mix_local` ni `appels_duree_mesuree` → acceptés, mix repris des `hypotheses`, compte sommé depuis 0 ; ancien bloc local sans `hypotheses` (non estimé avant 4b) + bloc FRA → accepté, impact sommé à `null` (pas de somme à tort).
+- Mélange mesuré/estimé · vérifié : `calculer_impact_local` sur un appel mesuré (12 s), un appel estimé et une ligne `reste` portant une durée (ignorée, `appels: 0`) = 12 + 2 × 12,75 s (bas) et 12 + 2 × 25,25 s (haut), égal au calcul à la main ; fusion de deux machines = somme exacte des bornes, min ≤ max.
+- Formule hébergée · vérifié : `calculer_impact` ne lit pas `duree_s`.
+- i18n · vérifié : `appels_duree_mesuree`, `parametres_tag` et la phrase de durée ne sont rendus qu'en console et dans `resume.md` (français, comme leurs voisines) ; la page ne les affiche pas (Nit de la passe 1), donc ni catalogue ni échappement concernés.
+- Nit · low · revue · corrigé : `parametres_tag("x:99999999999999999999b")` affichait « 1e+20 Md ». Plafond `TAG_MAX_MD` (100 000 Md) ; cas ajoutés à `test_parametres_du_tag` (plafond, au-delà, `x:`, vide). Autres tags vérifiés : `latest`, `q4_K_M`, `8x7b`, `e2b`, sans `:`, `None`, entier → `None` ; `1.5b` → 1,5 Md.
+- Nit · low · revue · rejeté : la phrase console « durée mesurée pour 2 appel(s) sur 2, le reste estimé » paraît contradictoire, mais les lignes `reste` (0 appel, des tokens) sont bien estimées ; la couverture ne les compte pas, la phrase reste exacte.
+- Tests : test_impact_opencode, test_mesure_opencode, test_bilan_opencode, test_bilan_tokens : 171 passés après correctif. ruff sur les fichiers touchés : aucune alerte.
+- Complexité : 0 constat.
+
 ## Réalisation
 
 ### Story 2 (2026-12-10) : coût et analyse par projet, en revue

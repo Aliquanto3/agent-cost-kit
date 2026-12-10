@@ -758,6 +758,7 @@ def calculer_impact_local(lignes: list[dict], params: dict, mix_local: str) -> d
     return resultat if all(math.isfinite(v) for bornes in resultat.values() for v in bornes) else None
 
 
+TAG_MAX_MD = 100_000.0  # au-delà (100 000 Md), tag non plausible : rien affiché
 _TAG_PARAMETRES = re.compile(r"^(\d+(?:\.\d+)?)b(?:-a(\d+(?:\.\d+)?)b)?(?:$|[-_])")
 
 
@@ -772,7 +773,7 @@ def parametres_tag(modele: str) -> dict | None:
     if not m:
         return None
     total, actifs = float(m.group(1)), (float(m.group(2)) if m.group(2) else None)
-    return {"total_md": total, "actifs_md": actifs} if total > 0 and (actifs is None or 0 < actifs <= total) else None
+    return {"total_md": total, "actifs_md": actifs} if 0 < total <= TAG_MAX_MD and (actifs is None or 0 < actifs <= total) else None
 
 
 def hypotheses_locales(params: dict, mix_local: str) -> dict:
