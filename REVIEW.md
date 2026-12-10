@@ -15,8 +15,9 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 | Quand on ajoute… | Penser aussi à… |
 |---|---|
 | une version | `.claude-plugin/plugin.json`, `CHANGELOG.md` (FR), README (FR et EN) |
+| une version de Claude Code en CI | `plugins.yml` (matrice des mods) et `ci.yml` (validation du kit), chaque mod validé sous chaque version |
 | un mod | `plugins/<mod>/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `docs/<mod>.md`, README (tableau et installation), `plugins.yml` |
-| une clé JSON d'`avancement_run` | skill `avancement-run`, `docs/avancement-run.md`, consommateurs (mod `suivi-run`) |
+| une clé JSON d'`avancement_run` | commande `commands/avancement-run.md`, `docs/avancement-run.md`, consommateurs (mod `suivi-run`) |
 | un skill ou un agent | README, `cost-kit-install`, tests `tests/test_v0*_*.py` qui listent skills et agents |
 
 ## 3. Tests exclus de la boucle rapide
@@ -29,7 +30,7 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 
 - Mods : état de module et `$.store` modifiés hors rendu ; rendu pur ; `$.ui.invalidate` après changement, jamais dans le rendu.
 - Processus lancés par un mod : délai borné, un seul en vol à la fois, résultat ignoré s'il arrive après un changement de projet.
-- Fichiers écrits par les scripts : écriture atomique (temporaire puis remplacement).
+- Fichier écrit par un script et lu par un autre processus (mod, hook) : écriture atomique (temporaire puis `os.replace`) ; les sorties existantes (`write_text` direct) ne sont pas concernées.
 
 ## 5. Hygiène des tests
 
