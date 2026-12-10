@@ -5,8 +5,10 @@ Bases SQLite synthétiques (fixtures de ``test_mesure_opencode``), tables d'alia
 
 from __future__ import annotations
 
+import html
 import json
 import math
+import shutil
 import sys
 from pathlib import Path
 
@@ -17,6 +19,7 @@ import bilan_tokens as bt
 import mesure_codex as mcx
 import mesure_opencode as mo
 import mesurer_couts as mc
+from test_bilan_detail import lancer_page
 from test_bilan_opencode import MOIS, claude, lire, options
 from test_mesure_opencode import Base, avec_catalogue, data
 
@@ -630,14 +633,26 @@ def test_fusion_meme_mix_local_somme_et_garde_le_mix(base, tmp_path):
     assert bloc["impact"]["energie_wh"] == pytest.approx([2 * 2.5 * 200 / 3600] * 2, rel=1e-12)
 
 
-def test_page_phrases_story_5_aucun_modele_estime_et_debits_de_repli(base, tmp_path):
-    """Story 5 : plus de « (0 ... 0) ; 0 % » sans modèle estimé, et les débits locaux sont dits « de repli », en fr, en et de."""
-    opts = options(tmp_path, opencode=une_session(base, "qwen3:4b", provider="ollama"))
-    assert bt.commande_collecte(opts) == 0
-    pages = {s: (opts.out / f"{MOIS}-pc{s}.html").read_text(encoding="utf-8") for s in ("", ".en", ".de")}
-    attendu = {"": ("aucun modèle estimé", "débits de repli, utilisés seulement quand la durée de l'appel n'est pas mesurée"),
-               ".en": ("no model estimated", "fallback rates, used only when the call duration is not measured"),
-               ".de": ("kein Modell geschätzt", "Ersatzraten, nur verwendet, wenn die Aufrufdauer nicht gemessen wurde")}
-    for suffixe, (vide, repli) in attendu.items():
-        assert "(oc.profil+oc.proxy+oc.local)?" in pages[suffixe]
-        assert vide in pages[suffixe] and repli in pages[suffixe]
+@pytest.mark.skipif(shutil.which("node") is None, reason="node absent")
+@pytest.mark.parametrize("langue", ["fr", "en", "de"])
+def test_page_phrases_story_5_aucun_modele_estime_et_debits_de_repli(tmp_path, langue):
+    """Story 5, page exécutée sous Node : sans modèle estimé, « aucun modèle estimé » et plus de « (0 ... 0) ; 0 % » ;
+    avec un modèle local, les compteurs et les débits « de repli » ; en fr, en et de."""
+    textes = {"fr": ("aucun modèle estimé", "0 profil(s) exact(s), 0 proxy de famille, 1 local",
+                     "débits de repli, utilisés seulement quand la durée de l'appel n'est pas mesurée"),
+              "en": ("no model estimated", None, "fallback rates, used only when the call duration is not measured"),
+              "de": ("kein Modell geschätzt", None, "Ersatzraten, nur verwendet, wenn die Aufrufdauer nicht gemessen wurde")}
+    vide, compteurs, repli = textes[langue]
+    rendus = {}
+    for cas, (ident, provider) in {"local": ("qwen3:4b", "ollama"), "aucun": ("acme/acme-opus-7", "openrouter")}.items():
+        (tmp_path / cas).mkdir()
+        chemin = Base(tmp_path / cas / "opencode.db")
+        opts = options(tmp_path / cas, opencode=une_session(chemin, ident, provider=provider))
+        assert bt.commande_collecte(opts) == 0
+        bilan = json.loads((opts.out / f"{MOIS}-pc.json").read_text(encoding="utf-8"))
+        rendus[cas] = html.unescape(lancer_page(tmp_path / cas, bilan, langue)["p-opencode"])
+    assert vide in rendus["aucun"] and "(0 " not in rendus["aucun"] and "0 %" not in rendus["aucun"]
+    assert repli not in rendus["aucun"]  # pas d'hypothèses locales sans modèle local
+    assert vide not in rendus["local"] and repli in rendus["local"]
+    if compteurs:
+        assert compteurs in rendus["local"]

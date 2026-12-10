@@ -467,6 +467,20 @@ Périmètre : correctifs de la passe 1 (`git diff 4dacf90 e5903c2`). Base à jou
 - Tests : test_impact_opencode, test_mesure_opencode, test_bilan_opencode, test_bilan_tokens : 171 passés après correctif. ruff sur les fichiers touchés : aucune alerte.
 - Complexité : 0 constat.
 
+### Story 5, passe 1 (2026-12-10, SHA revu 8dcad55, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Périmètre : `git show 8dcad55` (doc OpenCode, CHANGELOG, version 0.26.0, phrases de page). Base à jour (master 7367892 ancêtre).
+
+- Important · medium · second avis · corrigé : `mesurer-couts.md`, `bilan-tokens.md`, la skill `bilan-tokens` et le CHANGELOG disaient le PUE/WUE de « l'hébergeur réel, pas du nom ». Le code (`infra_impact`, validé en revue 4a passes 2 et 3) prend le provider s'il est connu, sinon l'éditeur d'après le nom pour Claude et Gemini, sinon le défaut pour un modèle ouvert (vérifié par exécution : `opencode`/`claude-sonnet-4-5` → anthropic, `openrouter`/`gemini-2-5-pro` → google, `opencode`/deepseek, glm, mistral → défaut). Doc réalignée, docstring précisé, code inchangé.
+- Important · medium · second avis · corrigé : le test de la phrase « aucun modèle estimé » cherchait un littéral toujours présent dans le gabarit, sur un modèle local (autre branche). Remplacé par un rendu sous Node (`lancer_page` de `test_bilan_detail`), fr/en/de, pour les deux branches (modèle non estimé, modèle local) ; il échoue sur le gabarit d'avant la story.
+- Nit · low · second avis · corrigé : « gratuit : compté en proxy » ; seul un gratuit au profil exact passe en proxy, un gratuit sans profil ni famille reste non estimé (`mesurer-couts.md`).
+- Nit · low · second avis · corrigé : « connu : le coût est calculé » ; le coût stocké fait foi, le recalcul contrôle.
+- Nit · low · second avis · rejeté : version de couts-session (0.2.2) inchangée et pas d'anomalie si `impact-opencode.json` manque. Le fichier n'est lu que par `scripts/mesure_opencode.py` du kit, pas par le plugin, dont le comportement ne change pas ; un fichier absent rend les alias vides (modèles en proxy ou non estimés, listés dans la couverture) et la section `local` absente donne `non_estime` avec la raison « parametre local », déjà visible.
+- Nit · low · second avis · corrigé : docstring de `collecter_opencode` (« prêtes pour --detail ») ; `--detail` ne reprend que les appels Claude Code (`bd.construire(retenus, …)`).
+- Tag de version : hors périmètre (orchestrateur).
+- Tests : test_impact_opencode, test_bilan_opencode, test_mesure_opencode, test_bilan_i18n, test_bilan_detail, test_v024_skills_et_review (version) : 276 passés ; `claude plugin validate . --strict` : passé.
+- Complexité : 0 constat.
+
 ## Réalisation
 
 ### Story 2 (2026-12-10) : coût et analyse par projet, en revue

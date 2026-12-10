@@ -174,8 +174,8 @@ def base_opencode(valeur: str | Path | None) -> tuple[Path | None, str | None]:
 
 
 def collecter_opencode(base: Path, mois: str, du: str | None, au: str | None) -> tuple[list[dict], dict]:
-    """Lignes OpenCode du mois (UTC) ou de ``du``..``au``, chiffrées (coût stocké, recalcul de contrôle) et prêtes pour
-    ``--detail`` ; ``ErreurOpenCode`` si la base est absente, illisible ou d'un schéma inconnu."""
+    """Lignes OpenCode du mois (UTC) ou de ``du``..``au``, chiffrées (coût stocké, recalcul de contrôle) et
+    complétées des champs de session (``--detail`` ne les reprend pas) ; ``ErreurOpenCode`` si la base est absente, illisible ou d'un schéma inconnu."""
     lignes, infos = mo.collecter(base)
     retenues = [a for a in lignes if dans_periode(a["ts"], mois, du, au)]
     anomalies = Counter(infos["anomalies"])
