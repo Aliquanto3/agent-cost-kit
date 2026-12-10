@@ -214,6 +214,24 @@ def test_parent_agrege_retire_les_enfants(base):
     assert infos["anomalies"] == {"parent_agrege": 1}
 
 
+@pytest.mark.parametrize("fork_agrege", [False, True])
+def test_fork_et_enfants_un_seul_couvert(base, fork_agrege):
+    """Revue passe 2 : fork et enfants tiennent chacun seuls dans le reste, pas ensemble. L'ordre des retraits ne doit
+    pas faire manquer parent_agrege (fork non agrégé) ni retirer à tort les enfants (fork agrégé)."""
+    fork, cout_fork = (120, 2.5) if fork_agrege else (60, 0.5)
+    base.session("p", agg=(10 + 3 + (fork if fork_agrege else 100), 0, 0, 0, 0),
+                 cout=1.0 + (cout_fork if fork_agrege else 2.0), cree=T0 + 5000)
+    base.session("e", agg=(100, 0, 0, 0, 0), cout=2.0, parent="p")
+    base.msg("p", "assistant", data(fork, 0, cost=cout_fork), cree=T0 + 1000)  # hérité du fork
+    base.msg("p", "assistant", data(10, 0, cost=1.0), cree=T0 + 6000)
+    base.msg("e", "assistant", data(100, 0, cost=2.0))
+    out, infos = lignes(base.fini())
+    assert sorted((a["session"], a["ventilation"], a["entree"]) for a in out) == [
+        ("e", "appel", 100), ("p", "appel", 10), ("p", "reste", 3)]
+    attendu = {"message_fork_ignore": 1} if fork_agrege else {"message_fork_ignore": 1, "parent_agrege": 1}
+    assert infos["anomalies"] == attendu
+
+
 def test_parent_non_agrege_garde_son_reste(base):
     base.session("p", agg=(10 + 30, 0, 0, 0, 0), cout=1.0)
     base.session("e", agg=(100, 0, 0, 0, 0), cout=2.0, parent="p")

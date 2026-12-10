@@ -12,7 +12,8 @@ Source : ``$OPENCODE_DB`` ou ``~/.local/share/opencode/opencode.db`` (OpenCode 2
   ``session_v2`` moins (assistant + compaction), bornée à zéro par compteur (``reste_negatif``). ``type`` inconnu :
   anomalie ``type_inconnu``. Si le reste d'un parent couvre les agrégats de ses enfants, ils en sont retirés
   (``parent_agrege``). Un message créé avant la session (fork) n'est pas compté (``message_fork_ignore``), ni comme
-  appel ni dans le reste quand les agrégats l'incluent. Le reste n'est pas un appel (``appels: 0``).
+  appel ni dans le reste quand les agrégats l'incluent (si fork et enfants n'y tiennent pas ensemble, seul le plus
+  gros est retiré). Le reste n'est pas un appel (``appels: 0``).
 - **Normalisation** (format commun de ``mesure_codex``) : ``tokens.input`` EXCLUT déjà le cache, donc ``entree = input``,
   ``lu = cache.read``, ``ecrit_5m = cache.write`` (TTL inconnu : ``ttl_inconnu``), ``sortie = output + reasoning``,
   ``sortie_declaree = output``, ``raisonnement`` gardé à part (sous-ensemble de ``sortie``). ``cout`` : ``data.cost`` tel
@@ -309,6 +310,15 @@ def lire_sessions(base: Path | str, depuis: str | None = None, jusqu_a: str | No
     return retenues, {"anomalies": dict(sorted(anomalies.items())), "version_attendue": VERSION_ATTENDUE}
 
 
+def _couvre(reste: dict, part: dict) -> bool:
+    """``part`` non nul et contenu dans ``reste`` sur chaque compteur et le coût (tolérance flottante sur le coût)."""
+    return any(part.values()) and all(reste[nom] >= part[nom] - (1e-9 if nom == "cout" else 0) for nom in reste)
+
+
+def _moins(reste: dict, part: dict) -> dict:
+    return {nom: max(0 if nom != "cout" else 0.0, reste[nom] - part[nom]) for nom in reste}
+
+
 def _ajouter_restes(sessions: dict, sommes: dict, anomalies: Counter, forks: dict | None = None) -> None:
     """Ligne ``reste`` par session : agrégats - (assistant + compaction), borné à 0 ; enfants retirés d'un parent qui les agrège.
 
@@ -325,16 +335,23 @@ def _ajouter_restes(sessions: dict, sommes: dict, anomalies: Counter, forks: dic
         if any(v < 0 for nom, v in reste.items() if nom != "cout") or reste["cout"] < -1e-9:
             anomalies["reste_negatif"] += 1
         reste = {nom: max(0 if nom != "cout" else 0.0, v) for nom, v in reste.items()}
-        herite = (forks or {}).get(sid)
-        if herite and any(herite.values()) and all(reste[nom] >= herite[nom] - (1e-9 if nom == "cout" else 0) for nom in reste):
-            reste = {nom: max(0 if nom != "cout" else 0.0, reste[nom] - herite[nom]) for nom in reste}
+        herite = (forks or {}).get(sid) or {}
         kids = enfants.get(sid, [])
-        if kids:
-            cumul = {nom: sum(k["agregats"][nom] for k in kids) for nom in COMPTEURS_SESSION}
-            cumul["cout"] = sum(k["cout"] for k in kids)
-            if any(cumul.values()) and all(reste[nom] >= cumul[nom] - (1e-9 if nom == "cout" else 0) for nom in cumul):
-                anomalies["parent_agrege"] += 1
-                reste = {nom: max(0 if nom != "cout" else 0.0, reste[nom] - cumul[nom]) for nom in reste}
+        cumul = {nom: sum(k["agregats"][nom] for k in kids) for nom in COMPTEURS_SESSION}
+        cumul["cout"] = sum(k["cout"] for k in kids)
+        retirer_fork, retirer_enfants = _couvre(reste, herite), bool(kids) and _couvre(reste, cumul)
+        if retirer_fork and retirer_enfants and not _couvre(reste, {nom: herite[nom] + cumul[nom] for nom in cumul}):
+            # chacun tient seul dans le reste, pas les deux : on retire le plus gros, celui qui laisse le plus petit
+            # résidu (sinon un fork non agrégé bloquerait parent_agrege, et inversement)
+            if sum(herite[nom] for nom in COMPTEURS_SESSION) > sum(cumul[nom] for nom in COMPTEURS_SESSION):
+                retirer_enfants = False
+            else:
+                retirer_fork = False
+        if retirer_fork:
+            reste = _moins(reste, herite)
+        if retirer_enfants:
+            anomalies["parent_agrege"] += 1
+            reste = _moins(reste, cumul)
         if any(v for v in reste.values()):
             valeurs = {**{nom: reste[nom] for nom in COMPTEURS_SESSION}, "cout": reste["cout"], "modele": s["modele"],
                        "provider": s["provider"], "agent": s["agent"]}

@@ -340,3 +340,11 @@ Story 1. Pas de rebase : branche empilée sur `feat/0.25.0-agents-tiers` (PR #56
 - Nit · low · second avis 5 · rejeté : la coïncidence numérique qui déclenche `parent_agrege` est l'heuristique prévue par A3 (« reste ≥ somme des enfants »).
 - Nit · low · pyright · corrigé pour `sommes` (flottant dans un dict d'int). Rejeté pour `:183` (`temps` est toujours un dict) et pour les types des arguments de la fixture de test (faux positifs).
 - Complexité : 0 constat (une passe linéaire sur les messages, une boucle par session pour les enfants).
+
+### Passe 2 (2026-12-10, SHA revu 386dc92, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Périmètre : correctifs de la passe 1 (`git diff 5ad339d 386dc92`).
+
+- Important · medium · reviewer · corrigé : retirer le fork avant les enfants faisait manquer `parent_agrege` quand le fork n'est pas agrégé mais tient seul dans le reste (reste = enfants + résidu) : le fork était retiré à tort, les enfants ne tenaient plus et étaient comptés deux fois (mesuré : 60 tokens au lieu de 50). L'ordre inverse casse le cas symétrique. Désormais, si fork et enfants tiennent chacun seuls mais pas ensemble, seul le plus gros (en tokens) est retiré : celui qui laisse le plus petit résidu. Helpers `_couvre` et `_moins`. Test `test_fork_et_enfants_un_seul_couvert` (deux hypothèses ; le cas « fork non agrégé » échouait avant).
+- Vérifié sans constat : `_fini` couvre `cost`, `time.*` et `horodatage_ms` (entier `10**400`, flottant `1e308`) ; `_compteur` rejette déjà les entiers géants avant `int()` ; les colonnes SQLite sont bornées à 64 bits. Aucun double retrait (chaque retrait est conditionné à la couverture du reste courant) ni reste négatif (bornage à 0 après chaque retrait). `appels: 0` du reste : aucun consommateur encore branché (story 1), conforme à `non_ventiles` de Codex.
+- Complexité : 0 constat.
