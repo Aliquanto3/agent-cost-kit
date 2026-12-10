@@ -34,6 +34,7 @@ Usage :
     python mesurer_couts.py --filtre "Banc 6.11"  # agents dont la description contient le motif
     python mesurer_couts.py --vibe               # + sessions Mistral Vibe (voir --vibe ci-dessous)
     python mesurer_couts.py --antigravity        # + sessions Antigravity (voir --antigravity ci-dessous)
+    python mesurer_couts.py --codex             # sessions Codex du projet (seul ; coût en équivalent tarifs API publics)
     python mesurer_couts.py --opencode           # sessions OpenCode du projet (seul : base SQLite, voir mesure_opencode.py)
 
 Sorties : agents.csv, arbres.csv, resume.md dans --out (par défaut ./mesures-couts/), et un
@@ -60,6 +61,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+import mesure_codex as mcx
 import mesure_opencode as mo
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
@@ -976,6 +978,107 @@ def main_opencode(options: argparse.Namespace) -> int:
     return 0
 
 
+def chemin_normalise(chemin: str | Path) -> str:
+    """Chemin comparable entre Windows et POSIX : barres obliques, sans slash final, casse ignorée."""
+    return str(chemin).replace("\\", "/").rstrip("/").casefold()
+
+
+def lignes_codex(appels: list[dict]) -> tuple[list[dict], int]:
+    """Une ligne d'``agents.csv`` par session et par modèle Codex ; ``cout_usd`` vide si le modèle n'est pas tarifé
+    (coût de ``mesure_codex.par_modele``, comme ``bilan_tokens --codex``). Renvoie aussi les tokens non ventilés."""
+    groupes: dict[tuple[str, str], list[dict]] = {}
+    for a in appels:
+        groupes.setdefault((a["session"], a["modele"]), []).append(a)
+    lignes, non_ventiles = [], 0
+    for (session, modele), liste in groupes.items():
+        non_ventiles += sum(a["non_ventiles"] for a in liste)
+        ventiles = [a for a in liste if not a["non_ventiles"]]
+        blocs = mcx.par_modele(ventiles, METHODE_DEFAUT)
+        if not blocs:
+            continue  # seulement des tokens non ventilés : comptés à part, pas de ligne
+        b = blocs[0]
+        contextes = [a["contexte"] for a in ventiles]
+        debut, fin = instant(ventiles[0]["ts"]), instant(ventiles[-1]["ts"])
+        lignes.append({
+            "session": session[:8], "jour": ventiles[0]["ts"][:10], "modele": modele,
+            "description": f"session {session[:8]} (Codex, {modele})"[:60],
+            "appels": b["appels"], "duree_min": round((fin - debut).total_seconds() / 60, 1),
+            "premier_ctx": contextes[0], "pic_ctx": max(contextes), "entree": b["entree"], "ecrit_5m": b["ecrit_5m"],
+            "lu": b["lu"], "sortie": b["sortie"], "raisonnement": b["raisonnement"],
+            "cout_usd": round(sum(b["cout"].values()), 6) if b["cout"] is not None else "",
+        })
+    lignes.sort(key=lambda l: (l["jour"], l["session"], l["modele"]))
+    return lignes, non_ventiles
+
+
+def resume_codex(dossier: Path, projet: Path, lignes: list[dict], infos: dict, non_ventiles: int) -> list[str]:
+    """Écrit resume.md ; renvoie les modèles sans coût (exclus des totaux)."""
+    sans_cout = sorted({l["modele"] for l in lignes if l["cout_usd"] == ""})
+    total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
+    illisibles = infos["anomalies"].get("ligne_illisible", 0)
+    sortie = [f"# Coût des agents Codex : {projet.resolve().name}", "",
+              f"Coût {mcx.LIBELLE_COUT}. Impact environnemental : indispo. (paramètres des modèles OpenAI inconnus, aucun repli sur un profil Claude).", "",
+              "| Modèle | Lignes | Appels | Entrée | Écriture | Lecture | Sortie (dont raisonnement) | Coût (équivalent API) |",
+              "|---|---|---|---|---|---|---|---|"]
+    for modele in sorted({l["modele"] for l in lignes}):
+        g = [l for l in lignes if l["modele"] == modele]
+        cout = "indispo. (sans coût)" if any(l["cout_usd"] == "" for l in g) else f"{sum(l['cout_usd'] for l in g):.4f} $"
+        sortie.append(f"| `{modele}` | {len(g)} | {sum(l['appels'] for l in g)} | {sum(l['entree'] for l in g):,} "
+                      f"| {sum(l['ecrit_5m'] for l in g):,} | {sum(l['lu'] for l in g):,} | {sum(l['sortie'] for l in g):,} "
+                      f"({sum(l['raisonnement'] for l in g):,}) | {cout} |")
+    sortie += ["", f"**Total : {total:.4f} $ (équivalent tarifs API publics)** sur {len(lignes)} lignes (hors modèles sans coût).",
+               "- Impact environnemental : indispo."]
+    if sans_cout:
+        sortie.append(f"- Modèles sans coût (absents de {mcx.GRILLE.name}), exclus des totaux : {', '.join(f'`{m}`' for m in sans_cout)}.")
+    if non_ventiles:
+        sortie.append(f"- {non_ventiles:,} tokens non ventilés (sans détail par catégorie), exclus du coût.")
+    sortie.append(f"- Lignes de journal illisibles ignorées : {illisibles}.")
+    autres = {k: v for k, v in infos["anomalies"].items() if k != "ligne_illisible"}
+    if autres:
+        sortie.append("- Autres anomalies de lecture : " + ", ".join(f"{k} ({v})" for k, v in autres.items()) + ".")
+    (dossier / "resume.md").write_text("\n".join(sortie) + "\n", encoding="utf-8")
+    return sans_cout
+
+
+def main_codex(options: argparse.Namespace) -> int:
+    """``--codex`` : analyse les sessions Codex dont le dossier de travail est ``--projet``, écrit agents.csv et resume.md."""
+    racine = mcx.repertoire_defaut()[0] if options.codex == "" else Path(options.codex)
+    if not racine.is_dir():
+        print(f"Aucun dossier de sessions Codex sous {racine}", file=sys.stderr)
+        return 1
+    appels, infos = mcx.collecter(racine, avec_cwd=True)
+    voulu = chemin_normalise(options.projet.resolve())
+    voulus = {voulu, chemin_normalise(options.projet)}
+    appels = [a for a in appels if a["cwd"] and chemin_normalise(a["cwd"]) in voulus]
+    if options.session:
+        appels = [a for a in appels if any(a["session"].startswith(p) for p in options.session)]
+    lignes, non_ventiles = lignes_codex(appels)
+    motif = re.compile(options.filtre, re.IGNORECASE) if options.filtre else None
+    lignes = [l for l in lignes if not motif or motif.search(l["description"])]
+    if not lignes:
+        print("Aucun agent retenu.", file=sys.stderr)
+        return 1
+    options.out.mkdir(parents=True, exist_ok=True)
+    with (options.out / "agents.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(lignes[0]))
+        writer.writeheader()
+        writer.writerows(lignes)
+    sans_cout = resume_codex(options.out, options.projet, lignes, infos, non_ventiles)
+    print(f"{'session':8} {'jour':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
+    for l in lignes:
+        cout = f"{l['cout_usd']:9.4f}" if l["cout_usd"] != "" else f"{'indispo.':>9}"
+        print(f"{l['session']:8} {l['jour']:10} {l['appels']:6d} {l['duree_min']:6.1f} {l['pic_ctx'] / 1000:5.0f} k {cout}  {l['modele']}")
+    total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
+    print(f"\nTotal : {total:.2f} $ ({mcx.LIBELLE_COUT}) sur {len(lignes)} lignes. Détail : {options.out}/")
+    print("Impact environnemental : indispo.")
+    if sans_cout:
+        print(f"Sans coût (modèle absent de {mcx.GRILLE.name}, exclu des totaux) : {', '.join(sans_cout)}.")
+    illisibles = infos["anomalies"].get("ligne_illisible", 0)
+    if illisibles:
+        print(f"Lignes de journal illisibles ignorées : {illisibles}.")
+    return 0
+
+
 def main() -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
@@ -1016,10 +1119,23 @@ def main() -> int:
         help="analyse les sessions OpenCode du projet (--projet = dossier de la session), à lancer seul ; défaut si --opencode "
         "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact paramétrique des modèles hébergés et formule locale des modèles Ollama",
     )
+    analyseur.add_argument(
+        "--codex",
+        nargs="?",
+        const="",
+        default=None,
+        help="analyse les sessions Codex du projet (--projet = dossier de travail de la session), à lancer seul ; défaut si --codex "
+        "sans valeur : $CODEX_HOME/sessions, sinon ~/.codex/sessions. Coût en équivalent aux tarifs API OpenAI publics (pas la facture "
+        "de l'abonnement), impact indisponible",
+    )
     options = analyseur.parse_args()
+    if options.codex is not None:
+        if options.vibe is not None or options.antigravity is not None or options.opencode is not None:
+            analyseur.error("--codex se lance seul (pas avec --vibe, --antigravity ni --opencode)")
+        return main_codex(options)
     if options.opencode is not None:
         if options.vibe is not None or options.antigravity is not None:
-            analyseur.error("--opencode se lance seul (pas avec --vibe ni --antigravity)")
+            analyseur.error("--opencode se lance seul (pas avec --vibe, --antigravity ni --codex)")
         return main_opencode(options)
     global CARACTERES_PAR_TOKEN
     CARACTERES_PAR_TOKEN = options.car_par_token

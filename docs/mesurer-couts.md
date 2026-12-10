@@ -49,9 +49,19 @@ Trois limites, dites dans `resume.md` :
 
 `bancs/ecologits_ecart.py` vérifie que la méthode `ecologits` reproduit la librairie officielle, `bancs/impactia_ecart.py` que la méthode `impactia` reproduit la branche de la PR #259 (écarts de l'ordre de 1e-16).
 
+### Sessions Codex (`--codex`)
+
+`--codex [dossier]` lit les journaux `rollout-*.jsonl` d'OpenAI Codex : `dossier` s'il est donné, sinon `$CODEX_HOME/sessions`, sinon `~/.codex/sessions`. Même lecture que `bilan_tokens.py --codex` (module `scripts/mesure_codex.py`, appels dédoublonnés, voir [bilan-tokens.md](bilan-tokens.md)). Il se lance seul (erreur avec `--vibe`, `--antigravity` ou `--opencode`) et n'écrit pas `arbres.csv`.
+
+- **Projet** : `--projet` désigne le dossier de travail (`cwd`) de la session Codex ; la comparaison ignore la casse, la différence `\` / `/` et le slash final. Une session sans `cwd` n'est jamais retenue. Le `cwd` ne sert qu'à ce filtre et n'est écrit nulle part.
+- **Sorties** : `agents.csv` a une ligne par session et par modèle, `resume.md` reprend les totaux par modèle.
+- **Coût** : **équivalent aux tarifs API OpenAI publics** (`tarifs-openai.json`, même chiffrage que `bilan_tokens.py --codex`), jamais le montant facturé par l'abonnement Codex. Un modèle absent de la grille a un coût vide (`cout_usd`), exclu des totaux et listé « sans coût » dans `resume.md` et en console.
+- **Impact** : indisponible (« indispo. »), les paramètres des modèles OpenAI étant inconnus ; aucun repli sur un profil Claude ou Opus.
+- **Robustesse** : une ligne de journal mal formée est ignorée et comptée (« Lignes de journal illisibles ignorées : N » dans `resume.md` et en console).
+
 ### Sessions OpenCode (`--opencode`)
 
-`--opencode [base]` lit la base SQLite d'OpenCode (version 2.4.5, schéma interne non public) : `base` si elle est donnée, sinon `$OPENCODE_DB`, sinon `~/.local/share/opencode/opencode.db`. Il se lance seul (erreur avec `--vibe` ou `--antigravity`), `--projet` y désigne le dossier de la session, et il n'écrit pas `arbres.csv`. `agents.csv` a une ligne par session et par ventilation, `resume.md` reprend les totaux, la couverture et les hypothèses. Le bilan mensuel les ajoute avec `bilan_tokens.py --opencode` (voir [bilan-tokens.md](bilan-tokens.md)).
+`--opencode [base]` lit la base SQLite d'OpenCode (version 2.4.5, schéma interne non public) : `base` si elle est donnée, sinon `$OPENCODE_DB`, sinon `~/.local/share/opencode/opencode.db`. Il se lance seul (erreur avec `--vibe`, `--antigravity` ou `--codex`), `--projet` y désigne le dossier de la session, et il n'écrit pas `arbres.csv`. `agents.csv` a une ligne par session et par ventilation, `resume.md` reprend les totaux, la couverture et les hypothèses. Le bilan mensuel les ajoute avec `bilan_tokens.py --opencode` (voir [bilan-tokens.md](bilan-tokens.md)).
 
 - **Appels** : un appel par message `assistant`, une ligne par message `compaction` (`ventilation: compaction`, comptée pour un appel), puis une ligne `reste` par session : les agrégats de la session moins ce que les messages expliquent (`appels: 0`, ses tokens sont comptés, pas un appel). Un reste négatif est borné à zéro et signalé (`reste_negatif`).
 - **Trois états de prix**, d'après le catalogue models.dev que la base garde : **connu** (coût stocké, contrôlé par le recalcul), **gratuit** (prix déclarés à zéro, coût 0 ; pour l'impact, un modèle gratuit qui a le profil exact d'un vrai modèle passe en proxy, un gratuit sans profil ni famille reste non estimé), **absent** (modèle ou catalogue sans prix : coût `null`, exclu des totaux et listé, jamais compté à 0, même si OpenCode a stocké un coût positif, signalé `cout_stocke_ignore`). **Le coût stocké par OpenCode fait foi** pour les prix connus et gratuits ; un recalcul sur le catalogue sert de contrôle et un écart (au-delà de 1e-9) est signalé (`ecart_cout`).
