@@ -879,19 +879,20 @@ def resume_opencode(dossier: Path, projet: Path, lignes: list[dict], blocs: list
         if b["cout"] is None:
             cout, etat = "indispo.", "sans coût"
         else:
-            cout, etat = f"{b['cout_stocke']:.4f} $", "gratuit" if b["gratuit"] else "connu"
+            cout, etat = f"{b['cout_retenu']:.4f} $", "gratuit" if b["gratuit"] else "connu"
         sortie.append(f"| `{b['modele']}` | {b['appels']} | {b['entree']:,} | {b['ecrit_5m']:,} | {b['lu']:,} | {b['sortie']:,} | {cout} | {etat} |")
     sortie += ["", f"**Total : {total:.4f} $** sur {len(lignes)} lignes (hors modèles sans coût)."]
     if sans_cout:
         sortie.append(f"- Modèles sans coût (prix absent du catalogue), exclus des totaux : {', '.join(f'`{m}`' for m in sans_cout)}.")
     if any(b["gratuit"] for b in blocs):
-        sortie.append("- Modèles gratuits (prix déclarés à zéro), comptés dans les totaux à 0 $ : "
+        sortie.append("- Modèles gratuits (prix déclarés à zéro dans le catalogue), comptés dans les totaux au coût stocké : "
                       + ", ".join(f"`{b['modele']}`" for b in blocs if b["gratuit"]) + ".")
     ecarts = sum(b["ecart_cout"] for b in blocs)
     if ecarts:
         sortie.append(f"- {ecarts} ligne(s) dont le coût stocké s'écarte du recalcul au prix actuel du catalogue (le coût stocké fait foi).")
     if any(b["ttl_inconnu"] for b in blocs):
-        sortie.append("- TTL d'écriture du cache inconnu : OpenCode ne le ventile pas, le tarif 5 min est appliqué au recalcul.")
+        sortie.append("- TTL d'écriture du cache inconnu : OpenCode ne le ventile pas ; le recalcul prend le tarif 5 min, "
+                      "à défaut le premier tarif d'écriture du catalogue (celui que retient OpenCode).")
     sortie.append("- La compaction et le reste (tokens facturés que ne porte aucun message : agrégats de session moins messages) "
                   "sont des deltas, sans ventilation par événement.")
     if infos["anomalies"]:
@@ -921,8 +922,9 @@ def main_opencode(options: argparse.Namespace) -> int:
         writer = csv.DictWriter(f, fieldnames=list(lignes[0]))
         writer.writeheader()
         writer.writerows(lignes)
-    retenues = {l["session"] for l in lignes}
-    blocs = mo.par_modele([a for s in sessions if s["id"][:8] in retenues for a in s["appels"]])
+    # Clé (fin d'identifiant, ventilation) : le début (« ses_ » + horodatage) est commun aux sessions d'un même quart d'heure.
+    retenues = {(l["agent"], l["ventilation"]) for l in lignes}
+    blocs = mo.par_modele([a for s in sessions for a in s["appels"] if (s["id"][-8:], a["ventilation"]) in retenues])
     resume_opencode(options.out, options.projet, lignes, blocs, infos)
     print(f"{'session':8} {'agent':8} {'ventil.':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
     for l in lignes:

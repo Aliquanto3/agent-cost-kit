@@ -407,45 +407,45 @@ def _prix(valeur) -> float | None:
     return float(valeur) if _fini(valeur) and valeur >= 0 else None
 
 
-def _duree_ttl_s(cle) -> float:
-    """``5m`` -> 300, ``12h`` -> 43200 ; clé non reconnue : infini (jamais choisie avant une clé reconnue)."""
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)([smhd])", str(cle))
-    return float(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)] if m else math.inf
+def _prix_ecriture(cache) -> float | None:
+    """Prix d'écriture d'un bloc ``cache`` : ``write``, à défaut ``explicit.write`` (comme OpenCode 2.4.5).
+
+    Objet par TTL : ``5m`` s'il existe (convention de la spec, OpenCode ne ventile pas le TTL), sinon la première valeur
+    dans l'ordre du catalogue, celle que retient OpenCode (``{"30m", "12h"}`` -> ``30m``). ``None`` si aucun prix.
+    """
+    if not isinstance(cache, dict):
+        return None
+    explicite = cache.get("explicit")
+    for valeur in (cache.get("write"), explicite.get("write") if isinstance(explicite, dict) else None):
+        if isinstance(valeur, dict):
+            valeur = valeur["5m"] if "5m" in valeur else next(iter(valeur.values()), None)
+        if valeur is not None:
+            return _prix(valeur)
+    return None
 
 
-def _prix_ecriture(valeur) -> float | None:
-    """Prix d'écriture du cache : nombre, ou objet par TTL (``5m`` s'il existe, sinon le TTL le plus court)."""
-    if isinstance(valeur, dict):
-        if not valeur:
-            return None
-        cle = "5m" if "5m" in valeur else min(valeur, key=_duree_ttl_s)
-        return _prix(valeur[cle])
-    return _prix(valeur)
+def _surcharges(cote: dict) -> list[dict]:
+    ov = cote.get("overrides")
+    return [o for o in ov if isinstance(o, dict)] if isinstance(ov, list) else []
 
 
-def _palier(base: dict, contexte: int) -> dict:
-    """``base`` (``price``, ``cache``, ``overrides``) surchargé par le palier de contexte le plus haut atteint."""
-    choisi = None
-    for ov in base.get("overrides") or []:
-        quand = ov.get("when") if isinstance(ov, dict) else None
-        ctx = quand.get("context") if isinstance(quand, dict) and set(quand) == {"context"} else None
-        seuil = ctx.get("gt") if isinstance(ctx, dict) and set(ctx) == {"gt"} else None
-        if _fini(seuil) and contexte > seuil and (choisi is None or seuil > choisi[0]):
-            choisi = (seuil, ov)
-    if choisi is None:
-        return base
-    ov = choisi[1]
-    cache = {**(base.get("cache") if isinstance(base.get("cache"), dict) else {}),
-             **(ov.get("cache") if isinstance(ov.get("cache"), dict) else {})}
-    return {**base, **{k: v for k, v in ov.items() if k in ("price",)}, "cache": cache}
+def _seuil_contexte(ov: dict) -> float | None:
+    """Seuil d'une surcharge dont ``when`` n'a que ``context`` : ``gt``, sinon ``gte`` ; ``None`` pour les autres
+    conditions (``service_tier``, ``batch``, horaires...). OpenCode 2.4.5 lit ``gte`` comme ``gt`` (contexte > seuil)."""
+    quand = ov.get("when")
+    ctx = quand.get("context") if isinstance(quand, dict) and len(quand) == 1 else None
+    seuil = (ctx["gt"] if ctx.get("gt") is not None else ctx.get("gte")) if isinstance(ctx, dict) else None
+    return float(seuil) if _fini(seuil) else None
 
 
 def tarif_modele(cat: dict, provider: str | None, modele: str, contexte: int = 0) -> dict | None:
     """Prix en $/Mtok du modèle chez ce fournisseur (``entree``, ``sortie``, ``lecture``, ``ecriture``), ou ``None`` si absent.
 
-    Absent = fournisseur ou modèle inconnu du catalogue, pas de bloc ``cost.text``, prix d'entrée ou de sortie manquant.
-    Un cache sans prix compte pour 0 (comme la fonction de coût d'OpenCode). Les autres conditions de palier
-    (``service_tier``, ``batch``...) sont ignorées : seul le palier de contexte (``context.gt``) est appliqué.
+    Absent = fournisseur ou modèle inconnu du catalogue, pas de bloc ``cost.text``, unité autre que le token, prix
+    d'entrée ou de sortie manquant. Un cache sans prix compte pour 0. Palier : comme la fonction de coût d'OpenCode
+    2.4.5, les seuils de contexte des deux côtés forment les paliers ; on retient le plus haut seuil strictement dépassé
+    par le contexte, et chaque côté y prend ses surcharges (son prix de base s'il n'en a pas à ce seuil). Le prix
+    ``reasoning`` du catalogue n'est pas lu (OpenCode facture le raisonnement au prix de sortie).
     """
     fournisseur = cat.get(provider) if isinstance(provider, str) and isinstance(cat, dict) else None
     modeles = fournisseur.get("models") if isinstance(fournisseur, dict) else None
@@ -454,13 +454,30 @@ def tarif_modele(cat: dict, provider: str | None, modele: str, contexte: int = 0
     texte = cout.get("text") if isinstance(cout, dict) else None
     if not isinstance(texte, dict) or not isinstance(texte.get("input"), dict) or not isinstance(texte.get("output"), dict):
         return None
-    entree, sortie = _palier(texte["input"], contexte), _palier(texte["output"], contexte)
+    entree, sortie = texte["input"], texte["output"]
+    if entree.get("unit") not in (None, "token") or sortie.get("unit") not in (None, "token"):
+        return None
+    seuils = [s for cote in (entree, sortie) for o in _surcharges(cote) if (s := _seuil_contexte(o)) is not None]
+    palier = max((s for s in seuils if contexte > s), default=None)
     cache = entree.get("cache") if isinstance(entree.get("cache"), dict) else {}
-    p_entree, p_sortie = _prix(entree.get("price")), _prix(sortie.get("price"))
+    brut = {"entree": entree.get("price"), "sortie": sortie.get("price"), "lecture": cache.get("read"),
+            "ecriture": _prix_ecriture(cache)}
+    if palier is not None:
+        for o in _surcharges(entree):
+            if _seuil_contexte(o) == palier:
+                c = o.get("cache") if isinstance(o.get("cache"), dict) else {}
+                brut["entree"] = o["price"] if o.get("price") is not None else brut["entree"]
+                brut["lecture"] = c["read"] if c.get("read") is not None else brut["lecture"]
+                ecriture = _prix_ecriture(c)
+                brut["ecriture"] = ecriture if ecriture is not None else brut["ecriture"]
+        for o in _surcharges(sortie):
+            if _seuil_contexte(o) == palier and o.get("price") is not None:
+                brut["sortie"] = o["price"]
+    p_entree, p_sortie = _prix(brut["entree"]), _prix(brut["sortie"])
     if p_entree is None or p_sortie is None:
         return None
-    return {"entree": p_entree, "sortie": p_sortie, "lecture": _prix(cache.get("read")) or 0.0,
-            "ecriture": _prix_ecriture(cache.get("write")) or 0.0}
+    return {"entree": p_entree, "sortie": p_sortie, "lecture": _prix(brut["lecture"]) or 0.0,
+            "ecriture": brut["ecriture"] or 0.0}
 
 
 def cout_recalcule(ligne: dict, tarif: dict) -> tuple[dict, float]:
@@ -545,6 +562,7 @@ def par_modele(lignes: list[dict]) -> list[dict]:
             "sortie": sum(a["sortie"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
             "tokens_non_ventiles": 0, "cout": cout, "cout_sans_cache": sans_cache, "impact": None, "gratuit": gratuit,
             "cout_stocke": None if absent else round(sum(a["cout_stocke"] or 0.0 for a in liste), 6),
+            "cout_retenu": None if absent else round(sum(a["cout"] for a in liste), 6),  # stocké, sinon recalcul
             "ecart_cout": ecarts, "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
             "statut": mcx.statut(cout, raisons), "tarif": None, "note": f"Coût {LIBELLE_COUT}.",
         })

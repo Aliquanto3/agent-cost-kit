@@ -448,11 +448,12 @@ def test_raisonnement_compte_une_seule_fois_dans_la_sortie(base):
 def test_ttl_inconnu_vaut_5_minutes_et_leve_le_drapeau(base):
     base.session("s1", agg=(0, 0, 0, 0, 3000), cout=0.0)
     base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0))  # écriture {"5m": 2.5, "1h": 4} : le 5 min
-    base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0, model=modele("m-ttl")))  # {"30m": 3, "12h": 5} : le plus court
+    base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0, model=modele("m-ttl")))  # {"12h": 5, "30m": 3} : le premier
     base.msg("s1", "assistant", data(0, 0, 0, 0, 1000, 0.0, model=modele("m-plat")))  # nombre seul
     avec_catalogue(base)
     out, _ = chiffrees(base.fini())
-    assert [a["parts"]["ecriture"] * 1e6 for a in out] == pytest.approx([2500, 3000, 3000])
+    # sans 5m, la première valeur dans l'ordre du catalogue, comme OpenCode 2.4.5 (Object.values(write)[0])
+    assert [a["parts"]["ecriture"] * 1e6 for a in out] == pytest.approx([2500, 5000, 3000])
     assert all(a["ttl_inconnu"] is True for a in out)
 
 
@@ -512,3 +513,68 @@ def test_base_introuvable_message_clair(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", str(tmp_path / "absente.db"), "--out", str(tmp_path / "o")])
     assert mc.main() == 1
     assert "introuvable" in capsys.readouterr().err
+
+
+def tarif(cote_entree, cote_sortie, contexte):
+    cat = {"p": {"models": {"m": {"cost": {"text": {"input": cote_entree, "output": cote_sortie}}}}}}
+    return mo.tarif_modele(cat, "p", "m", contexte)
+
+
+def test_palier_gte_et_seuils_differents_par_cote_comme_opencode():
+    # OpenCode 2.4.5 : gte lu comme gt (contexte > seuil) ; les seuils des deux côtés forment les paliers, le plus haut
+    # dépassé est retenu, et un côté sans surcharge à ce seuil garde son prix de base.
+    entree = {"price": 1, "overrides": [{"when": {"context": {"gte": 200}}, "price": 3}]}
+    sortie = {"price": 4, "overrides": [{"when": {"context": {"gt": 100}}, "price": 8}]}
+    assert (tarif(entree, sortie, 200)["entree"], tarif(entree, sortie, 200)["sortie"]) == (1, 8)
+    assert (tarif(entree, sortie, 201)["entree"], tarif(entree, sortie, 201)["sortie"]) == (3, 4)
+    ignore = {"price": 1, "overrides": [{"when": {"context": {"gt": 10}, "service_tier": {"equals": "priority"}}, "price": 9}]}
+    assert tarif(ignore, {"price": 2}, 50)["entree"] == 1
+
+
+def test_ecriture_explicite_et_unite_autre_que_le_token():
+    entree = {"price": 1, "cache": {"read": 0.1, "explicit": {"read": 0.05, "write": 1.5}}}
+    assert tarif(entree, {"price": 2}, 0)["ecriture"] == 1.5 and tarif(entree, {"price": 2}, 0)["lecture"] == 0.1
+    assert tarif({"price": 0.025, "unit": "character"}, {"price": 0}, 0) is None
+
+
+@pytest.mark.parametrize("overrides", [5, "x", {"a": 1}, [None, 3, {"when": 2}, {"when": {"context": {"gt": "1"}}}]])
+def test_catalogue_malforme_ne_plante_pas(overrides):
+    t = tarif({"price": 1, "overrides": overrides, "cache": {"write": {}}}, {"price": 2, "overrides": overrides}, 10**6)
+    assert t == {"entree": 1.0, "sortie": 2.0, "lecture": 0.0, "ecriture": 0.0}
+
+
+def test_bloc_par_modele_compte_le_recalcul_des_lignes_sans_cout_stocke(base, tmp_path, monkeypatch):
+    base.session("s1aaaaaa-1111", agg=(2000, 0, 0, 0, 0), cout=0.002, dossier="C:/p")  # agrégat sans le coût manquant
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 0, 0, 0, 0, 0.002))
+    base.msg("s1aaaaaa-1111", "assistant", data(1000, 0, 0, 0, 0, None))  # message ancien sans coût : recalcul
+    avec_catalogue(base)
+    chemin = base.fini()
+    mo._decoder_catalogue.cache_clear()
+    sessions, _ = mo.lire_sessions(chemin)
+    lignes = [a for s in sessions for a in s["appels"]]
+    mo.chiffrer(lignes, chemin)
+    (bloc,) = mo.par_modele(lignes)
+    assert bloc["cout_retenu"] == pytest.approx(0.004) and bloc["cout_stocke"] == pytest.approx(0.002)
+    sortie = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", str(chemin), "--projet", "C:/p", "--out", str(sortie)])
+    mo._decoder_catalogue.cache_clear()
+    assert mc.main() == 0
+    resume = (sortie / "resume.md").read_text(encoding="utf-8")
+    assert "| `opencode/m-un` | 2 |" in resume and "| 0.0040 $ | connu |" in resume and "**Total : 0.0040 $**" in resume
+
+
+def test_filtre_par_modele_ne_garde_que_les_lignes_retenues(base, tmp_path, monkeypatch):
+    # Deux sessions au même début d'identifiant (même quart d'heure chez OpenCode) ; le filtre ne retient que les compactions.
+    for sid, nom in (("ses_da12aaaa-un", "m-un"), ("ses_da12bbbb-deux", "m-plat")):
+        base.session(sid, agg=(10, 0, 0, 0, 0), cout=0.0, dossier="C:/p")
+        base.msg(sid, "assistant", data(10, 0, 0, 0, 0, 0.0, model=modele(nom)))
+    base.msg("ses_da12aaaa-un", "compaction", data(0, 0, 0, 0, 0, 0.0, model=modele("m-libre")), cree=T0 + 4000)
+    avec_catalogue(base)
+    chemin = base.fini()
+    mo._decoder_catalogue.cache_clear()
+    sortie = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--opencode", str(chemin), "--projet", "C:/p", "--out", str(sortie),
+                                      "--filtre", "compaction"])
+    assert mc.main() == 0
+    resume = (sortie / "resume.md").read_text(encoding="utf-8")
+    assert "`opencode/m-libre`" in resume and "`opencode/m-un`" not in resume and "`opencode/m-plat`" not in resume
