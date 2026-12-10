@@ -394,8 +394,8 @@
       "\"Output-Token\"]"
     ],
     [
-      "usd(TOTAL.cTot),\"équivalent API\"]",
-      "usd(TOTAL.cTot),\"API-Äquivalent\"]"
+      "TOTAL.prixConnu?usd(TOTAL.cTot):\"—\",\"équivalent API\"]",
+      "TOTAL.prixConnu?usd(TOTAL.cTot):\"—\",\"API-Äquivalent\"]"
     ],
     [
       "\"CO2e estimés\"]",
@@ -592,6 +592,14 @@
     [
       "'<p class=\"hint\">Aucune recommandation ne se déclenche sur cette période.</p>'",
       "'<p class=\"hint\">In diesem Zeitraum greift keine Empfehlung.</p>'"
+    ],
+    [
+      "Tarif public absent pour ${tok(p.tokens)} tokens",
+      "Kein öffentlicher Tarif für ${tok(p.tokens)} Token"
+    ],
+    [
+      "Impact non estimé pour ${tok(i.tokens)} tokens",
+      "Umweltwirkung nicht geschätzt für ${tok(i.tokens)} Token"
     ]
   ],
   "autorises": [

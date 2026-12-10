@@ -32,7 +32,8 @@ Usage :
     python mesurer_couts.py                      # projet = dossier courant, toutes les sessions
     python mesurer_couts.py --projet C:/chemin/du/depot --session 3add3916 --out mesures/
     python mesurer_couts.py --filtre "Banc 6.11"  # agents dont la description contient le motif
-    python mesure_couts.py --vibe               # + sessions Mistral Vibe (voir --vibe ci-dessous)
+    python mesurer_couts.py --vibe               # + sessions Mistral Vibe (voir --vibe ci-dessous)
+    python mesurer_couts.py --antigravity        # + sessions Antigravity (voir --antigravity ci-dessous)
 
 Sorties : agents.csv, arbres.csv, resume.md dans --out (par défaut ./mesures-couts/), et un
 tableau par agent sur la sortie standard. Aucun contenu de transcription n'est recopié, sauf la
@@ -55,7 +56,7 @@ import re
 import statistics
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Prix et coefficients EcoLogits : une seule table, plugins/couts-session/donnees/tarifs.json
@@ -92,8 +93,12 @@ DUREE_VIE_S = _ECO["duree_vie_s"]
 # Fabrication : (kgCO2e, MJ, kgSbe) du serveur sans GPU et d'un GPU H100.
 FAB_SERVEUR = tuple(_ECO["fabrication_serveur"].values())
 FAB_GPU = tuple(_ECO["fabrication_gpu"].values())
-PUE = tuple(_ECO["pue"])  # Anthropic
-WUE_SITE = tuple(_ECO["wue_site_l_par_kwh"])  # L/kWh, Anthropic
+PUE = tuple(_ECO["pue"])  # Anthropic (défaut)
+WUE_SITE = tuple(_ECO["wue_site_l_par_kwh"])  # L/kWh, Anthropic (défaut)
+FOURNISSEURS = {
+    k: (tuple(v["pue"]), tuple(v["wue_site_l_par_kwh"]))
+    for k, v in _ECO.get("fournisseurs", {}).items()
+}
 # Mix électrique par kWh : (kgCO2e, MJ d'énergie primaire, kgSbe, L d'eau).
 MIX = {k: tuple(v.values()) for k, v in _ECO["mix"].items()}
 MIX_DEFAUT = _ECO["mix_par_defaut"]
@@ -128,24 +133,51 @@ def famille(modele: str) -> str | None:
     return next((nom for nom in PRIX_FAMILLES if nom in modele), None)
 
 
+def famille_modele(modele: str) -> str:
+    """Étiquette de regroupement pour l'affichage : famille connue, sinon préfixe tarifaire, sinon identifiant."""
+    fam = famille(modele)
+    if fam is not None:
+        return fam
+    candidats = [cle for cle in PRIX_MODELES if prefixe(modele, cle)]
+    if candidats:
+        return max(candidats, key=len)
+    return modele
+
+
+def fournisseur(modele: str) -> str:
+    """Fournisseur d'infrastructure pour le PUE/WUE EcoLogits."""
+    bas = modele.lower()
+    if "gemini" in bas:
+        return "google"
+    if "mistral" in bas:
+        return "mistral"
+    return "anthropic"
+
+
+def pue_wue(modele: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    return FOURNISSEURS.get(fournisseur(modele), (PUE, WUE_SITE))
+
+
 def prefixe(modele: str, cle: str) -> bool:
     """``cle`` préfixe ``modele`` sans couper un numéro : claude-opus-4-5 couvre claude-opus-4-5-20251101
     et claude-opus-4-5[1m], pas claude-opus-4-50."""
     return modele.startswith(cle) and not modele[len(cle) : len(cle) + 1].isdigit()
 
 
-def prix(modele: str) -> dict:
+def prix(modele: str, *, strict: bool = True) -> dict | None:
     """Tarif du modèle : plus long préfixe de l'identifiant, sinon repli par famille.
 
-    Un modèle sans tarif ni famille connue fait échouer la mesure (SystemExit) : jamais de repli
-    silencieux sur la famille par défaut, qui facturerait un modèle inconnu au prix du plus cher
-    (cas constaté : les modèles Mistral Vibe tombaient sur le tarif fable, ~11x trop cher).
+    Si ``strict`` est vrai (défaut), un modèle sans tarif ni famille connue fait échouer la mesure
+    (SystemExit) : jamais de repli silencieux sur la famille par défaut. Si ``strict`` est faux
+    (option sobre, ex. modèles preview sans tarif public), renvoie ``None``.
     """
     candidats = [cle for cle in PRIX_MODELES if prefixe(modele, cle)]
     if candidats:
         return PRIX_MODELES[max(candidats, key=len)]
     fam = famille(modele)
     if fam is None:
+        if not strict:
+            return None
         sys.exit(
             f"Tarif inconnu pour le modèle '{modele}' : ajoutez-le dans "
             "plugins/couts-session/donnees/tarifs.json (prix.modeles, ou prix.familles pour un repli), "
@@ -271,50 +303,59 @@ def dedoublonner(agents: list[tuple]) -> tuple[list[tuple], int]:
     return resultat, doublons
 
 
-def parametres(modele: str) -> tuple[float, float, float, float]:
-    """(total_min, total_max, actif_min, actif_max) en milliards de paramètres."""
-    candidats = [cle for cle in PARAMETRES if modele.startswith(cle)]
+def parametres(modele: str) -> tuple[float, float, float, float] | None:
+    """(total_min, total_max, actif_min, actif_max) en milliards de paramètres, ou ``None`` si absent d'EcoLogits."""
+    candidats = [cle for cle in PARAMETRES if prefixe(modele, cle)]
     if candidats:
         return PARAMETRES[max(candidats, key=len)]
-    return PARAMETRES_FAMILLE.get(famille(modele) or "", PARAMETRES_FAMILLE[FAMILLE_PAR_DEFAUT])
+    return PARAMETRES_FAMILLE.get(famille(modele) or "")
 
 
-def ttft(modele: str) -> float:
-    """TTFT médian (s) : plus long préfixe de l'identifiant, sinon famille, sinon famille par défaut."""
-    candidats = [cle for cle in TTFT if modele.startswith(cle)]
+def ttft(modele: str) -> float | None:
+    """TTFT médian (s) : plus long préfixe de l'identifiant, sinon famille connue, sinon ``None``."""
+    candidats = [cle for cle in TTFT if prefixe(modele, cle)]
     if candidats:
         return TTFT[max(candidats, key=len)]
-    return TTFT_FAMILLE.get(famille(modele) or "", TTFT_FAMILLE[FAMILLE_PAR_DEFAUT])
+    return TTFT_FAMILLE.get(famille(modele) or "")
 
 
 def impact(
     modele: str, sortie: float, mix: str = MIX_DEFAUT, *, entree: float = 0, lu: float = 0, appels: float = 0,
     methode: str = METHODE_DEFAUT,
-) -> dict[str, dict[str, float]]:
-    """Impact de ``appels`` appels de ``modele`` : {grandeur: {"min", "max"}}.
+) -> dict[str, dict[str, float]] | None:
+    """Impact de ``appels`` appels de ``modele`` : {grandeur: {"min", "max"}}, ou ``None`` si non estimable.
 
     ``sortie`` : tokens générés ; ``entree`` : entrée fraîche + écriture du cache (prefill complet) ;
     ``lu`` : lecture du cache (0 en borne basse, prefill complet en borne haute). ``entree``, ``lu`` et
     ``appels`` ne servent qu'à la méthode impactia ; ``ecologits`` ne compte que la sortie.
     Énergie en Wh, GWP en gCO2e, eau en L, énergie primaire en MJ, ADPe en mgSbe. Grandeurs
     linéaires en chaque argument : on peut donc sommer les tokens et les appels avant d'appeler.
+    Renvoie ``None`` (aucun repli silencieux sur opus) si le modèle est absent des tables EcoLogits
+    (ou sans TTFT en méthode ``impactia``).
     """
     if methode not in METHODES:
         raise ValueError(f"méthode inconnue : {methode}")
+    params = parametres(modele)
+    if params is None:
+        return None
+    t_min, t_max, a_min, a_max = params
+    impactia = methode == "impactia"
+    ttft_val = ttft(modele) if impactia else 0.0
+    if impactia and ttft_val is None:
+        return None
     gwp_kwh, pe_kwh, adpe_kwh, wue_mix = MIX[mix]
-    t_min, t_max, a_min, a_max = parametres(modele)
     alpha, beta, gamma = GPU_ENERGIE
     la, lb, lg = GPU_LATENCE
-    impactia = methode == "impactia"
+    pue_bornes, wue_bornes = pue_wue(modele)
     # Prefill (PR #259, llm.py l. 105-144). En ecologits, les zéros ajoutés laissent le calcul identique bit à bit.
-    coef = PREFILL_COEF * ttft(modele) / PREFILL_TTFT_REF if impactia else 0.0
+    coef = PREFILL_COEF * ttft_val / PREFILL_TTFT_REF if impactia else 0.0
     ordonnee = PREFILL_ORDONNEE * appels if impactia else 0.0
     prefill = {"min": coef * entree + ordonnee, "max": coef * (entree + lu) + ordonnee}
     reseau_w = RESEAU_W if impactia else 0.0
     resultat: dict[str, dict[str, float]] = {}
     for borne, total, actif, pue, wue in (
-        ("min", t_min, a_min, PUE[0], WUE_SITE[0]),
-        ("max", t_max, a_max, PUE[1], WUE_SITE[1]),
+        ("min", t_min, a_min, pue_bornes[0], wue_bornes[0]),
+        ("max", t_max, a_max, pue_bornes[1], wue_bornes[1]),
     ):
         f_energie = alpha * math.exp(beta * LOT) * actif + gamma
         duree = sortie * (la * actif + lb * LOT + lg) + prefill[borne]
@@ -342,7 +383,11 @@ def impact(
 
 
 def impact_appels(liste: list[dict], mix: str, methode: str = METHODE_DEFAUT) -> dict[str, dict[str, float]]:
-    """Somme des impacts d'une liste d'appels (sortie réestimée ; entrée et cache selon la méthode)."""
+    """Somme des impacts d'une liste d'appels (sortie réestimée ; entrée et cache selon la méthode).
+
+    Les modèles absents d'EcoLogits (``impact(...) is None``) sont ignorés ici ; ``impact_non_estime``
+    donne leurs volumes exacts.
+    """
     tokens: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0])  # sortie, entrée + écriture, lecture, appels
     for a in liste:
         t = tokens[a["modele"]]
@@ -352,10 +397,38 @@ def impact_appels(liste: list[dict], mix: str, methode: str = METHODE_DEFAUT) ->
         t[3] += 1
     total = {g: {"min": 0.0, "max": 0.0} for g in GRANDEURS}
     for modele, (n, entree, lu, nb) in tokens.items():
-        for g, bornes in impact(modele, n, mix, entree=entree, lu=lu, appels=nb, methode=methode).items():
+        calcule = impact(modele, n, mix, entree=entree, lu=lu, appels=nb, methode=methode)
+        if calcule is None:
+            continue
+        for g, bornes in calcule.items():
             for b in ("min", "max"):
                 total[g][b] += bornes[b]
     return total
+
+
+def impact_non_estime(liste: list[dict], methode: str = METHODE_DEFAUT) -> dict:
+    """Volumes d'appels et de tokens dont l'impact environnemental n'a pas pu être estimé."""
+    appels_n = entree = lu = sortie = 0
+    modeles: set[str] = set()
+    cache: dict[str, bool] = {}
+    for a in liste:
+        m = a["modele"]
+        if m not in cache:
+            cache[m] = impact(m, 0, methode=methode) is not None
+        if not cache[m]:
+            appels_n += 1
+            entree += a["entree"] + a["ecrit_5m"] + a["ecrit_1h"]
+            lu += a["lu"]
+            sortie += a["sortie"]
+            modeles.add(m)
+    return {
+        "appels": appels_n,
+        "entree": entree,
+        "lu": lu,
+        "sortie": sortie,
+        "tokens": entree + lu + sortie,
+        "modeles": sorted(modeles),
+    }
 
 
 def fourchette(bas: float, haut: float, chiffres: int = 2) -> str:
@@ -369,8 +442,14 @@ def fourchette(bas: float, haut: float, chiffres: int = 2) -> str:
 
 
 def hors_liste(modeles) -> list[str]:
-    """Identifiants sans entrée dans PARAMETRES : leurs paramètres viennent de la famille."""
-    return sorted({m for m in modeles if not any(m.startswith(cle) for cle in PARAMETRES)})
+    """Identifiants sans entrée dans PARAMETRES mais couverts par repli de famille connue."""
+    return sorted(
+        {
+            m
+            for m in modeles
+            if not any(prefixe(m, cle) for cle in PARAMETRES) and parametres(m) is not None
+        }
+    )
 
 
 def replis_opus(modeles, table: dict, familles: dict) -> list[str]:
@@ -381,11 +460,13 @@ def replis_opus(modeles, table: dict, familles: dict) -> list[str]:
     })
 
 
-def couts(liste: list[dict], compter: set[str] | None = None) -> dict:
+def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bool = True) -> dict:
     """Coût réel, expirations et contrefactuel avec l'autre TTL.
 
     ``compter`` : les message.id à compter (défaut : tous). Les autres appels de ``liste`` (recopiés d'une
     autre session) ne coûtent rien ici mais servent de précédent pour la pause et le contexte.
+    Pour les appels Antigravity (ou si ``strict_prix=False``), un modèle sans tarif public n'échoue pas :
+    il est comptabilisé dans ``non_chiffres``.
     """
     total: dict[str, float] = defaultdict(float)
     expirations = 0
@@ -393,19 +474,30 @@ def couts(liste: list[dict], compter: set[str] | None = None) -> dict:
     contrefactuel = 0.0
     precedent = None
     ctx_precedent = 0
+    nc_appels = nc_entree = nc_lu = nc_sortie = 0
+    nc_modeles: set[str] = set()
     for a in liste:
-        tarif = prix(a["modele"])
-        p_entree, p_sortie, p_lu = tarif["entree"], tarif["sortie"], tarif["lecture"]
-        ecriture = tarif.get("ecriture_cache", ECRITURE)  # Mistral : pas de surcoût d'écriture de cache
-        ttl = "1h" if a["ecrit_1h"] > a["ecrit_5m"] else "5m"
-        autre = "5m" if ttl == "1h" else "1h"
+        tarif = prix(a["modele"], strict=strict_prix and a.get("source") != "antigravity")
         ecrit = a["ecrit_5m"] + a["ecrit_1h"]
         ctx = a["entree"] + ecrit + a["lu"]
-        long = tarif.get("long_contexte")
         if compter is not None and a["id"] not in compter:
             precedent = a
             ctx_precedent = ctx + a["sortie"]
             continue
+        if tarif is None:
+            nc_appels += 1
+            nc_entree += a["entree"] + ecrit
+            nc_lu += a["lu"]
+            nc_sortie += a["sortie"]
+            nc_modeles.add(a["modele"])
+            precedent = a
+            ctx_precedent = ctx + a["sortie"]
+            continue
+        p_entree, p_sortie, p_lu = tarif["entree"], tarif["sortie"], tarif["lecture"]
+        ecriture = tarif.get("ecriture_cache", ECRITURE)  # Mistral / Gemini : pas de surcoût d'écriture de cache
+        ttl = "1h" if a["ecrit_1h"] > a["ecrit_5m"] else "5m"
+        autre = "5m" if ttl == "1h" else "1h"
+        long = tarif.get("long_contexte")
         if long and ctx > long["seuil_tokens"]:
             p_entree, p_sortie, p_lu = (p * long["facteur"] for p in (p_entree, p_sortie, p_lu))
         if a.get("geo") == "us" and tarif.get("geo_us", True):
@@ -437,6 +529,14 @@ def couts(liste: list[dict], compter: set[str] | None = None) -> dict:
         "expirations": expirations,
         "reecriture": reecriture,
         "contrefactuel": contrefactuel,
+        "non_chiffres": {
+            "appels": nc_appels,
+            "entree": nc_entree,
+            "lu": nc_lu,
+            "sortie": nc_sortie,
+            "tokens": nc_entree + nc_lu + nc_sortie,
+            "modeles": sorted(nc_modeles),
+        },
     }
 
 
@@ -562,6 +662,112 @@ def agents_vibe(racine: Path, sessions: list[str] | None = None):
         yield session, "MAIN", None, {"agentType": "MAIN", "description": f"{titre} (Vibe)", "spawnDepth": 0}, liste
 
 
+ANTIGRAVITY_TYPES = ("PLANNER_RESPONSE", "CHECKPOINT")
+
+
+def appels_antigravity(dossier_conv: Path) -> list[dict]:
+    """Appels d'une conversation Antigravity : ``<conv>/.system_generated/logs/transcript.jsonl``.
+
+    Sémantique vérifiée sur les transcriptions locales :
+    - ``input_tokens`` est l'entrée fraîche (hors cache), comme Claude Code ;
+    - ``cache_read_tokens`` est la lecture du cache implicite (aucun surcoût d'écriture) ;
+    - ``output_tokens`` inclut déjà la réflexion interne (pas de réestimation par caractères) ;
+    - les étapes ``CHECKPOINT`` (compaction) n'ont pas de champ ``model`` : elles héritent du
+      dernier modèle vu dans la conversation (ou du premier modèle de la conversation à défaut).
+    """
+    chemin = dossier_conv / ".system_generated" / "logs" / "transcript.jsonl"
+    try:
+        if not chemin.is_file():
+            return []
+        # utf-8-sig : un BOM ne rend pas la première ligne illisible ; errors="replace" : un octet
+        # invalide n'abîme que sa ligne au lieu d'arrêter toute la mesure (Claude Code compris).
+        lignes_brutes = chemin.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError as erreur:
+        print(f"Antigravity : {chemin} illisible ({erreur}), conversation ignorée.", file=sys.stderr)
+        return []
+    entrees: list[dict] = []
+    ignorees = 0
+    for ligne in lignes_brutes:
+        if not ligne.strip():
+            continue
+        try:
+            obj = json.loads(ligne)
+        except ValueError:
+            ignorees += 1
+            continue
+        if not isinstance(obj, dict):
+            ignorees += 1
+            continue
+        if obj.get("type") not in ANTIGRAVITY_TYPES:
+            continue
+        ts = obj.get("created_at")
+        try:
+            if not isinstance(ts, str) or not ts:
+                raise ValueError("created_at absent")
+            moment = instant(ts)
+            entree, lu, sortie = (int(obj.get(cle) or 0) for cle in ("input_tokens", "cache_read_tokens", "output_tokens"))
+        except (TypeError, ValueError):
+            ignorees += 1
+            continue
+        if min(entree, lu, sortie) < 0:
+            ignorees += 1
+            continue
+        if entree + lu + sortie <= 0:
+            continue
+        if moment.tzinfo is None:  # heure sans fuseau : UTC, pour pouvoir la trier avec les autres sources
+            ts = moment.replace(tzinfo=UTC).isoformat()
+        entrees.append({**obj, "created_at": ts, "input_tokens": entree, "cache_read_tokens": lu, "output_tokens": sortie})
+    if ignorees:
+        print(f"Antigravity : {ignorees} ligne(s) mal formée(s) ignorée(s) dans {chemin}.", file=sys.stderr)
+    if not entrees:
+        return []
+    premier_modele = next((str(e["model"]) for e in entrees if e.get("model")), None)
+    dernier_modele: str | None = None
+    resultat = []
+    for idx, obj in enumerate(entrees):
+        if obj.get("model"):
+            modele = str(obj["model"])
+            dernier_modele = modele
+        else:
+            modele = dernier_modele or premier_modele or "antigravity-checkpoint"
+        sortie = int(obj.get("output_tokens") or 0)
+        step = obj.get("step_index", idx)
+        resultat.append(
+            {
+                "id": f"antigravity-{dossier_conv.name}-{step}",
+                "fam": famille_modele(modele),
+                "modele": modele,
+                "geo": None,
+                "source": "antigravity",
+                "ts": str(obj["created_at"]),
+                "entree": int(obj.get("input_tokens") or 0),
+                "ecrit_5m": 0,
+                "ecrit_1h": 0,
+                "lu": int(obj.get("cache_read_tokens") or 0),
+                "sortie_declaree": sortie,
+                "sortie": sortie,
+            }
+        )
+    return sorted(resultat, key=lambda a: instant(a["ts"]))
+
+
+def agents_antigravity(racine: Path, sessions: list[str] | None = None):
+    """Conversations Antigravity sous ``racine`` (défaut ``~/.gemini/antigravity/brain``).
+
+    Chaque conversation (principale ou sous-agent) ayant un ``transcript.jsonl`` produit une ligne
+    « MAIN », sans recopier de contenu de transcription dans la description.
+    """
+    for dossier in sorted(p for p in racine.iterdir() if p.is_dir()):
+        session = dossier.name
+        if sessions and not any(session.startswith(s) for s in sessions):
+            continue
+        liste = appels_antigravity(dossier)
+        if not liste:
+            continue
+        chemin = dossier / ".system_generated" / "logs" / "transcript.jsonl"
+        yield session, "MAIN", chemin, {"agentType": "MAIN", "description": f"session {session[:8]} (Antigravity)", "spawnDepth": 0}, liste
+
+
 def mediane(valeurs):
     valeurs = [v for v in valeurs if v is not None and v != ""]
     return statistics.median(valeurs) if valeurs else 0
@@ -625,15 +831,26 @@ def main() -> int:
         default=None,
         help="mesure aussi les sessions Mistral Vibe sous ce dossier (défaut si --vibe sans valeur : ~/.vibe/logs/session/unified)",
     )
+    analyseur.add_argument(
+        "--antigravity",
+        type=Path,
+        nargs="?",
+        const=Path.home() / ".gemini" / "antigravity" / "brain",
+        default=None,
+        help="mesure aussi les sessions Antigravity sous ce dossier (défaut si --antigravity sans valeur : ~/.gemini/antigravity/brain)",
+    )
     options = analyseur.parse_args()
     global CARACTERES_PAR_TOKEN
     CARACTERES_PAR_TOKEN = options.car_par_token
     dossier = dossier_transcriptions(options.projet, options.racine)
-    if options.vibe is None and not dossier.is_dir():
+    if options.vibe is None and options.antigravity is None and not dossier.is_dir():
         print(f"Aucune transcription sous {dossier}", file=sys.stderr)
         return 1
     if options.vibe is not None and not options.vibe.is_dir():
         print(f"Aucun dossier de sessions Vibe sous {options.vibe}", file=sys.stderr)
+        return 1
+    if options.antigravity is not None and not options.antigravity.is_dir():
+        print(f"Aucun dossier de sessions Antigravity sous {options.antigravity}", file=sys.stderr)
         return 1
     motif = re.compile(options.filtre, re.IGNORECASE) if options.filtre else None
     options.out.mkdir(parents=True, exist_ok=True)
@@ -641,22 +858,37 @@ def main() -> int:
     par_modele: dict = defaultdict(lambda: {g: {"min": 0.0, "max": 0.0} for g in GRANDEURS})
     identifiants: set[str] = set()
     retenus = []
-    for session, ident, chemin, meta in agents_du_projet(dossier, options.session):
-        if motif and not motif.search(str(meta.get("description", ""))):
-            continue
-        liste = appels(chemin)
-        if liste:
-            retenus.append((session, ident, chemin, meta, liste))
+    if dossier.is_dir():
+        for session, ident, chemin, meta in agents_du_projet(dossier, options.session):
+            if motif and not motif.search(str(meta.get("description", ""))):
+                continue
+            liste = appels(chemin)
+            if liste:
+                retenus.append((session, ident, chemin, meta, liste))
     if options.vibe is not None:
         for session, ident, chemin, meta, liste in agents_vibe(options.vibe, options.session):
             if motif and not motif.search(str(meta.get("description", ""))):
                 continue
             if liste:
                 retenus.append((session, ident, chemin, meta, liste))
+    if options.antigravity is not None:
+        for session, ident, chemin, meta, liste in agents_antigravity(options.antigravity, options.session):
+            if motif and not motif.search(str(meta.get("description", ""))):
+                continue
+            if liste:
+                retenus.append((session, ident, chemin, meta, liste))
     retenus, doublons = dedoublonner(retenus)
+    appels_comptes: list[dict] = []
+    non_chiffres_total = {"appels": 0, "entree": 0, "lu": 0, "sortie": 0, "tokens": 0, "modeles": set()}
     for session, ident, chemin, meta, liste, tous in retenus:
         description = str(meta.get("description", ""))
         c = couts(tous, {a["id"] for a in liste})
+        nc = c["non_chiffres"]
+        if nc["appels"]:
+            for k in ("appels", "entree", "lu", "sortie", "tokens"):
+                non_chiffres_total[k] += nc[k]
+            non_chiffres_total["modeles"].update(nc["modeles"])
+        appels_comptes.extend(liste)
         imp = impact_appels(liste, options.mix, options.methode)
         identifiants |= {a["modele"] for a in liste}
         est_main = ident == "MAIN"
@@ -756,10 +988,14 @@ def main() -> int:
             writer = csv.DictWriter(f, fieldnames=list(lignes_arbres[0]))
             writer.writeheader()
             writer.writerows(lignes_arbres)
+    non_estimes = impact_non_estime(appels_comptes, options.methode)
+    non_chiffres = {**non_chiffres_total, "modeles": sorted(non_chiffres_total["modeles"])}
+    tokens_total = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] + a["sortie"] for a in appels_comptes)
     resume(options.out, options.projet, lignes, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
-           bool(options.session or options.filtre), options.methode,
-           replis_opus(identifiants, PARAMETRES, PARAMETRES_FAMILLE),
-           replis_opus(identifiants, TTFT, TTFT_FAMILLE))
+           bool(options.session or options.filtre), options.methode, non_estimes=non_estimes, non_chiffres=non_chiffres,
+           tokens_total=tokens_total,
+           replis_params=replis_opus(identifiants, PARAMETRES, PARAMETRES_FAMILLE),
+           replis_ttft=replis_opus(identifiants, TTFT, TTFT_FAMILLE))
     # Tableau par agent sur la sortie standard.
     print(f"{'session':8} {'agent':8} {'modèle':7} {'appels':>6} {'min':>6} {'1er ctx':>8} {'pic':>7} {'exp':>3} {'coût $':>8} {'gCO2e':>11}  description")
     for l in lignes:
@@ -775,6 +1011,18 @@ def main() -> int:
         f"Impact ({NOM_METHODE[options.methode]}, mix {options.mix}) : {fourchette(gwp_bas, gwp_haut, 0)} gCO2e, "
         f"{fourchette(nrj_bas, nrj_haut, 0)} Wh, {fourchette(eau_bas, eau_haut, 1)} L d'eau. Détail : {options.out}/"
     )
+    if non_chiffres["tokens"]:
+        part_nc = f" ({non_chiffres['tokens'] / tokens_total:.1%})" if tokens_total else ""
+        print(
+            f"Coût non chiffré (tarif public absent) : {non_chiffres['tokens']:,} tokens{part_nc} sur "
+            f"{non_chiffres['appels']} appels ({', '.join(non_chiffres['modeles'])})."
+        )
+    if non_estimes["tokens"]:
+        part_ne = f" ({non_estimes['tokens'] / tokens_total:.1%})" if tokens_total else ""
+        print(
+            f"Impact non estimé (absent d'EcoLogits) : {non_estimes['tokens']:,} tokens{part_ne} sur "
+            f"{non_estimes['appels']} appels ({', '.join(non_estimes['modeles'])})."
+        )
     return 0
 
 
@@ -791,8 +1039,8 @@ MISE_EN_GARDE_ENTREE = {
 
 def resume(
     dossier: Path, projet: Path, lignes: list[dict], arbres: list[dict], par_modele: dict, mix: str, replis: list[str] | None = None, doublons: int = 0,
-    partiel: bool = False, methode: str = METHODE_DEFAUT,
-    replis_params: list[str] | None = None, replis_ttft: list[str] | None = None,
+    partiel: bool = False, methode: str = METHODE_DEFAUT, *, non_estimes: dict | None = None, non_chiffres: dict | None = None,
+    tokens_total: int = 0, replis_params: list[str] | None = None, replis_ttft: list[str] | None = None,
 ) -> None:
     sous = [l for l in lignes if l["type"] != "MAIN"]
     main_ = [l for l in lignes if l["type"] == "MAIN"]
@@ -905,6 +1153,18 @@ def resume(
         sortie.append(
             "- TTFT inconnu (méthode ImpactIA), prefill estimé avec le TTFT d'Opus : "
             + ", ".join(f"`{m}`" for m in replis_ttft) + "."
+        )
+    if non_chiffres and non_chiffres.get("tokens"):
+        part_nc = f" ({non_chiffres['tokens'] / tokens_total:.1%} des tokens)" if tokens_total else ""
+        sortie.append(
+            f"- Coût non chiffré (tarif public absent) : {non_chiffres['tokens']:,} tokens{part_nc} sur "
+            f"{non_chiffres['appels']} appels : " + ", ".join(f"`{m}`" for m in non_chiffres["modeles"]) + "."
+        )
+    if non_estimes and non_estimes.get("tokens"):
+        part_ne = f" ({non_estimes['tokens'] / tokens_total:.1%} des tokens)" if tokens_total else ""
+        sortie.append(
+            f"- Impact environnemental non estimé (modèles absents d'EcoLogits) : {non_estimes['tokens']:,} tokens{part_ne} sur "
+            f"{non_estimes['appels']} appels : " + ", ".join(f"`{m}`" for m in non_estimes["modeles"]) + "."
         )
     (dossier / "resume.md").write_text("\n".join(sortie) + "\n", encoding="utf-8")
 
