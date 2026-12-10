@@ -481,6 +481,16 @@ Périmètre : `git show 8dcad55` (doc OpenCode, CHANGELOG, version 0.26.0, phras
 - Tests : test_impact_opencode, test_bilan_opencode, test_mesure_opencode, test_bilan_i18n, test_bilan_detail, test_v024_skills_et_review (version) : 276 passés ; `claude plugin validate . --strict` : passé.
 - Complexité : 0 constat.
 
+### Story 5, passe 2 (2026-12-10, SHA revu 278b2e1, CI absente : branche non poussée, consigne de l'orchestrateur ; tests ciblés locaux)
+
+Périmètre : `git diff 8dcad55 278b2e1` (correctifs de la passe 1).
+
+- Important · medium · reviewer · corrigé : la phrase de la passe 1 « un modèle ouvert (Mistral, GLM, DeepSeek, Qwen…) prend le défaut » est fausse pour Qwen. `mesurer_couts.fournisseur` renvoie `google` pour « gemini », `mistral` (donc défaut ici) pour mistral, deepseek, glm, vibe, et `anthropic` pour tout autre nom ; vérifié par exécution de `infra_impact` : `opencode`/`qwen3-coder`, `openrouter`/`llama-4`, `opencode`/`gpt-5`, `opencode`/`kimi-k2` donnent `anthropic`. Doc (`mesurer-couts.md`, `bilan-tokens.md`, skill, CHANGELOG) et docstring réalignés sur ce comportement, code inchangé.
+- Pre-existing · low · reviewer · reporté : un modèle non-Claude, non-Gemini chez un hébergeur inconnu (GPT, Qwen, Llama, Kimi) prend le PUE/WUE d'Anthropic faute de table plus fine ; décision de conception de la 4a, à traiter si une table de fournisseurs par nom est ajoutée.
+- Vérifié, sans constat : doc de l'état gratuit (proxy seulement au profil exact, sinon non estimé : `mesure_opencode.py` l. 861), coût stocké qui fait foi (l. 509), `--detail` ne couvrant pas OpenCode, provider connu (`INFRA_PROVIDERS` : anthropic, google, google-vertex, mistral). Le test de page échoue (3 cas fr/en/de) si le ternaire du gabarit est inversé (essai fait, gabarit restauré) ; chaque cas a ses dossiers sous `tmp_path`, aucun état global ni ordre requis.
+- Tests : test_impact_opencode, test_bilan_opencode ; ruff sur le fichier touché.
+- Complexité : 0 constat.
+
 ## Réalisation
 
 ### Story 2 (2026-12-10) : coût et analyse par projet, en revue

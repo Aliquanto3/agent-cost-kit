@@ -664,8 +664,8 @@ def resoudre_profil(provider: str | None, modele: str, canonical=None, famille=N
 
 def infra_impact(provider: str | None, cle: str | None) -> str:
     """Fournisseur d'infrastructure (PUE/WUE) d'un modèle hébergé : celui du provider s'il est connu
-    (``INFRA_PROVIDERS``) ; sinon celui de l'éditeur, d'après le nom, pour un modèle propriétaire (Claude, Gemini) ;
-    un modèle ouvert chez un hébergeur inconnu prend le PUE/WUE par défaut (``""``), jamais celui de Mistral."""
+    (``INFRA_PROVIDERS``) ; sinon celui déduit du nom (``mesurer_couts.fournisseur`` : Gemini, Google ; tout autre nom, Anthropic) ;
+    un nom Mistral, DeepSeek ou GLM chez un hébergeur inconnu prend le PUE/WUE par défaut (``""``), jamais celui de Mistral."""
     if provider in INFRA_PROVIDERS:
         return INFRA_PROVIDERS[provider]
     infra = _mc().fournisseur(cle or "")
