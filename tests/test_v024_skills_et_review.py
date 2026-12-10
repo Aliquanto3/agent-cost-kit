@@ -103,4 +103,6 @@ def test_aiguillage_global_et_install():
 def test_version():
     plugin = json.loads(_lire(".claude-plugin/plugin.json"))
     assert tuple(map(int, plugin["version"].split("."))) >= (0, 24, 0)  # version courante, 0.24.0 ou suivante
+    derniere = re.search(r"^- \*\*(\d+\.\d+\.\d+)\*\*", _lire("CHANGELOG.md"), re.MULTILINE)
+    assert derniere and derniere[1] == plugin["version"]  # la version publiée a son entrée, en tête
     assert "- **0.24.0**" in _lire("CHANGELOG.md")

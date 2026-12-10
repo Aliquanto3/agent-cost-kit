@@ -31,7 +31,9 @@ DOSSIER = Path("_bmad-output") / "implementation-artifacts"
 # Identifiant de story « 17.5 » ou à suffixe lettre « 17.5b » ; ni « v0.3.0 » ni « 17.5bis » ne sont des identifiants.
 # Run hors epics : « C1 », « O4a », « E1b » (hors « v14 », « #12 », « a1b2c3d »).
 ID_NUM = re.compile(r"(?<![\w.])\d+\.\d+[a-z]?(?!\w|\.\d)")
-ID = re.compile(ID_NUM.pattern + r"|(?<![\w.#/-])[A-Z]{1,3}\d+[a-z]?(?!\w)")
+# Palier : « P1.0 », « P1.9b » (préfixe lettres, numéro, point, numéro), prioritaire sur « P1 ».
+ID = re.compile(ID_NUM.pattern + r"|(?<![\w.#/-])[A-Z]{1,3}\d+\.\d+[a-z]?(?!\w|\.\d)"
+                r"|(?<![\w.#/-])[A-Z]{1,3}\d+[a-z]?(?!\w|\.\d)")
 HORS_EPIC = -1  # epic des stories hors epics (l'Epic 0 existe)
 FENETRE_SUIVI_H = 12.0  # lignes du journal « récentes » pour le contrôle de suivi incomplet
 FENETRE_H = 3.0
@@ -92,6 +94,8 @@ def ids_statut(statuts: dict[str, str]) -> dict[str, str]:
         m = re.match(r"(\d+)-(\d+)([a-z]?)-", cle)
         if m:
             sortie[f"{m[1]}.{m[2]}{m[3]}"] = val
+        elif m := re.match(r"([A-Za-z]{1,3})(\d+)-(\d+)([a-z]?)-", cle):
+            sortie[f"{m[1].upper()}{m[2]}.{m[3]}{m[4]}"] = val
         elif m := re.match(r"([A-Za-z]{1,3})(\d+)([a-z]?)-", cle):
             sortie[f"{m[1].upper()}{m[2]}{m[3]}"] = val
     return sortie
@@ -123,9 +127,15 @@ def ids_perimetre(texte: str) -> list[str]:
     return sorted(ids - exclus, key=cle_id)
 
 
+def rattacher(sid: str, connus: set[str]) -> str:
+    """« E12.3 » inconnu, mais « E12 » story connue : sous-numéro d'une story à préfixe, ramené à la story."""
+    m = re.fullmatch(r"([A-Z]{1,3}\d+)\.\d+[a-z]?", sid)
+    return m[1] if m and sid not in connus and m[1] in connus else sid
+
+
 def ids_deps(texte: str, connus: set[str]) -> set[str]:
     """Dépendances d'une cellule : numériques telles quelles, alphanumériques seulement si ce sont des stories du run."""
-    return {i for i in ID.findall(texte) if est_numerique(i) or i in connus}
+    return {j for i in ID.findall(texte) if est_numerique(j := rattacher(i, connus)) or j in connus}
 
 
 def cellules(ligne: str) -> list[str]:
@@ -162,9 +172,12 @@ def lire_plan(texte: str) -> dict:
                 brief = ligne.strip("# ").lower().startswith("brief")
             continue
         if brief or not ligne.startswith("|"):
-            m = None if brief else re.match(r"-\s+([A-Z]{1,3}\d+[a-z]?)\s*:\s*(.+)", ligne)
-            if m:  # liste de titres sous la table des vagues : « - C1 : titre »
-                plan["titres"][m[1]] = m[2].strip()
+            # liste de titres sous la table des vagues : « - C1 : titre », ou en gras « - **P1.0 ★** titre » ou « - **C1 :** titre »
+            # (sans gras, le « : » reste exigé : « - W3 garde la règle » est de la prose)
+            m = None if brief else re.match(r"-\s+(?:\*\*([A-Z]{1,3}\d+(?:\.\d+)?[a-z]?)\s*★?\s*:?\s*\*\*\s*:?"
+                                            r"|([A-Z]{1,3}\d+(?:\.\d+)?[a-z]?)\s*★?\s*:)\s*(.+)", ligne)
+            if m:
+                plan["titres"][m[1] or m[2]] = m[3].strip()
             continue
         c = cellules(ligne)
         if len(c) >= 2 and "Dans le run" in c[0] and re.search(r"\bStories?\b", c[1]):
@@ -462,6 +475,9 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
     statuts = ids_statut(statuts_bruts)
     maj = lire_maj(fichier_statut)
     evts = lire_journal(texte)
+    connus = {x for v in plan["vagues"].values() for x in v} | set(statuts)
+    for e in evts:
+        e["stories"] = [rattacher(x, connus) for x in e["stories"]]
     repli = datetime.fromtimestamp(fichier_plan.stat().st_mtime)
     dater(evts, commits_git(projet), repli)
 
@@ -620,8 +636,8 @@ def cle_id(sid: str) -> tuple[int, int, str, str, int, str]:
         a, b = sid.split(".")
         n, lettre = re.fullmatch(r"(\d+)([a-z]?)", b).groups()
         return int(a), int(n), lettre, "", 0, ""
-    m = re.fullmatch(r"([A-Z]+)(\d+)([a-z]?)", sid)
-    return (10**6, 0, "", m[1], int(m[2]), m[3]) if m else (10**6, 0, "", sid, 0, "")
+    m = re.fullmatch(r"([A-Z]+)(\d+)(?:\.(\d+))?([a-z]?)", sid)
+    return (10**6, 0, "", m[1], int(m[2]) * 10**4 + int(m[3] or 0), m[4]) if m else (10**6, 0, "", sid, 0, "")
 
 
 def rythme_observe(stories: dict, maintenant: datetime, evts: list[dict]) -> dict:
@@ -855,6 +871,8 @@ def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None =
         m = re.match(r"(\d+)-(\d+)([a-z]?)-(.+)", cle)
         if m:
             stories[f"{m[1]}.{m[2]}{m[3]}"] = m[4].replace("-", " ")
+        elif m := re.match(r"([A-Za-z]{1,3})(\d+)-(\d+)([a-z]?)-(.+)", cle):
+            stories[f"{m[1].upper()}{m[2]}.{m[3]}{m[4]}"] = m[5].replace("-", " ")
         elif m := re.match(r"([A-Za-z]{1,3})(\d+)([a-z]?)-(.+)", cle):
             stories[f"{m[1].upper()}{m[2]}{m[3]}"] = m[4].replace("-", " ")
     fichier = projet / "_bmad-output" / "planning-artifacts" / "epics.md"

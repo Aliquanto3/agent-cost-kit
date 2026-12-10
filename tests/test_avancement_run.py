@@ -1047,3 +1047,124 @@ def test_accord_pluriel_stories_dans_plusieurs_vagues(tmp_path, monkeypatch):
     p = projet_sprints(tmp_path, monkeypatch, {LIGNE_V0_S2: "| V0 | 2.1 · 2.2 · 1.1 · 1.2 | Epics 1 à 1 |"})
     synthese = " ".join(ar.rapport(ar.analyser(p, NOW)).split())
     assert "1.1, 1.2 listées dans plusieurs vagues (comptées une fois)" in synthese
+
+# ----------------------------------------------------------------------------- ids à préfixe lettres et numéro pointé
+
+PLAN_PALIER = """# Run palier
+
+## Périmètre
+
+| Périmètre | Epics | Note |
+|---|---|---|
+| Dans le run | Stories P1.0 à P1.3 | |
+
+## Sprint 1 — Palier 1
+
+| Vague | Stories en parallèle | Après |
+|---|---|---|
+| V0 | P1.0 | — |
+| V1 | P1.1 ★ · P1.2 · P1.3 | P1.1 ← V0 ; P1.2 ← P1.1 |
+
+- **P1.0** squelette : chemins et couches
+
+## Journal
+
+- 2026-12-08 08:00 · P1.0 · dev · lancé · aaaaaaa
+- 2026-12-08 08:30 · P1.0 · fusion · #22 MERGED · bbbbbbb
+- 2026-12-08 08:34 · P1.1 · dev · lancé · ccccccc
+- 2026-12-08 09:00 · P1.1 · fusion · #21 MERGED · ddddddd
+"""
+
+SPRINT_PALIER = """development_status:
+  palier-1: in-progress
+  p1-0-squelette-chemins-et-couches: done
+  p1-1-identifiants-et-schemas: done
+  p1-2-cadrage: in-progress
+  p1-3-stockage: backlog
+  p1-10-suite: backlog
+  8-3-ancienne-forme: done
+  e12-hors-epic: backlog
+  epic-9: done
+"""
+
+
+def test_ids_prefixe_pointe_regex():
+    assert ar.ID.findall("P1.1 ★ · P1.0 · C1 · 3.2a · P1.10b · v0.7.0 · 08:34 · #104 · E12") == [
+        "P1.1", "P1.0", "C1", "3.2a", "P1.10b", "E12"]
+    assert ar.ID.findall("P1") == ["P1"]
+    assert ar.ID.findall("src/P1.0/x") == []
+
+
+def test_ids_prefixe_pointe_sprint_status_et_titres():
+    st = ar.ids_statut({"palier-1": "in-progress", "p1-0-squelette-chemins": "done", "p1-10-suite": "backlog",
+                        "8-3-ancienne-forme": "done", "e12-hors-epic": "backlog", "epic-9": "done"})
+    assert st["P1.0"] == "done" and st["P1.10"] == "backlog"
+    assert st["8.3"] == "done" and st["E12"] == "backlog"
+    assert "P1" not in st and "P1.1" not in st and len(st) == 4
+
+
+def test_ids_prefixe_pointe_tri():
+    ids = ["P1.10", "P1.2", "P1.0", "P1.9", "C1", "3.2"]
+    assert sorted(ids, key=ar.cle_id) == ["3.2", "C1", "P1.0", "P1.2", "P1.9", "P1.10"]
+
+
+def test_ids_prefixe_pointe_plan():
+    plan = ar.lire_plan(PLAN_PALIER)
+    assert plan["vagues"]["V1"] == ["P1.1", "P1.2", "P1.3"]
+    assert plan["pivot"] == {"P1.1"}
+    assert plan["titres"]["P1.0"] == "squelette : chemins et couches"
+    assert plan["deps"]["P1.2"] == {"P1.1"}
+
+
+def test_ids_prefixe_pointe_analyse(tmp_path, monkeypatch):
+    monkeypatch.setattr(ar, "commits_git", lambda _p: [])
+    monkeypatch.setattr(ar, "heures_commit_lignes", lambda _p, _f: {})
+    cible = tmp_path / ar.DOSSIER
+    cible.mkdir(parents=True)
+    (cible / "run-autonome.md").write_text(PLAN_PALIER, encoding="utf-8")
+    (cible / "sprint-status.yaml").write_text(
+        SPRINT_PALIER.replace("  p1-10-suite: backlog\n", "").replace("  8-3-ancienne-forme: done\n", "")
+        .replace("  e12-hors-epic: backlog\n", ""), encoding="utf-8")
+    a = ar.analyser(tmp_path, datetime(2026, 12, 8, 12, 0))
+    S = a["stories"]
+    assert sorted(S, key=ar.cle_id) == ["P1.0", "P1.1", "P1.2", "P1.3"]
+    assert {k for k, s in S.items() if s["etat"] == "fait"} == {"P1.0", "P1.1"}
+    assert ar.lire_titres(tmp_path, {"p1-0-squelette-chemins-et-couches": "done"})["stories"]["P1.0"] \
+        == "squelette chemins et couches"
+
+
+PLAN_E12 = """# Run hors epics
+
+| Vague | Stories en parallèle | Après |
+|---|---|---|
+| V0 | E12 · C1 | — |
+| V1 | C2 | E12.3 ; C1 |
+
+- **C1 ★** titre en gras étoilé
+- W3 garde la règle de la vague
+- C2 : titre à deux points
+- **E12 :** titre deux points en gras
+
+## Journal
+
+- 2026-12-08 08:00 · E12.3 · dev · lancé · aaaaaaa
+- 2026-12-08 08:30 · E12.3 · fusion · #5 MERGED · bbbbbbb
+"""
+
+
+def test_ids_prefixe_pointe_sous_numero_rattache_a_la_story(tmp_path, monkeypatch):
+    """« E12.3 » d'une story « E12 » (forme antérieure à 0.26.1) reste rattaché à E12 : journal et dépendances."""
+    plan = ar.lire_plan(PLAN_E12)
+    assert plan["deps"]["C2"] == {"E12", "C1"}
+    assert plan["titres"] == {"C1": "titre en gras étoilé", "C2": "titre à deux points",
+                             "E12": "titre deux points en gras"}  # pas « W3 », prose
+    assert ar.rattacher("P1.10", {"P1.10", "P1"}) == "P1.10" and ar.rattacher("X1.2", {"E12"}) == "X1.2"
+    monkeypatch.setattr(ar, "commits_git", lambda _p: [])
+    monkeypatch.setattr(ar, "heures_commit_lignes", lambda _p, _f: {})
+    cible = tmp_path / ar.DOSSIER
+    cible.mkdir(parents=True)
+    (cible / "run-autonome.md").write_text(PLAN_E12, encoding="utf-8")
+    (cible / "sprint-status.yaml").write_text("development_status:\n  c1-x: backlog\n", encoding="utf-8")
+    a = ar.analyser(tmp_path, datetime(2026, 12, 8, 12, 0))
+    assert a["stories"]["E12"]["etat"] == "fait"
+    assert "E12.3" not in a["hors_suivi"]
