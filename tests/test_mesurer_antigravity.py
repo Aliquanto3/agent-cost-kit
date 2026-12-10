@@ -190,6 +190,11 @@ def test_option_sobre_modele_antigravity_inconnu(tmp_path):
     assert "prix_connu" not in par_nom["gemini-4-neon-xhigh"]
     assert par_nom["gemini-5-secret-preview"]["prix_connu"] is False
     assert par_nom["gemini-5-secret-preview"]["impact_connu"] is False
+    assert par_nom["gemini-5-secret-preview"]["cout"] is None
+    assert par_nom["gemini-5-secret-preview"]["cout_sans_cache"] is None
+    assert par_nom["gemini-5-secret-preview"]["impact"] is None
+    assert bilan["cout_partiel"] is True and bilan["modeles_sans_cout"] == ["gemini-5-secret-preview"]
+    assert bilan["impact_partiel"] is True and bilan["modeles_sans_impact"] == ["gemini-5-secret-preview"]
     assert "gemini-4-neon-xhigh" in bilan["prix"]
     assert "gemini-5-secret-preview" not in bilan["prix"]
     assert bilan["couverture"]["prix_inconnu"] == {
@@ -253,6 +258,8 @@ def test_fusion_preserve_couverture_et_sources_antigravity(tmp_path):
     assert consolide["sources"] == ["antigravity"]
     assert consolide["couverture"]["impact_non_estime"]["tokens"] == 22_000
     assert consolide["couverture"]["prix_inconnu"]["tokens"] == 22_000
+    assert consolide["modeles"][0]["cout"] is None and consolide["modeles"][0]["impact"] is None
+    assert all(m["cout"] is None and m["impact"] is None for m in consolide["par_machine"])
 
 
 def test_mesurer_couts_cli_antigravity_seul(tmp_path, monkeypatch, capsys):
@@ -326,6 +333,8 @@ def test_lignes_mal_formees_ignorees_sans_arreter_la_mesure(tmp_path, capsys):
         json.dumps({**ETAPE_VALIDE, "step_index": 1, "input_tokens": "beaucoup"}),
         json.dumps({**ETAPE_VALIDE, "step_index": 2, "created_at": "pas-une-date"}),
         json.dumps({**ETAPE_VALIDE, "step_index": 3, "output_tokens": -5}),
+        json.dumps({**ETAPE_VALIDE, "step_index": 5, "input_tokens": True}),
+        json.dumps({**ETAPE_VALIDE, "step_index": 6, "output_tokens": 12.5}),
         json.dumps({**ETAPE_VALIDE, "step_index": 4, "created_at": "2026-12-08T09:00:00"}),  # sans fuseau : UTC
         json.dumps(ETAPE_VALIDE),
     ]
@@ -337,7 +346,7 @@ def test_lignes_mal_formees_ignorees_sans_arreter_la_mesure(tmp_path, capsys):
     liste = mc.appels_antigravity(racine / "conv-abimee")
     assert [a["id"] for a in liste] == ["antigravity-conv-abimee-4", "antigravity-conv-abimee-9"]
     assert liste[0]["ts"] == "2026-12-08T09:00:00+00:00"
-    assert "6 ligne(s) mal formée(s)" in capsys.readouterr().err
+    assert "8 ligne(s) mal formée(s)" in capsys.readouterr().err
 
 
 def test_bom_premiere_ligne_lue(tmp_path):
@@ -368,3 +377,108 @@ def test_collecte_detail_hors_claude_code(tmp_path, source):
     assert bt.commande_collecte(options) == 0
     bilan = json.loads((out / "2026-12-pc.json").read_text(encoding="utf-8"))
     assert "detail" in bilan
+
+
+def test_sources_n_inclut_que_les_agents_ayant_des_appels_sur_la_periode(tmp_path):
+    """Un dossier Claude Code existant mais vide sur le mois ne doit pas étiqueter un bilan Codex comme Claude Code."""
+    racine_claude = tmp_path / "projects"
+    (racine_claude / "C--depot").mkdir(parents=True)
+    # Appel Claude en octobre seulement (hors 2026-12).
+    (racine_claude / "C--depot" / "s.jsonl").write_text(
+        json.dumps({
+            "timestamp": "2026-10-05T10:00:00Z",
+            "message": {
+                "role": "assistant", "id": "m-oct", "model": "claude-sonnet-5-5",
+                "content": [{"type": "text", "text": "ok"}],
+                "usage": {"input_tokens": 100, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
+    codex_dir = tmp_path / "codex"
+    codex_dir.mkdir()
+    (codex_dir / "rollout.jsonl").write_text(
+        json.dumps({
+            "timestamp": "2026-12-05T10:00:00Z", "type": "token_usage_record",
+            "payload": {"model": "gpt-6-luna", "response_id": "r1", "session_id": "s1",
+                        "usage": {"input_tokens": 100, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 10}},
+        }) + "\n",
+        encoding="utf-8",
+    )
+    out_dec = tmp_path / "out-dec"
+    assert bt.commande_collecte(Namespace(
+        mois="2026-12", dossier=None, racine=[racine_claude], codex=str(codex_dir),
+        machine="pc", out=out_dec, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, langues="fr",
+    )) == 0
+    bilan_dec = json.loads((out_dec / "2026-12-pc.json").read_text(encoding="utf-8"))
+    assert bilan_dec["sources"] == ["codex"]
+
+    # Symétrique : en octobre, seul Claude Code a des appels -> pas de source « codex ».
+    out_oct = tmp_path / "out-oct"
+    assert bt.commande_collecte(Namespace(
+        mois="2026-10", dossier=None, racine=[racine_claude], codex=str(codex_dir),
+        machine="pc", out=out_oct, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, langues="fr",
+    )) == 0
+    bilan_oct = json.loads((out_oct / "2026-10-pc.json").read_text(encoding="utf-8"))
+    assert bilan_oct["sources"] == ["claude-code"]
+    assert "codex" not in bilan_oct
+
+
+def test_page_html_antigravity_inconnu_consolide_executee_sous_node(tmp_path):
+    """Sous Node : donut, légende et lignes PC n'affichent jamais 0 $ quand le tarif est inconnu."""
+    import re
+    import shutil
+    import subprocess
+
+    if shutil.which("node") is None:
+        pytest.skip("node absent")
+    racine = tmp_path / "brain"
+    conv_antigravity(
+        racine,
+        "conv-node",
+        [{
+            "step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-08T10:00:00Z",
+            "model": "gemini-5-secret-preview", "input_tokens": 10_000, "cache_read_tokens": 0, "output_tokens": 1_000,
+        }],
+    )
+    out1, out2, out_f = tmp_path / "o1", tmp_path / "o2", tmp_path / "of"
+    for machine, out in (("pc1", out1), ("pc2", out2)):
+        assert bt.commande_collecte(Namespace(
+            mois="2026-12", dossier=None, racine=[tmp_path / "vide"], antigravity=racine,
+            machine=machine, out=out, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, langues="fr",
+        )) == 0
+    assert bt.commande_fusion(Namespace(
+        fusionner=[str(out1 / "2026-12-pc1.json"), str(out2 / "2026-12-pc2.json")], out=out_f, langues="fr",
+    )) == 0
+    html = (out_f / "2026-12-consolide.html").read_text(encoding="utf-8")
+    script = re.findall(r"<script>(.*?)</script>", html, re.S)[0]
+    harness = """
+const els = {};
+const el = id => (els[id] ||= { id, innerHTML: "", textContent: "", hidden: false, style: {}, dataset: {}, setAttribute(){} });
+global.document = {
+  title: "",
+  documentElement: { scrollHeight: 0 },
+  getElementById: el,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+};
+global.addEventListener = () => {};
+global.innerHeight = 0;
+global.scrollY = 0;
+global.localStorage = { getItem: () => JSON.stringify({ rows: true, machines: true }), setItem: () => {} };
+""" + script + """
+console.log(JSON.stringify({
+  donut: els.donut.innerHTML,
+  legend: els.legend.innerHTML,
+  tbl: els.tbl.innerHTML,
+  hint: els["p-hint-impact"].textContent,
+}));
+"""
+    js_path = tmp_path / "check.js"
+    js_path.write_text(harness, encoding="utf-8")
+    res = subprocess.run(["node", str(js_path)], capture_output=True, text=True, encoding="utf-8", check=True)
+    rendu = json.loads(res.stdout)
+    assert "0 $" not in rendu["donut"] and "indisponible" in rendu["donut"]
+    assert "0 $" not in rendu["legend"] and "indisponible" in rendu["legend"]
+    assert "0 $" not in rendu["tbl"] and "0 – 0" not in rendu["tbl"]
+    assert "Tarif public absent pour" in rendu["hint"] and "Impact non estimé pour" in rendu["hint"]

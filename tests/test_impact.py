@@ -136,19 +136,17 @@ def test_parametres_modeles_vibe():
     assert mc.ttft("zai-glm-5-3-flash-vibe-free") == 0.5  # préfixe zai-glm-5-3
     assert mc.ttft("deepseek-v4-1-flash-1017") == 0.5
     assert mc.ttft("deepseek-modele-pas-encore-la") == 0.5  # repli famille deepseek
+    # Modèles hébergés par Mistral (Vibe) : PUE/WUE Mistral, pas Anthropic.
+    assert mc.pue_wue("mistral-large-4-0") == ((1.16, 1.16), (0.09, 0.09))
+    assert mc.pue_wue("deepseek-v4-1-flash-1017") == ((1.16, 1.16), (0.09, 0.09))
+    assert mc.pue_wue("zai-glm-5-3-flash-vibe-free") == ((1.16, 1.16), (0.09, 0.09))
 
 
-def test_replis_opus_signales():
-    # ni entrée propre ni famille dans la table : repli opus, signalé dans les mises en garde
-    modeles = ["claude-mythos-5", "mistral-large-4-0", "deepseek-v4-1-flash-1017", "zai-glm-5-3"]
-    assert mc.replis_opus(modeles, mc.PARAMETRES, mc.PARAMETRES_FAMILLE) == ["claude-mythos-5"]
-    assert mc.replis_opus(modeles, mc.TTFT, mc.TTFT_FAMILLE) == ["claude-mythos-5"]
-
-
-def test_resume_ecrit_les_replis_opus(tmp_path):
-    mc.resume(tmp_path, tmp_path, [], [], {}, mc.MIX_DEFAUT, replis_params=["claude-mythos-5"], replis_ttft=["claude-mythos-5"])
+def test_resume_signale_les_modeles_non_estimes_sans_repli_opus(tmp_path):
+    assert mc.impact("claude-mythos-5", 1000) is None
+    ne = {"appels": 2, "entree": 1000, "lu": 500, "sortie": 100, "tokens": 1600, "modeles": ["claude-mythos-5"]}
+    mc.resume(tmp_path, tmp_path, [], [], {}, mc.MIX_DEFAUT, non_estimes=ne, tokens_total=3200)
     texte = (tmp_path / "resume.md").read_text(encoding="utf-8")
-    assert "estimés avec ceux d'Opus : `claude-mythos-5`." in texte
-    assert "prefill estimé avec le TTFT d'Opus : `claude-mythos-5`." in texte
-    mc.resume(tmp_path, tmp_path, [], [], {}, mc.MIX_DEFAUT)
-    assert "Opus :" not in (tmp_path / "resume.md").read_text(encoding="utf-8")
+    assert "Impact environnemental non estimé (modèles absents d'EcoLogits) : 1,600 tokens (50.0% des tokens) sur 2 appels : `claude-mythos-5`." in texte
+    assert "estimés avec ceux d'Opus" not in texte
+    assert "TTFT d'Opus" not in texte

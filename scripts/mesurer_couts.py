@@ -56,8 +56,10 @@ import re
 import statistics
 import sys
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
+
+UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 
 # Prix et coefficients EcoLogits : une seule table, plugins/couts-session/donnees/tarifs.json
 # (partagée avec le mod couts-session). Ce script la lit, il n'a plus de constantes de prix.
@@ -149,7 +151,7 @@ def fournisseur(modele: str) -> str:
     bas = modele.lower()
     if "gemini" in bas:
         return "google"
-    if "mistral" in bas:
+    if any(k in bas for k in ("mistral", "deepseek", "glm", "vibe")):
         return "mistral"
     return "anthropic"
 
@@ -452,14 +454,6 @@ def hors_liste(modeles) -> list[str]:
     )
 
 
-def replis_opus(modeles, table: dict, familles: dict) -> list[str]:
-    """Identifiants estimés avec la famille par défaut (opus) : ni entrée propre ni famille dans ``table``."""
-    return sorted({
-        m for m in modeles
-        if not any(m.startswith(cle) for cle in table) and (famille(m) or "") not in familles
-    })
-
-
 def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bool = True) -> dict:
     """Coût réel, expirations et contrefactuel avec l'autre TTL.
 
@@ -665,6 +659,20 @@ def agents_vibe(racine: Path, sessions: list[str] | None = None):
 ANTIGRAVITY_TYPES = ("PLANNER_RESPONSE", "CHECKPOINT")
 
 
+def _entier_non_negatif(valeur) -> int:
+    """Entier >= 0 (None -> 0) ; refuse booléens, flottants non entiers ou non finis et valeurs négatives."""
+    if valeur is None:
+        return 0
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        raise ValueError("entier attendu")
+    if isinstance(valeur, float) and (not math.isfinite(valeur) or valeur != int(valeur)):
+        raise ValueError("entier fini attendu")
+    entier = int(valeur)
+    if entier < 0:
+        raise ValueError("valeur négative")
+    return entier
+
+
 def appels_antigravity(dossier_conv: Path) -> list[dict]:
     """Appels d'une conversation Antigravity : ``<conv>/.system_generated/logs/transcript.jsonl``.
 
@@ -705,11 +713,8 @@ def appels_antigravity(dossier_conv: Path) -> list[dict]:
             if not isinstance(ts, str) or not ts:
                 raise ValueError("created_at absent")
             moment = instant(ts)
-            entree, lu, sortie = (int(obj.get(cle) or 0) for cle in ("input_tokens", "cache_read_tokens", "output_tokens"))
+            entree, lu, sortie = (_entier_non_negatif(obj.get(cle)) for cle in ("input_tokens", "cache_read_tokens", "output_tokens"))
         except (TypeError, ValueError):
-            ignorees += 1
-            continue
-        if min(entree, lu, sortie) < 0:
             ignorees += 1
             continue
         if entree + lu + sortie <= 0:
@@ -993,9 +998,7 @@ def main() -> int:
     tokens_total = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] + a["sortie"] for a in appels_comptes)
     resume(options.out, options.projet, lignes, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
            bool(options.session or options.filtre), options.methode, non_estimes=non_estimes, non_chiffres=non_chiffres,
-           tokens_total=tokens_total,
-           replis_params=replis_opus(identifiants, PARAMETRES, PARAMETRES_FAMILLE),
-           replis_ttft=replis_opus(identifiants, TTFT, TTFT_FAMILLE))
+           tokens_total=tokens_total)
     # Tableau par agent sur la sortie standard.
     print(f"{'session':8} {'agent':8} {'modèle':7} {'appels':>6} {'min':>6} {'1er ctx':>8} {'pic':>7} {'exp':>3} {'coût $':>8} {'gCO2e':>11}  description")
     for l in lignes:
@@ -1040,7 +1043,7 @@ MISE_EN_GARDE_ENTREE = {
 def resume(
     dossier: Path, projet: Path, lignes: list[dict], arbres: list[dict], par_modele: dict, mix: str, replis: list[str] | None = None, doublons: int = 0,
     partiel: bool = False, methode: str = METHODE_DEFAUT, *, non_estimes: dict | None = None, non_chiffres: dict | None = None,
-    tokens_total: int = 0, replis_params: list[str] | None = None, replis_ttft: list[str] | None = None,
+    tokens_total: int = 0,
 ) -> None:
     sous = [l for l in lignes if l["type"] != "MAIN"]
     main_ = [l for l in lignes if l["type"] == "MAIN"]
@@ -1143,16 +1146,6 @@ def resume(
         sortie.append(
             "- Modèles absents de la table du script, estimés avec les paramètres de leur famille : "
             + ", ".join(f"`{m}`" for m in replis) + "."
-        )
-    if replis_params:
-        sortie.append(
-            "- Paramètres d'impact inconnus (ni entrée ni famille dans la table), estimés avec ceux d'Opus : "
-            + ", ".join(f"`{m}`" for m in replis_params) + "."
-        )
-    if replis_ttft:
-        sortie.append(
-            "- TTFT inconnu (méthode ImpactIA), prefill estimé avec le TTFT d'Opus : "
-            + ", ".join(f"`{m}`" for m in replis_ttft) + "."
         )
     if non_chiffres and non_chiffres.get("tokens"):
         part_nc = f" ({non_chiffres['tokens'] / tokens_total:.1%} des tokens)" if tokens_total else ""

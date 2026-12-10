@@ -204,6 +204,9 @@ def par_modele(appels_retenus: list[dict], mix: str, methode: str = mc.METHODE_D
         sans_cache = mc.couts(
             [{**a, "entree": a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"], "ecrit_5m": 0, "ecrit_1h": 0, "lu": 0} for a in liste]
         )["parts"]["entree"]
+        cout = {k: round(v, 6) for k, v in c["parts"].items()} if prix_connu else None
+        cout_sans_cache = round(sans_cache, 6) if prix_connu else None
+        impact = {g: [imp[g]["min"], imp[g]["max"]] for g in mc.GRANDEURS} if impact_connu else None
         bloc = {
             "modele": modele,
             "appels": len(liste),
@@ -213,9 +216,9 @@ def par_modele(appels_retenus: list[dict], mix: str, methode: str = mc.METHODE_D
             "lu": lu,
             "sortie_declaree": sum(a["sortie_declaree"] for a in liste),
             "sortie": sum(a["sortie"] for a in liste),
-            "cout": {k: round(v, 6) for k, v in c["parts"].items()},
-            "cout_sans_cache": round(sans_cache, 6),
-            "impact": {g: [imp[g]["min"], imp[g]["max"]] for g in mc.GRANDEURS},
+            "cout": cout,
+            "cout_sans_cache": cout_sans_cache,
+            "impact": impact,
         }
         if not prix_connu:
             bloc["prix_connu"] = False
@@ -296,19 +299,25 @@ def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
                     "lu": 0,
                     "sortie_declaree": 0,
                     "sortie": 0,
-                    "cout": {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0},
-                    "cout_sans_cache": 0.0,
-                    "impact": {g: [0.0, 0.0] for g in mc.GRANDEURS},
+                    "cout": None if m["cout"] is None else {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0},
+                    "cout_sans_cache": None if m["cout"] is None else 0.0,
+                    "impact": None if m["impact"] is None else {g: [0.0, 0.0] for g in mc.GRANDEURS},
                 }
             dest = fusion[m["modele"]]
             for champ in ("appels", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree", "sortie"):
                 dest[champ] += m[champ]
-            for poste in dest["cout"]:
-                dest["cout"][poste] += m["cout"].get(poste, 0.0)
-            dest["cout_sans_cache"] += m["cout_sans_cache"]
-            for g in mc.GRANDEURS:
-                dest["impact"][g][0] += m["impact"][g][0]
-                dest["impact"][g][1] += m["impact"][g][1]
+            if dest["cout"] is None or m["cout"] is None:
+                dest["cout"] = dest["cout_sans_cache"] = None
+            else:
+                for poste in dest["cout"]:
+                    dest["cout"][poste] += m["cout"].get(poste, 0.0)
+                dest["cout_sans_cache"] += m["cout_sans_cache"]
+            if dest["impact"] is None or m["impact"] is None:
+                dest["impact"] = None
+            else:
+                for g in mc.GRANDEURS:
+                    dest["impact"][g][0] += m["impact"][g][0]
+                    dest["impact"][g][1] += m["impact"][g][1]
             if m.get("prix_connu") is False:
                 dest["prix_connu"] = False
             if m.get("impact_connu") is False:
@@ -515,9 +524,10 @@ def commande_collecte(options) -> int:
     sources = [
         nom
         for nom, present in (
-            ("claude-code", any(a["id"] in ids_claude for a in retenus) or (vibe is None and antigravity is None and (codex is None or bool(projets)))),
+            ("claude-code", any(a["id"] in ids_claude for a in retenus)),
             ("vibe", vibe is not None and any(a["id"] in ids_vibe for a in retenus)),
             ("antigravity", antigravity is not None and any(a["id"] in ids_ag for a in retenus)),
+            (mcx.SOURCE, bool(codex_retenus)),
         )
         if present
     ]
@@ -528,7 +538,7 @@ def commande_collecte(options) -> int:
         "schema": SCHEMA,
         "machine": options.machine,
         "mois": mois,
-        "sources": sources + ([mcx.SOURCE] if codex is not None else []),
+        "sources": sources,
         **({"du": du, "au": au} if du else {}),
         "dossier": str(options.dossier.resolve()) if options.dossier else None,
         "genere_le": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -540,10 +550,10 @@ def commande_collecte(options) -> int:
         "prix": table_prix([m["modele"] for m in modeles]),
         **({"couverture": couverture} if couverture else {}),
     }
-    if codex is not None:
+    if codex_retenus:
         modeles.extend(mcx.par_modele(codex_retenus, options.methode))
         bilan["codex"] = mcx.entete(codex_retenus, codex_infos, codex_type)
-        bilan.update(mcx.marques_partielles(modeles))
+    bilan.update(mcx.marques_partielles(modeles))
     if detail:
         config = bd.charger_config(getattr(options, "config", None))
         bilan["detail"] = bd.construire(retenus, infos, config, options.mix, options.methode)
@@ -631,7 +641,7 @@ def commande_fusion(options) -> int:
     }
     if any(mcx.SOURCE in b for b in bilans):
         consolide[mcx.SOURCE] = mcx.fusionner_entetes([b[mcx.SOURCE] for b in bilans if mcx.SOURCE in b])
-        consolide.update(mcx.marques_partielles(modeles))
+    consolide.update(mcx.marques_partielles(modeles))
     if all("detail" in b for b in bilans):
         config = bd.charger_config(getattr(options, "config", None))
         consolide["detail"] = bd.fusionner([b["detail"] for b in bilans], config, consolide["mix"], consolide["methode"])
