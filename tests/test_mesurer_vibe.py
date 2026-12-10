@@ -84,6 +84,19 @@ def test_prix_mistral():
     assert mc.prix("claude-opus-5-5")["entree"] == 4.0  # régression : Anthropic inchangé
 
 
+def test_prix_glm_5_3():
+    t = mc.prix("zai-glm-5-3")
+    assert (t["entree"], t["sortie"], t["lecture"]) == (1.40, 4.40, 0.14)  # prix public API relevé le 2026-12-10
+
+
+def test_prix_glm_5_3_flash_ne_retombe_plus_sur_la_famille():
+    t = mc.prix("zai-glm-5-3-flash")
+    assert (t["entree"], t["sortie"], t["lecture"]) == (0.15, 0.50, 0.03)
+    assert t["entree"] != mc.PRIX_FAMILLES["glm"]["entree"]  # avant la story 3 : repli glm au tarif du 5.3 complet
+    # l'offre gratuite garde son identifiant propre : préfixe le plus long, pas le flash payant
+    assert mc.prix("zai-glm-5-3-flash-vibe-free")["entree"] == 0
+
+
 def test_prix_inconnu_fait_echouer_la_mesure():
     with pytest.raises(SystemExit):
         mc.prix("modele-inconnu-xyz")
@@ -134,3 +147,195 @@ def test_page_html_label_claude_code_par_defaut():
 
     page = bt.page_html(_bilan_min(["claude-code"]), "fr")
     assert "Claude Code" in page  # comportement historique inchangé hors Vibe
+
+
+# ---------------------------------------------------------------------------
+# Story 3 : attribution des tours de sous-agents, résolution d'alias, dédoublonnage du journal
+# ---------------------------------------------------------------------------
+
+USAGE_ENFANT = {"input_tokens": 2000, "cached_input_tokens": 400, "cache_write_tokens": 0, "output_tokens": 30, "reasoning_tokens": 5}
+
+
+def _home_vibe(tmp_path: Path, alias: dict[str, tuple[str, str]], agents: dict[str, str]) -> Path:
+    """VIBE_HOME factice : config.toml (alias -> modèle, effort) et fichiers agents (config -> alias)."""
+    home = tmp_path / "home-vibe"
+    (home / "agents").mkdir(parents=True)
+    blocs = []
+    for nom_alias, (modele, effort) in alias.items():
+        blocs.append(
+            f'[[models]]\nname = "{modele}"\nprovider = "mistral"\nalias = "{nom_alias}"\nthinking = "{effort}"\n'
+        )
+    (home / "config.toml").write_text("\n".join(blocs), encoding="utf-8")
+    for config_name, active_model in agents.items():
+        (home / "agents" / f"{config_name}.toml").write_text(
+            f'agent_type = "subagent"\nactive_model = "{active_model}"\n', encoding="utf-8"
+        )
+    return home
+
+
+def _session_avec_enfant(tmp_path: Path, *, config_name: str | None = "second-avis", modele_parent: str = "zai-glm-5-3") -> Path:
+    """Racine unified factice : une session parente et un enfant spawné, reliés comme en vrai.
+
+    Le journal de l'enfant échoit chaque complétion deux fois (action_result puis core_input du tour
+    suivant, même action_id, même usage, heure seulement dans le core_input) ; le config_name du
+    spawn vit dans le runtime-state du parent, jamais dans le dossier de l'enfant.
+    """
+    racine = tmp_path / "unified"
+    parent = racine / "parent-aaaa"
+    enfant = racine / "child-bbbb"
+    (parent / "journal").mkdir(parents=True)
+    (enfant / "journal").mkdir(parents=True)
+    (parent / "meta.json").write_text(
+        json.dumps(
+            {"session_id": "parent-aaaa", "start_time": "2026-12-10T17:00:00+00:00", "title": "vérification story 2",
+             "config": {"active_model": modele_parent}}
+        ),
+        encoding="utf-8",
+    )
+    (parent / "journal" / "0000000000000001.jsonl").write_text(
+        json.dumps({"sequence": 1, "payload": {"action_id": "p1", "ts": "2026-12-10T17:01:00+00:00",
+                   "result": {"usage": {"input_tokens": 5000, "cached_input_tokens": 500, "cache_write_tokens": 0,
+                                        "output_tokens": 100, "reasoning_tokens": 20}}}}) + "\n",
+        encoding="utf-8",
+    )
+    (enfant / "listing-summary.json").write_text(
+        json.dumps({"summary_version": 1, "entry": {
+            "session": {"id": "child-bbbb", "preview": "Réponds en une ligne : quel est ton rôle ?",
+                        "createdAt": 1796911216504,
+                        "tokenUsage": {"inputTokens": 2000, "outputTokens": 30,
+                                       "totalTokens": 2030, "cachedInputTokens": 400}},
+            "identity": {"kind": "subagent", "session_id": "child-bbbb",
+                         "parent_session_id": "parent-aaaa", "depth": 1},
+        }}),
+        encoding="utf-8",
+    )
+    (enfant / "journal" / "0000000000000001.jsonl").write_text(
+        json.dumps({"sequence": 6, "payload": {"action_id": "c1",
+                   "result": {"usage": dict(USAGE_ENFANT)}}}) + "\n"
+        + json.dumps({"sequence": 7, "payload": {"input": {
+            "command": {"action_id": "c1", "usage": dict(USAGE_ENFANT)},
+            "determinism": {"time_unix_ms": 1796911220081}}}}) + "\n",
+        encoding="utf-8",
+    )
+    enfants = {"avis": {"agent_name": "avis", "agent_type": config_name, "child_session_id": "child-bbbb", "depth": 1}}
+    generation = parent / "generations" / "0000000000000001"
+    generation.mkdir(parents=True)
+    (generation / "runtime-state.json").write_text(
+        json.dumps({"identity": {"kind": "main", "session_id": "parent-aaaa"},
+                    "subagents": {"children": enfants}}),
+        encoding="utf-8",
+    )
+    return racine
+
+
+def test_attribution_des_tours_par_config_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(
+        tmp_path, alias={"cost-kit-avis": ("zai-glm-5-3-flash", "high")}, agents={"second-avis": "cost-kit-avis"})))
+    lignes = list(mc.agents_vibe(_session_avec_enfant(tmp_path)))
+    assert [ident for _, ident, _, _, _ in lignes] == ["second-avis", "MAIN"]  # child-* trie avant le parent
+    _, _, _, meta, liste = lignes[0]
+    assert meta["spawnDepth"] == 1 and meta["parentAgentId"] == "parent-aaaa"
+    # modèle et effort effectifs de l'agent (alias résolu), pas le modèle de la session qui orchestre
+    assert {a["modele"] for a in liste} == {"zai-glm-5-3-flash"}
+    assert "zai-glm-5-3-flash/high" in meta["description"]
+    # l'usage de l'enfant (journal dédoublonné : une complétion, pas l'écho du tour suivant)
+    assert len(liste) == 1
+    assert (liste[0]["entree"], liste[0]["lu"], liste[0]["sortie"]) == (1600, 400, 35)
+    assert liste[0]["ts"] == "2026-12-10T14:00:20.081000+00:00"  # determinism.time_unix_ms du core_input
+
+
+def test_attribution_coute_au_tarif_de_l_agent(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(
+        tmp_path, alias={"cost-kit-avis": ("zai-glm-5-3-flash", "high")}, agents={"second-avis": "cost-kit-avis"})))
+    _, _, _, _, liste_enfant = next(l for l in mc.agents_vibe(_session_avec_enfant(tmp_path)) if l[1] == "second-avis")
+    attendu = (1600 * 0.15 + 400 * 0.03 + 35 * 0.50) / 1e6  # tarifs zai-glm-5-3-flash, pas la famille glm
+    assert mc.couts(liste_enfant)["cout"] == pytest.approx(attendu, rel=1e-9)
+
+
+def test_spawn_generique_herite_du_modele_de_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(tmp_path, alias={}, agents={})))
+    racine = _session_avec_enfant(tmp_path, config_name=None)
+    lignes = list(mc.agents_vibe(racine))
+    _, ident, _, meta, liste = next(l for l in lignes if l[1] != "MAIN")
+    assert ident == "subagent"
+    assert {a["modele"] for a in liste} == {"zai-glm-5-3"}  # modèle de la session parente
+
+
+def test_alias_inconnu_signale_non_chiffre(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(
+        tmp_path, alias={}, agents={"sonde-kit": "cost-kit-perdu"})))
+    racine = _session_avec_enfant(tmp_path, config_name="sonde-kit")
+    lignes = list(mc.agents_vibe(racine))  # aucun SystemExit : la mesure continue
+    message = capsys.readouterr().err
+    assert "cost-kit-perdu" in message and "aucun repli" in message
+    _, _, _, meta, liste = next(l for l in lignes if l[1] == "sonde-kit")
+    assert {a["source"] for a in liste} == {"vibe-alias-inconnu"}
+    c = mc.couts(liste)  # jamais replié : tours non chiffrés, signalés dans non_chiffres
+    assert c["cout"] == 0
+    assert c["non_chiffres"]["appels"] == 1 and "cost-kit-perdu" in c["non_chiffres"]["modeles"]
+    assert "alias inconnu" in meta["description"]
+
+
+def test_config_name_inconnu_signale(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(tmp_path, alias={}, agents={})))
+    racine = _session_avec_enfant(tmp_path, config_name="agent-qui-n-existe-partout")
+    lignes = list(mc.agents_vibe(racine))
+    message = capsys.readouterr().err
+    assert "agent-qui-n-existe-partout" in message and "fichier agent" in message
+    _, _, _, _, liste = next(l for l in lignes if l[1] == "agent-qui-n-existe-partout")
+    assert {a["source"] for a in liste} == {"vibe-alias-inconnu"}
+
+
+def test_journal_elague_recompte_pour_atteindre_le_total_de_session(tmp_path, monkeypatch):
+    """Session fermée : le journal unifié ne garde que le dernier segment ; le total cumulé du
+    listing-summary (tokenUsage) sert à recompter la part perdue, sans rien inventer sinon."""
+    import json as _json
+
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(
+        tmp_path, alias={"cost-kit-avis": ("zai-glm-5-3-flash", "high")}, agents={"second-avis": "cost-kit-avis"})))
+    racine = _session_avec_enfant(tmp_path)
+    listing = racine / "child-bbbb" / "listing-summary.json"
+    donnees = _json.loads(listing.read_text(encoding="utf-8"))
+    # 8 828 entrée et 51 sortie de plus que le journal ne montre : records élagués, cache lu de 1 000
+    donnees["entry"]["session"]["tokenUsage"] = {"inputTokens": 10828, "outputTokens": 81,
+                                                "totalTokens": 10909, "cachedInputTokens": 1400}
+    listing.write_text(_json.dumps(donnees), encoding="utf-8")
+    _, _, _, _, liste = next(l for l in mc.agents_vibe(racine) if l[1] == "second-avis")
+    elague = next(a for a in liste if a["id"].endswith("journal-elague"))
+    assert (elague["entree"], elague["ecrit_5m"], elague["lu"]) == (7828, 0, 1000)  # 10828 - 2000 vu, moins le cache
+    assert (elague["sortie_declaree"], elague["sortie"]) == (51, 51)  # reasoning perdu : borne basse
+    assert elague["ts"].startswith("2026-12-10T14:00:16")  # création de session, avant le segment vivant
+    # cohérence avec le total de session : entrée cache comprise, sortie déclarée
+    assert sum(a["entree"] + a["ecrit_5m"] + a["lu"] for a in liste) == 10828
+    assert sum(a["sortie_declaree"] for a in liste) == 81
+
+
+def test_dedouble_action_result_et_core_input(tmp_path):
+    """Le journal unifié échoit chaque complétion (action_result puis core_input) : un seul appel compté."""
+    racine = _session_avec_enfant(tmp_path)
+    parent = racine / "parent-aaaa"
+    (parent / "journal" / "0000000000000002.jsonl").write_text(
+        json.dumps({"sequence": 3, "payload": {"action_id": "p2",
+                   "result": {"usage": {"input_tokens": 800, "cached_input_tokens": 80, "cache_write_tokens": 0,
+                                        "output_tokens": 40, "reasoning_tokens": 10}}}}) + "\n"
+        + json.dumps({"sequence": 4, "payload": {"input": {
+            "command": {"action_id": "p2", "usage": {"input_tokens": 800, "cached_input_tokens": 80,
+                                                    "cache_write_tokens": 0, "output_tokens": 40, "reasoning_tokens": 10}},
+            "determinism": {"time_unix_ms": 1796911300000}}}}) + "\n",
+        encoding="utf-8",
+    )
+    liste = mc.appels_vibe(parent)
+    assert len(liste) == 2  # p1 + p2, l'écho core_input de p2 ne compte pas
+    assert {a["id"] for a in liste} == {"p1", "p2"}
+
+
+def test_bilan_vibe_non_regression_attribution(tmp_path, monkeypatch):
+    """bilan_tokens.py lit par mesurer_couts.agents_vibe : l'attribution profite sans changement du script."""
+    import bilan_tokens as bt
+
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(
+        tmp_path, alias={"cost-kit-avis": ("zai-glm-5-3-flash", "high")}, agents={"second-avis": "cost-kit-avis"})))
+    bruts = bt.collecter_bruts_vibe(_session_avec_enfant(tmp_path))
+    assert {a["modele"] for a in bruts} == {"zai-glm-5-3", "zai-glm-5-3-flash"}
+    assert len(bruts) == 2  # un appel parent, un appel enfant : l'écho core_input dédoublonné
+    assert all(a["session"] for a in bruts)
