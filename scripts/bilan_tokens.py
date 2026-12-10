@@ -24,7 +24,8 @@ Deux modes :
   ``mesure_codex.py`` (blocs ``"source": "codex"``, coût en équivalent API OpenAI ou ``null``, impact ``null``).
   ``--detail`` ne couvre pas les appels Codex.
 - **OpenCode** (``--opencode [base]``, défaut ``$OPENCODE_DB`` ou ``~/.local/share/opencode/opencode.db``) : voir
-  ``mesure_opencode.py`` (blocs ``"source": "opencode"``, coût stocké par OpenCode ou ``null``, impact ``null``). Les
+  ``mesure_opencode.py`` (blocs ``"source": "opencode"``, coût stocké par OpenCode ou ``null``, impact paramétrique des modèles hébergés
+  avec ``qualite`` profil / proxy / local / non_estime, ou ``null``). Les
   blocs sont des blocs de type Codex (``--detail`` ne les couvre pas non plus). Mois en UTC ; un mois sans session
   OpenCode laisse le bilan identique à celui sans l'option ; une base absente ou d'un schéma inconnu arrête un
   bilan OpenCode seul, et est signalée puis écartée d'un bilan mixte.
@@ -261,12 +262,16 @@ def couverture_modeles(modeles: list[dict]) -> dict | None:
     def vide() -> dict:
         return {"appels": 0, "entree": 0, "lu": 0, "sortie": 0, "tokens": 0, "modeles": []}
 
-    prix_nc, imp_ne = vide(), vide()
+    prix_nc, imp_ne, imp_proxy = vide(), vide(), vide()
     for m in modeles:
         entree = m["entree"] + m["ecrit_5m"] + m["ecrit_1h"]
         lu = m["lu"]
         sortie = m["sortie"]
-        opencode = m.get("source") == mo.SOURCE  # blocs OpenCode : prix absent = coût null, impact toujours null (story 4a)
+        opencode = m.get("source") == mo.SOURCE  # blocs OpenCode : prix absent = coût null ; impact null = non estimé (sans profil ni famille, ou local)
+        if opencode and m["impact"] is not None and m.get("qualite") == "proxy":  # estimé par la famille : compté couvert, signalé
+            for cle, v in (("appels", m["appels"]), ("entree", entree), ("lu", lu), ("sortie", sortie), ("tokens", entree + lu + sortie)):
+                imp_proxy[cle] += v
+            imp_proxy["modeles"].append(m["modele"])
         if m.get("prix_connu") is False or (opencode and m["cout"] is None):
             prix_nc["appels"] += m["appels"]
             prix_nc["entree"] += entree
@@ -281,11 +286,16 @@ def couverture_modeles(modeles: list[dict]) -> dict | None:
             imp_ne["sortie"] += sortie
             imp_ne["tokens"] += entree + lu + sortie
             imp_ne["modeles"].append(m["modele"])
-    if not prix_nc["appels"] and not imp_ne["appels"]:
+    # Un bloc OpenCode fait seulement de lignes « reste » a des tokens et zéro appel : le critère est « appels ou tokens ».
+    def present(v: dict) -> bool:
+        return bool(v["appels"] or v["tokens"])
+
+    if not any(present(v) for v in (prix_nc, imp_ne, imp_proxy)):
         return None
     return {
-        **({"prix_inconnu": prix_nc} if prix_nc["appels"] else {}),
-        **({"impact_non_estime": imp_ne} if imp_ne["appels"] else {}),
+        **({"prix_inconnu": prix_nc} if present(prix_nc) else {}),
+        **({"impact_non_estime": imp_ne} if present(imp_ne) else {}),
+        **({"impact_proxy": imp_proxy} if present(imp_proxy) else {}),
     }
 
 
@@ -506,11 +516,15 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
         if "impact_non_estime" in couv:
             i = couv["impact_non_estime"]
             part_i = f" ({i['tokens'] / total_tok:.1%})" if total_tok else ""
-            # Blocs OpenCode : impact pas encore calculé (story 4a), qu'EcoLogits connaisse le modèle ou non.
+            # Blocs OpenCode : ni profil ni famille (ou modèle local, formule à venir), pas seulement « absent d'EcoLogits ».
             opencode_ne = {m["modele"] for m in modeles if m.get("source") == mo.SOURCE} & set(i["modeles"])
-            cause = ("non calculé pour OpenCode" if opencode_ne == set(i["modeles"])
-                     else "absent d'EcoLogits ou non calculé pour OpenCode" if opencode_ne else "absent d'EcoLogits")
+            cause = ("sans profil ni famille, ou modèle local" if opencode_ne == set(i["modeles"])
+                     else "absent d'EcoLogits, ou sans profil ni famille pour OpenCode" if opencode_ne else "absent d'EcoLogits")
             print(f"Impact non estimé ({cause}) : {i['tokens']:,} tokens{part_i} ({', '.join(i['modeles'])})")
+        if "impact_proxy" in couv:
+            x = couv["impact_proxy"]
+            part_x = f" ({x['tokens'] / total_tok:.1%})" if total_tok else ""
+            print(f"Impact estimé par proxy de famille (profil exact absent) : {x['tokens']:,} tokens{part_x} ({', '.join(x['modeles'])})")
     for ligne_codex in mcx.lignes_console(modeles, entete_codex):
         print(ligne_codex)
     for ligne_opencode in mo.lignes_console(modeles, entete_opencode):
@@ -618,7 +632,7 @@ def commande_collecte(options) -> int:
         modeles.extend(mcx.par_modele(codex_retenus, options.methode))
         bilan["codex"] = mcx.entete(codex_retenus, codex_infos, codex_type)
     if opencode_retenus:
-        modeles.extend(mo.par_modele(opencode_retenus))
+        modeles.extend(mo.par_modele(opencode_retenus, options.mix, options.methode))
         bilan[mo.SOURCE] = mo.entete(opencode_retenus, opencode_infos, opencode_type)
         couverture = couverture_modeles(modeles)
         if couverture:
@@ -746,7 +760,7 @@ def main() -> int:
                                 "sinon ~/.codex/sessions) ; coût en équivalent aux tarifs API OpenAI publics, impact non calculé")
     analyseur.add_argument("--opencode", nargs="?", const="", default=None, metavar="BASE",
                            help="ajoute les sessions OpenCode de cette base SQLite (défaut si --opencode sans valeur : $OPENCODE_DB, "
-                                "sinon ~/.local/share/opencode/opencode.db) ; coût stocké par OpenCode, impact non calculé")
+                                "sinon ~/.local/share/opencode/opencode.db) ; coût stocké par OpenCode, impact paramétrique des modèles hébergés")
     analyseur.add_argument("--detail", action="store_true", help="ajoute le détail par projet, étape et rôle (JSON et sections 04 à 07)")
     analyseur.add_argument("--config", type=Path, default=bd.CONFIG_DEFAUT, help="config du détail (défaut : ~/.claude/cost-kit/bilan-config.json)")
     analyseur.add_argument("--machine", default=platform.node())

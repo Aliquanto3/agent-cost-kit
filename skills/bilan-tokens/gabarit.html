@@ -839,10 +839,12 @@ if((BILAN.sources||[]).includes("codex")){
 // --- OpenCode : coût stocké par OpenCode, impact non calculé ; null exclu des totaux ---
 if((BILAN.sources||[]).includes("opencode")){
   const sansCout=BILAN.modeles.filter(m=>m.source==="opencode"&&m.cout==null).map(m=>esc(m.modele));
+  const ocm=BILAN.modeles.filter(m=>m.source==="opencode"),sOut=l=>l.reduce((t,m)=>t+m.sortie,0);
+  const oc={profil:ocm.filter(m=>m.qualite==="profil").length,proxy:ocm.filter(m=>m.qualite==="proxy").length,total:sOut(ocm),couvert:sOut(ocm.filter(m=>m.impact!=null))};
   const p=document.getElementById("p-opencode");p.hidden=false;
   p.innerHTML=`<b>⚠️ OpenCode.</b> Coût OpenCode : lu dans la base d'OpenCode (coût stocké par message), contrôlé par un recalcul sur le catalogue models.dev.`
     +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
-    +` Impact environnemental non calculé pour OpenCode : aucune méthode du kit n'a encore les paramètres de ces modèles.`;
+    +` Impact environnemental OpenCode : estimé d'après les paramètres du modèle (${oc.profil} profil(s) exact(s), ${oc.proxy} proxy de famille) ; ${pct(oc.couvert,oc.total)||"0 %"} des tokens de sortie couverts, les modèles locaux ou sans profil sont exclus des totaux d'impact.`;
 }
 
 // --- Pied de page ---

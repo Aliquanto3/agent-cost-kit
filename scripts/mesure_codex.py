@@ -333,9 +333,12 @@ def cout_appel(appel: dict, tarif: dict) -> tuple[dict, float]:
     return parts, sans_cache
 
 
-def statut(cout: dict | None, raisons: list[str]) -> dict:
-    return {"tokens": "observe", "cout": "calcule" if cout is not None else "indisponible", "impact": "indisponible",
-            "raisons": raisons}
+ETATS_IMPACT = {"profil": "calcule", "proxy": "proxy"}  # qualité d'un impact estimé (OpenCode) -> état du statut
+
+
+def statut(cout: dict | None, raisons: list[str], qualite_impact: str | None = None) -> dict:
+    return {"tokens": "observe", "cout": "calcule" if cout is not None else "indisponible",
+            "impact": ETATS_IMPACT.get(qualite_impact, "indisponible"), "raisons": raisons}
 
 
 def par_modele(appels_retenus: list[dict], methode: str, grille: dict | None = None) -> list[dict]:
@@ -423,9 +426,17 @@ def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
             else:
                 dest["cout"] = {p: round(dest["cout"][p] + m["cout"][p], 6) for p in POSTES}
                 dest["cout_sans_cache"] = round(dest["cout_sans_cache"] + m["cout_sans_cache"], 6)
-            dest["impact"] = None
+            if dest.get("impact") is not None and m.get("impact") is not None:  # OpenCode : impacts sommés ; Codex : toujours None
+                dest["impact"] = {g: [dest["impact"][g][0] + m["impact"][g][0], dest["impact"][g][1] + m["impact"][g][1]]
+                                  for g in dest["impact"]}
+                dest["qualite"] = "proxy" if "proxy" in (dest.get("qualite"), m.get("qualite")) else dest.get("qualite")
+            else:  # un côté sans impact : la somme n'en a pas (Codex : toujours ici)
+                dest["impact"] = None
+                if "qualite" in dest:
+                    dest["qualite"] = "local" if dest["qualite"] == m.get("qualite") == "local" else "non_estime"
+                    dest["impact_cle"] = None
             raisons = dest["statut"]["raisons"] + [r for r in m["statut"]["raisons"] if r not in dest["statut"]["raisons"]]
-            dest["statut"] = statut(dest["cout"], raisons)
+            dest["statut"] = statut(dest["cout"], raisons, dest.get("qualite") if dest["impact"] is not None else None)
             dest["tarif"] = dest["tarif"] or m["tarif"]
     return list(fusion.values())
 

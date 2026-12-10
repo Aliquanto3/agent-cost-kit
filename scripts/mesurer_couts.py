@@ -326,9 +326,13 @@ def ttft(modele: str) -> float | None:
 
 def impact(
     modele: str, sortie: float, mix: str = MIX_DEFAUT, *, entree: float = 0, lu: float = 0, appels: float = 0,
-    methode: str = METHODE_DEFAUT,
+    methode: str = METHODE_DEFAUT, params: tuple[float, float, float, float] | None = None, ttft_s: float | None = None,
 ) -> dict[str, dict[str, float]] | None:
     """Impact de ``appels`` appels de ``modele`` : {grandeur: {"min", "max"}}, ou ``None`` si non estimable.
+
+    ``params`` et ``ttft_s`` (optionnels) imposent le profil au lieu de le chercher par le nom : OpenCode résout le
+    profil par ``canonical_id`` ou famille (``mesure_opencode.resoudre_profil``) et ``modele`` ne sert alors qu'au
+    fournisseur d'infrastructure (PUE/WUE).
 
     ``sortie`` : tokens générés ; ``entree`` : entrée fraîche + écriture du cache (prefill complet) ;
     ``lu`` : lecture du cache (0 en borne basse, prefill complet en borne haute). ``entree``, ``lu`` et
@@ -340,12 +344,12 @@ def impact(
     """
     if methode not in METHODES:
         raise ValueError(f"méthode inconnue : {methode}")
-    params = parametres(modele)
+    params = params if params is not None else parametres(modele)
     if params is None:
         return None
     t_min, t_max, a_min, a_max = params
     impactia = methode == "impactia"
-    ttft_val = ttft(modele) if impactia else 0.0
+    ttft_val = (ttft_s if ttft_s is not None else ttft(modele)) if impactia else 0.0
     if impactia and ttft_val is None:
         return None
     gwp_kwh, pe_kwh, adpe_kwh, wue_mix = MIX[mix]
@@ -859,11 +863,34 @@ def lignes_opencode(sessions: list[dict]) -> list[dict]:
     return lignes
 
 
-def resume_opencode(dossier: Path, projet: Path, lignes: list[dict], blocs: list[dict], infos: dict) -> None:
+def lignes_impact_opencode(blocs: list[dict], mix: str, methode: str) -> list[str]:
+    """Impact total des modèles hébergés estimés et couverture (appels et tokens de sortie), en lignes de texte."""
+    c = mo.couverture(blocs)
+    estimes = [b for b in blocs if b["impact"] is not None]
+    texte = [f"Impact ({NOM_METHODE[methode]}, mix {mix}) : "
+             + (f"{fourchette(sum(b['impact']['gwp_gco2e'][0] for b in estimes), sum(b['impact']['gwp_gco2e'][1] for b in estimes), 0)} gCO2e, "
+                f"{fourchette(sum(b['impact']['energie_wh'][0] for b in estimes), sum(b['impact']['energie_wh'][1] for b in estimes), 1)} Wh"
+                if estimes else "aucun modèle estimable")
+             + f" ({len(estimes)} modèle(s) sur {len(blocs)}).",
+             f"Couverture : profil exact {c['profil']['appels']} appels, proxy de famille {c['proxy']['appels']}, "
+             f"local {c['local']['appels']}, non estimé {c['non_estime']['appels']}"
+             + (f" ; {c['part_sortie_couverte']:.1%} des tokens de sortie couverts." if c["part_sortie_couverte"] is not None else ".")]
+    proxy = [b["modele"] for b in blocs if b["qualite"] == "proxy"]
+    if proxy:
+        texte.append("Estimé par proxy de famille (profil exact absent) : " + ", ".join(f"`{m}`" for m in proxy) + ".")
+    sans = [b["modele"] for b in blocs if b["impact"] is None]
+    if sans:
+        texte.append("Impact non estimé (modèle local, ou ni profil ni famille), exclu des totaux d'impact : "
+                     + ", ".join(f"`{m}`" for m in sans) + ".")
+    return texte
+
+
+def resume_opencode(dossier: Path, projet: Path, lignes: list[dict], blocs: list[dict], infos: dict,
+                    mix: str = MIX_DEFAUT, methode: str = METHODE_DEFAUT) -> None:
     sans_cout = [b["modele"] for b in blocs if b["cout"] is None]
     total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
     sortie = [f"# Coût des agents OpenCode : {projet.resolve().name}", "",
-              f"Coût {mo.LIBELLE_COUT}. Impact environnemental non calculé pour OpenCode.", "",
+              f"Coût {mo.LIBELLE_COUT}. {mo.LIBELLE_IMPACT}.", "",
               "| Ventilation | Lignes | Appels | Entrée | Écriture | Lecture | Sortie (dont raisonnement) | Coût |",
               "|---|---|---|---|---|---|---|---|"]
     for ventilation, libelle in OPENCODE_VENTILATIONS:
@@ -882,6 +909,7 @@ def resume_opencode(dossier: Path, projet: Path, lignes: list[dict], blocs: list
             cout, etat = f"{b['cout_retenu']:.4f} $", "gratuit" if b["gratuit"] else "connu"
         sortie.append(f"| `{b['modele']}` | {b['appels']} | {b['entree']:,} | {b['ecrit_5m']:,} | {b['lu']:,} | {b['sortie']:,} | {cout} | {etat} |")
     sortie += ["", f"**Total : {total:.4f} $** sur {len(lignes)} lignes (hors modèles sans coût)."]
+    sortie += [f"- {l}" for l in lignes_impact_opencode(blocs, mix, methode)]
     if sans_cout:
         sortie.append(f"- Modèles sans coût (prix absent du catalogue), exclus des totaux : {', '.join(f'`{m}`' for m in sans_cout)}.")
     if any(b["gratuit"] for b in blocs):
@@ -924,15 +952,18 @@ def main_opencode(options: argparse.Namespace) -> int:
         writer.writerows(lignes)
     # Clé (fin d'identifiant, ventilation) : le début (« ses_ » + horodatage) est commun aux sessions d'un même quart d'heure.
     retenues = {(l["agent"], l["ventilation"]) for l in lignes}
-    blocs = mo.par_modele([a for s in sessions for a in s["appels"] if (s["id"][-8:], a["ventilation"]) in retenues])
-    resume_opencode(options.out, options.projet, lignes, blocs, infos)
+    blocs = mo.par_modele([a for s in sessions for a in s["appels"] if (s["id"][-8:], a["ventilation"]) in retenues],
+                          options.mix, options.methode)
+    resume_opencode(options.out, options.projet, lignes, blocs, infos, options.mix, options.methode)
     print(f"{'session':8} {'agent':8} {'ventil.':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
     for l in lignes:
         cout = f"{l['cout_usd']:9.4f}" if l["cout_usd"] != "" else f"{'indispo.':>9}"
         print(f"{l['session']:8} {l['agent']:8} {l['ventilation']:10} {l['appels']:6d} {l['duree_min']:6.1f} "
               f"{l['pic_ctx'] / 1000:5.0f} k {cout}  {l['modele']}")
     total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
-    print(f"\nTotal : {total:.2f} $ sur {len(lignes)} lignes. Impact non calculé pour OpenCode. Détail : {options.out}/")
+    print(f"\nTotal : {total:.2f} $ sur {len(lignes)} lignes. Détail : {options.out}/")
+    for texte in lignes_impact_opencode(blocs, options.mix, options.methode):
+        print(texte.replace("`", ""))
     sans_cout = [b["modele"] for b in blocs if b["cout"] is None]
     if sans_cout:
         print(f"Coût indisponible (prix absent, exclu des totaux) : {', '.join(sans_cout)}.")
@@ -975,7 +1006,7 @@ def main() -> int:
         const=mo.base_defaut(),
         default=None,
         help="analyse les sessions OpenCode du projet (--projet = dossier de la session), à lancer seul ; défaut si --opencode "
-        "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact non calculé",
+        "sans valeur : $OPENCODE_DB, sinon ~/.local/share/opencode/opencode.db. Coût lu dans la base, impact paramétrique des modèles hébergés",
     )
     options = analyseur.parse_args()
     if options.opencode is not None:

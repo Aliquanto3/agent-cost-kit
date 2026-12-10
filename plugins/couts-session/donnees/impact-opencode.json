@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "note": "Impact des modèles OpenCode. Pas de seconde table de paramètres : les profils (paramètres, TTFT) viennent de tarifs.json (ecologits, impactia). Ce fichier ne porte que la table d'alias et, à venir (story 4b), les paramètres des modèles locaux. Alias : canonical_id du catalogue models.dev, normalisé (préfixe du fournisseur retiré, points remplacés par des tirets, minuscules) -> clé de tarifs.json (ecologits.parametres et impactia.ttft_s). Un alias n'est utile que si le canonical_id normalisé n'est pas déjà un préfixe d'une clé de tarifs.json.",
+  "alias": {},
+  "local": {}
+}

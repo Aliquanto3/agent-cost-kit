@@ -499,7 +499,7 @@ def test_bout_en_bout_agents_csv_et_resume(base, tmp_path, monkeypatch, capsys):
     assert "Modèles sans coût" in resume and "`opencode/sans-prix`" in resume
     assert "compaction (en delta)" in resume and "reste non attribué (en delta)" in resume
     assert "s2bbbbbb" not in resume and "**Total : 0.1500 $**" in resume
-    assert "Impact environnemental non calculé" in resume
+    assert "Impact paramétrique (ImpactIA / EcoLogits)" in resume and "Impact non estimé" in resume
     assert "Coût indisponible" in capsys.readouterr().out
 
 

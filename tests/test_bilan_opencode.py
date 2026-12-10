@@ -128,9 +128,9 @@ def test_textes_fr_en_de_pour_opencode(base, tmp_path):
     fr, en, de = page(opts), page(opts, ".en"), page(opts, ".de")
     assert 'id="p-opencode"' in fr and "lu dans la base d'OpenCode (coût stocké par message)" in fr
     assert "OpenCode cost: read from the OpenCode database (cost stored per message)" in en
-    assert "Environmental impact not computed for OpenCode" in en and "Coût OpenCode :" not in re.sub(r'"note":[^}]*', "", en)
+    assert "OpenCode environmental impact: estimated from the model parameters" in en and "Coût OpenCode :" not in re.sub(r'"note":[^}]*', "", en)
     assert "OpenCode-Kosten: aus der OpenCode-Datenbank gelesen" in de
-    assert "Umweltwirkung für OpenCode nicht berechnet" in de and "lu depuis OpenCode" not in re.sub(r'"note":[^}]*', "", de)
+    assert "Umweltwirkung OpenCode: aus den Modellparametern geschätzt" in de and "lu depuis OpenCode" not in re.sub(r'"note":[^}]*', "", de)
     assert "Claude Code" not in en and "Claude Code" not in de
 
 
@@ -236,10 +236,10 @@ def test_detail_n_inclut_pas_opencode_et_ne_plante_pas(base, tmp_path):
 
 
 def test_console_impact_opencode_non_calcule_pas_absent_d_ecologits(base, tmp_path, capsys):
-    """Revue passe 1 : l'impact OpenCode n'est pas calculé (story 4a) ; la console ne l'attribue pas à EcoLogits."""
+    """Revue passe 1 : un impact OpenCode non estimé n'est pas attribué à EcoLogits ; ici, modèles sans profil ni famille."""
     assert bt.commande_collecte(options(tmp_path, opencode=remplir(base))) == 0
     sortie = capsys.readouterr().out
-    assert "Impact non estimé (non calculé pour OpenCode) : 6,430 tokens" in sortie
+    assert "Impact non estimé (sans profil ni famille, ou modèle local) : 6,430 tokens" in sortie
     assert "absent d'EcoLogits" not in sortie
 
 

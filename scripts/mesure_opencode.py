@@ -400,6 +400,8 @@ def catalogue(base: Path | str) -> dict:
 # --- Prix, recalcul de contrôle et blocs par modèle (story 2) ---
 TOLERANCE_COUT = 1e-9
 ETATS_PRIX = ("connu", "absent", "gratuit")
+LIBELLE_IMPACT = ("Impact paramétrique (ImpactIA / EcoLogits) des modèles hébergés : profil exact ou proxy de famille, "
+                   "sans profil ni famille non estimé, modèle local non estimé pour l'instant")
 LIBELLE_COUT = "lu depuis OpenCode (coût stocké par message), recalcul de contrôle sur le catalogue models.dev"
 
 
@@ -480,6 +482,20 @@ def tarif_modele(cat: dict, provider: str | None, modele: str, contexte: int = 0
             "ecriture": brut["ecriture"] or 0.0}
 
 
+def _texte(valeur) -> str | None:
+    return valeur if isinstance(valeur, str) and valeur.strip() else None
+
+
+def identite_modele(cat: dict, provider: str | None, modele: str) -> tuple[str | None, str | None]:
+    """(``canonical_id``, ``family``) de la fiche du catalogue, ou ``(None, None)`` si la fiche est absente ou malformée."""
+    fournisseur = cat.get(provider) if isinstance(provider, str) and isinstance(cat, dict) else None
+    modeles = fournisseur.get("models") if isinstance(fournisseur, dict) else None
+    fiche = modeles.get(modele) if isinstance(modeles, dict) else None
+    if not isinstance(fiche, dict):
+        return None, None
+    return _texte(fiche.get("canonical_id")), _texte(fiche.get("family"))
+
+
 def cout_recalcule(ligne: dict, tarif: dict) -> tuple[dict, float]:
     """Parts du coût d'une ligne (USD) et son coût d'entrée sans cache : ``sortie = output + reasoning``, une seule fois."""
     ecrit = ligne["ecrit_5m"] + ligne["ecrit_1h"]
@@ -508,6 +524,7 @@ def chiffrer(lignes: list[dict], base: Path | str, anomalies: Counter | None = N
         contexte = a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"]
         tarif = tarif_modele(cat, a["provider"], a["modele"], contexte)
         a.update(parts=None, cout_recalcule=None, cout_sans_cache=None, gratuit=False, ecart_cout=False)
+        a["canonical"], a["famille"] = identite_modele(cat, a["provider"], a["modele"])
         if tarif is None:
             a["etat_prix"], a["cout"] = "absent", None
             if a["cout_stocke"]:
@@ -526,6 +543,135 @@ def chiffrer(lignes: list[dict], base: Path | str, anomalies: Counter | None = N
             if a["ecart_cout"]:
                 anomalies["ecart_cout"] += 1
     return anomalies
+
+
+# --- Impact hébergé (story 4a) ---
+FICHIER_IMPACT = Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "impact-opencode.json"
+FOURNISSEURS_LOCAUX = ("ollama",)
+QUALITES = ("profil", "proxy", "local", "non_estime")
+
+
+def normaliser_canonical(valeur) -> str | None:
+    """Clé comparable à celles de ``tarifs.json`` : minuscules, préfixe du fournisseur retiré, points en tirets
+    (``deepseek/deepseek-v4.1-flash-1017`` -> ``deepseek-v4-1-flash-1017``). ``None`` si ce n'est pas un texte non vide."""
+    texte = _texte(valeur)
+    if texte is None:
+        return None
+    nom = texte.strip().casefold().rpartition("/")[2].replace(".", "-")
+    return nom or None
+
+
+@functools.lru_cache(maxsize=8)
+def _lire_impact(chemin: str) -> dict:
+    try:
+        brut = json.loads(Path(chemin).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        brut = None
+    brut = brut if isinstance(brut, dict) else {}
+    alias = brut.get("alias") if isinstance(brut.get("alias"), dict) else {}
+    local = brut.get("local") if isinstance(brut.get("local"), dict) else {}
+    propres = {}
+    for cle, cible in alias.items():
+        cle_n, cible_n = normaliser_canonical(cle), normaliser_canonical(cible)
+        if cle_n and cible_n:
+            propres[cle_n] = cible_n
+    return {"alias": propres, "local": local}
+
+
+def table_impact(chemin: Path | str | None = None) -> dict:
+    """``{"alias": {canonical normalisé: clé de tarifs.json}, "local": {...}}`` de ``impact-opencode.json`` ; un fichier
+    absent, illisible ou mal formé donne deux tables vides (jamais d'exception)."""
+    return _lire_impact(str(chemin or FICHIER_IMPACT))
+
+
+def _mc():
+    """``mesurer_couts`` (import tardif : il importe ce module). Table des paramètres et formule d'impact du kit."""
+    import mesurer_couts
+    return mesurer_couts
+
+
+def _profil_valide(params, ttft_s) -> bool:
+    def ok(v) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+
+    return isinstance(params, (tuple, list)) and len(params) == 4 and all(ok(v) for v in params) and ok(ttft_s)
+
+
+def _profil_exact(nom: str) -> dict | None:
+    mc = _mc()
+    cles = [c for c in mc.PARAMETRES if mc.prefixe(nom, c)]
+    ttfts = [c for c in mc.TTFT if mc.prefixe(nom, c)]
+    if not cles or not ttfts:
+        return None
+    cle = max(cles, key=len)
+    params, ttft_s = mc.PARAMETRES[cle], mc.TTFT[max(ttfts, key=len)]
+    return {"qualite": "profil", "cle": cle, "params": params, "ttft": ttft_s} if _profil_valide(params, ttft_s) else None
+
+
+def _cle_famille(famille: str) -> str | None:
+    """Famille de ``tarifs.json`` désignée par la ``family`` du catalogue : clé égale (``deepseek``), ou accolée par un tiret
+    (``mistral-large`` -> ``mistral``, ``claude-opus`` -> ``opus``). Jamais déduite du nom du modèle."""
+    mc = _mc()
+    for cle in mc.PARAMETRES_FAMILLE:
+        if (famille == cle or famille.startswith(cle + "-") or famille.endswith("-" + cle)) and cle in mc.TTFT_FAMILLE:
+            return cle
+    return None
+
+
+def resoudre_profil(provider: str | None, modele: str, canonical=None, famille=None, table: dict | None = None) -> dict:
+    """Profil d'impact d'un modèle hébergé : ``{"qualite", "cle", "params", "ttft"}``. Ordre : clé exacte (``canonical_id``
+    normalisé, à défaut l'identifiant du modèle), alias, famille du catalogue, sinon ``non_estime`` (``params`` ``None``).
+    ``profil`` : paramètres et TTFT exacts ; ``proxy`` : ceux de la famille ; ``local`` : fournisseur Ollama (formule à
+    venir, story 4b). Jamais de repli sur Opus : le nom du modèle ne désigne jamais une famille."""
+    if provider in FOURNISSEURS_LOCAUX:
+        return {"qualite": "local", "cle": None, "params": None, "ttft": None}
+    alias = (table if table is not None else table_impact())["alias"]
+    noms = [n for n in dict.fromkeys((normaliser_canonical(canonical), normaliser_canonical(modele))) if n]
+    for nom in noms:
+        if (profil := _profil_exact(nom)) is not None:
+            return profil
+    for nom in noms:
+        if nom in alias and (profil := _profil_exact(alias[nom])) is not None:
+            return profil
+    fam = normaliser_canonical(famille)
+    cle = _cle_famille(fam) if fam else None
+    if cle is not None:
+        mc = _mc()
+        params, ttft_s = mc.PARAMETRES_FAMILLE[cle], mc.TTFT_FAMILLE[cle]
+        if _profil_valide(params, ttft_s):
+            return {"qualite": "proxy", "cle": cle, "params": params, "ttft": ttft_s}
+    return {"qualite": "non_estime", "cle": None, "params": None, "ttft": None}
+
+
+def calculer_impact(lignes: list[dict], profil: dict, mix: str, methode: str) -> dict | None:
+    """Impact ``{grandeur: [min, max]}`` des lignes d'un modèle, formule ImpactIA (ou EcoLogits) du kit, ``None`` si non
+    estimable. Tokens sommés (la formule est linéaire) ; ``appels`` est le nombre exact d'appels : la ligne ``reste``
+    (``appels: 0``) apporte ses tokens mais pas l'ordonnée à l'origine du prefill, la compaction compte pour un appel."""
+    if not _profil_valide(profil["params"], profil["ttft"]):
+        return None
+    mc = _mc()
+    try:
+        brut = mc.impact(
+            profil["cle"], sum(a["sortie"] for a in lignes), mix, entree=sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] for a in lignes),
+            lu=sum(a["lu"] for a in lignes), appels=sum(a["appels"] for a in lignes), methode=methode,
+            params=tuple(profil["params"]), ttft_s=profil["ttft"])
+        if brut is None:
+            return None
+        resultat = {g: [float(brut[g]["min"]), float(brut[g]["max"])] for g in mc.GRANDEURS}
+    except (ValueError, TypeError, KeyError, ArithmeticError):
+        return None
+    return resultat if all(math.isfinite(v) for bornes in resultat.values() for v in bornes) else None
+
+
+def _raison_impact(profil: dict) -> str:
+    qualite = profil["qualite"]
+    if qualite == "profil":
+        return f"impact : profil exact ({profil['cle']})"
+    if qualite == "proxy":
+        return f"impact : proxy de la famille {profil['cle']}"
+    if qualite == "local":
+        return "impact : modele local, formule a venir (non estime pour l'instant)"
+    return "impact : ni profil ni famille connus (non estime)"
 
 
 def _cle_bloc(a: dict) -> str:
@@ -547,9 +693,13 @@ def _parts_retenues(a: dict) -> tuple[dict, float]:
     return dict(parts), evite
 
 
-def par_modele(lignes: list[dict]) -> list[dict]:
+def par_modele(lignes: list[dict], mix: str | None = None, methode: str | None = None) -> list[dict]:
     """Un bloc par ``fournisseur/modèle`` (ordre d'apparition), convention Codex : ``cout`` ``None`` si le prix est absent
-    (exclu des totaux), sinon parts dont la somme est le coût retenu (stocké, sinon recalcul : ``_parts_retenues``) ; ``impact`` toujours ``None`` (story 4a). Lignes déjà passées par ``chiffrer``."""
+    (exclu des totaux), sinon parts dont la somme est le coût retenu (stocké, sinon recalcul : ``_parts_retenues``). ``impact`` : ``{grandeur: [min, max]}`` d'après le profil résolu
+    (``qualite`` : profil, proxy, local ou non_estime), ``None`` sans profil ni famille et pour le modèle local.
+    ``mix`` et ``methode`` : ceux de ``mesurer_couts`` par défaut. Lignes déjà passées par ``chiffrer``."""
+    mc = _mc()
+    mix, methode = mix or mc.MIX_DEFAUT, methode or mc.METHODE_DEFAUT
     groupes: dict[str, list[dict]] = {}
     for a in lignes:
         groupes.setdefault(_cle_bloc(a), []).append(a)
@@ -578,17 +728,23 @@ def par_modele(lignes: list[dict]) -> list[dict]:
         ecarts = sum(1 for a in liste if a["ecart_cout"])
         if ecarts:
             raisons.append(f"{ecarts} ligne(s) dont le cout stocke s'ecarte du recalcul")
-        raisons.append("impact : non calcule pour OpenCode")
+        profil = resoudre_profil(liste[0]["provider"], liste[0]["modele"], liste[0].get("canonical"), liste[0].get("famille"))
+        impact = calculer_impact(liste, profil, mix, methode)
+        qualite = profil["qualite"] if impact is not None or profil["qualite"] == "local" else "non_estime"
+        if impact is None and qualite != "local":
+            profil = {**profil, "qualite": "non_estime"}
+        raisons.append(_raison_impact(profil))
         blocs.append({
             "modele": cle, "source": SOURCE, "appels": sum(a["appels"] for a in liste), "appels_incomplets": 0,
             "entree": sum(a["entree"] for a in liste), "ecrit_5m": sum(a["ecrit_5m"] for a in liste), "ecrit_1h": 0,
             "lu": sum(a["lu"] for a in liste), "sortie_declaree": sum(a["sortie_declaree"] for a in liste),
             "sortie": sum(a["sortie"] for a in liste), "raisonnement": sum(a["raisonnement"] for a in liste),
-            "tokens_non_ventiles": 0, "cout": cout, "cout_sans_cache": sans_cache, "impact": None, "gratuit": gratuit,
+            "tokens_non_ventiles": 0, "cout": cout, "cout_sans_cache": sans_cache, "impact": impact, "qualite": qualite,
+            "impact_cle": profil["cle"] if impact is not None else None, "gratuit": gratuit,
             "cout_stocke": None if absent else round(sum(a["cout_stocke"] or 0.0 for a in liste), 6),
             "cout_retenu": None if absent else round(sum(a["cout"] for a in liste), 6),  # stocké, sinon recalcul
             "ecart_cout": ecarts, "ttl_inconnu": any(a["ttl_inconnu"] for a in liste),
-            "statut": mcx.statut(cout, raisons), "tarif": None, "note": f"Coût {LIBELLE_COUT}.",
+            "statut": mcx.statut(cout, raisons, qualite if impact is not None else None), "tarif": None, "note": f"Coût {LIBELLE_COUT}.",
         })
     return blocs
 
@@ -605,8 +761,23 @@ def entete(lignes: list[dict], infos: dict, repertoire_type: str) -> dict:
         "doublons_ignores": 0,
         "anomalies": dict(sorted(infos.get("anomalies", {}).items())),
         "versions_cli": [],
-        "note": f"Coût OpenCode : {LIBELLE_COUT}. Impact non calculé.",
+        "note": f"Coût OpenCode : {LIBELLE_COUT}. {LIBELLE_IMPACT}.",
     }
+
+
+def couverture(modeles: list[dict]) -> dict:
+    """Couverture de l'impact des blocs OpenCode : par qualité (profil, proxy, local, non_estime), nombre de modèles,
+    d'appels et de tokens de sortie, plus la part des tokens de sortie couverte (profil + proxy)."""
+    blocs = [m for m in modeles if m.get("source") == SOURCE]
+    parts = {q: {"modeles": 0, "appels": 0, "sortie": 0} for q in QUALITES}
+    for m in blocs:
+        q = m.get("qualite") if m.get("qualite") in QUALITES else "non_estime"
+        parts[q]["modeles"] += 1
+        parts[q]["appels"] += m["appels"]
+        parts[q]["sortie"] += m["sortie"]
+    total = sum(p["sortie"] for p in parts.values())
+    couvert = parts["profil"]["sortie"] + parts["proxy"]["sortie"]
+    return {**parts, "part_sortie_couverte": couvert / total if total else None}
 
 
 def lignes_console(modeles: list[dict], en_tete: dict | None = None) -> list[str]:
@@ -614,7 +785,15 @@ def lignes_console(modeles: list[dict], en_tete: dict | None = None) -> list[str
     blocs = [m for m in modeles if m.get("source") == SOURCE]
     if not blocs and not en_tete:
         return []
-    lignes = [f"OpenCode : coût {LIBELLE_COUT} ; impact non calculé (indisponible pour OpenCode)."]
+    lignes = [f"OpenCode : coût {LIBELLE_COUT} ; impact paramétrique des modèles hébergés (modèle local non estimé pour l'instant)."]
+    if blocs:
+        c = couverture(blocs)
+        part = c["part_sortie_couverte"]
+        lignes.append(
+            f"OpenCode : impact couvert pour {c['profil']['appels'] + c['proxy']['appels']} appels sur {sum(c[q]['appels'] for q in QUALITES)} "
+            f"(profil exact : {c['profil']['modeles']} modèle(s), proxy de famille : {c['proxy']['modeles']}, local : {c['local']['modeles']}, "
+            f"non estimé : {c['non_estime']['modeles']})"
+            + (f" ; {part:.1%} des tokens de sortie couverts." if part is not None else "."))
     sans_cout = [m["modele"] for m in blocs if m["cout"] is None]
     if sans_cout:
         lignes.append(f"OpenCode : coût indisponible pour {', '.join(sans_cout)} (exclu des totaux).")

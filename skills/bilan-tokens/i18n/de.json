@@ -630,8 +630,8 @@
       "`<b>⚠️ OpenCode.</b> OpenCode-Kosten: aus der OpenCode-Datenbank gelesen (pro Nachricht gespeicherte Kosten), durch eine Neuberechnung mit dem models.dev-Katalog geprüft.`"
     ],
     [
-      "` Impact environnemental non calculé pour OpenCode : aucune méthode du kit n'a encore les paramètres de ces modèles.`",
-      "` Umweltwirkung für OpenCode nicht berechnet: keine Methode des Kits kennt bisher die Parameter dieser Modelle.`"
+      "` Impact environnemental OpenCode : estimé d'après les paramètres du modèle (${oc.profil} profil(s) exact(s), ${oc.proxy} proxy de famille) ; ${pct(oc.couvert,oc.total)||\"0 %\"} des tokens de sortie couverts, les modèles locaux ou sans profil sont exclus des totaux d'impact.`",
+      "` Umweltwirkung OpenCode: aus den Modellparametern geschätzt (${oc.profil} exakte(s) Profil(e), ${oc.proxy} Familien-Proxy); ${pct(oc.couvert,oc.total)||\"0 %\"} der Output-Tokens abgedeckt, lokale oder profillose Modelle sind aus den Wirkungssummen ausgenommen.`"
     ]
   ],
   "autorises": [
