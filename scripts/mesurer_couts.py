@@ -137,7 +137,14 @@ def dossier_transcriptions(projet: Path, racine: Path) -> Path:
     return racine / encode
 
 
+# Identifiant des tours Vibe d'un alias ou config_name non résolu (agents_vibe) : aucune famille, donc ni
+# tarif, ni paramètres, ni TTFT par repli, pour tous les consommateurs (couts, impact, bilan_tokens, bilan_detail).
+ALIAS_INCONNU = "alias-inconnu:"
+
+
 def famille(modele: str) -> str | None:
+    if modele.startswith(ALIAS_INCONNU):
+        return None
     return next((nom for nom in PRIX_FAMILLES if nom in modele), None)
 
 
@@ -937,7 +944,7 @@ def agents_vibe(racine: Path, sessions: list[str] | None = None):
                     "tours non chiffrés, aucun repli.",
                     file=sys.stderr,
                 )
-        effectif = modele or non_resolu
+        effectif = modele or (f"{ALIAS_INCONNU}{non_resolu}" if non_resolu else None)
         liste = appels_vibe(dossier, modele=effectif) if effectif else []
         if not liste:
             continue

@@ -248,3 +248,14 @@ Relecture Claude Code (Opus 5.5) de la PR #64 (écrite par Mistral Vibe), base �
 - Pre-existing, low : `ruff` relève FURB162, TRY004 et ISC004 dans `mesurer_couts.py` hors du diff.
 
 Décision : deux constats Important corrigés dans la passe, avec tests qui échouent sur l'ancien code ; correctifs locaux, pas de passe 2 nécessaire sauf CI rouge.
+
+### Story 3, passe 2 (2026-12-10, SHA revu 24b0416, CI verte)
+
+Relecture Claude Code (Opus 5.5) du correctif `fa5e4f3..24b0416`, base à jour de `master` (07b8296), consommateurs suivis jusqu'à `bilan_tokens.py` et `bilan_detail.py`.
+
+- Important, medium, reviewer : le correctif 2 ne tenait que dans `couts`. Les autres consommateurs chiffrent par identifiant : `bilan_tokens.par_modele` voyait `prix("relecteur-opus-glm")` connu par la famille, d'où un coût de 0 $ (et non `null`) absent de « prix inconnu », et `impact_appels`, `bilan_detail.impact_modeles` estimaient l'impact avec les paramètres de la famille (reproduit). Corrigé à la source : les tours d'un alias non résolu prennent l'identifiant `alias-inconnu:<étiquette>` (`ALIAS_INCONNU`), que `famille()` ne rattache à rien, donc ni tarif, ni paramètres, ni TTFT par repli ; test `test_alias_inconnu_ni_prix_ni_impact_dans_le_bilan` (échoue sur l'ancien code), `test_alias_inconnu_signale_non_chiffre` réaligné sur le nouvel identifiant.
+- Nit, low, reviewer : l'appel « journal-élagué » reste une requête pour `couts` (seuil `long_contexte`, précédent de la pause et du contexte). Sans effet aujourd'hui (aucun `long_contexte` ni surcoût d'écriture chez Mistral) ; à reprendre si un modèle Vibe en reçoit un. Non corrigé.
+- Nit, low, reviewer : `test_journal_illisible_signale_sans_faire_echouer` ne joue que le cas sans `listing-summary` ; le recomptage de la part non lue n'est pas testé (il réutilise le chemin du journal élagué, couvert). Non corrigé.
+- Vérifié sans défaut : `elague` exclu de `premier_ctx` et `pic_ctx` dans le seul calcul de contexte des appels Claude Code/Vibe (`main`) ; Antigravity et Codex ont leur propre calcul, inchangé ; regroupement d'impact par `fam` sous l'étiquette ; journal sauté sans double comptage (le recomptage part de ce qui a été lu). Tests mesurer et bilan : 303 verts.
+
+Décision : constat Important corrigé dans la passe, avec test ; correctif local, pas de passe 3 nécessaire sauf CI rouge.

@@ -272,7 +272,7 @@ def test_alias_inconnu_signale_non_chiffre(tmp_path, monkeypatch, capsys):
     assert {a["source"] for a in liste} == {"vibe-alias-inconnu"}
     c = mc.couts(liste)  # jamais replié : tours non chiffrés, signalés dans non_chiffres
     assert c["cout"] == 0
-    assert c["non_chiffres"]["appels"] == 1 and "cost-kit-perdu" in c["non_chiffres"]["modeles"]
+    assert c["non_chiffres"]["appels"] == 1 and c["non_chiffres"]["modeles"] == ["alias-inconnu:cost-kit-perdu"]
     assert "alias inconnu" in meta["description"]
 
 
@@ -384,3 +384,21 @@ def test_journal_elague_hors_contexte_de_pic(tmp_path, monkeypatch):
     with open(sortie / "agents.csv", encoding="utf-8") as f:
         ligne = next(csv.DictReader(f))
     assert int(ligne["pic_ctx"]) == 2000  # plus gros tour du journal (input 2000, cache compris)
+
+
+def test_alias_inconnu_ni_prix_ni_impact_dans_le_bilan(tmp_path, monkeypatch):
+    """Les consommateurs qui chiffrent par identifiant (bilan_tokens, impact) ne retombent pas non plus sur la
+    famille contenue dans l'étiquette : coût null et volumes au « prix inconnu », impact non estimé."""
+    import bilan_tokens as bt
+
+    monkeypatch.setenv("VIBE_HOME", str(_home_vibe(tmp_path, alias={}, agents={})))
+    racine = _session_avec_enfant(tmp_path, config_name="relecteur-opus-glm")
+    _, _, _, _, liste = next(l for l in mc.agents_vibe(racine) if l[1] == "relecteur-opus-glm")
+    assert mc.impact_appels(liste, mc.MIX_DEFAUT)["gwp_gco2e"]["max"] == 0
+    assert mc.impact_non_estime(liste)["appels"] == len(liste)
+    blocs = bt.par_modele(bt.collecter_bruts_vibe(racine), mc.MIX_DEFAUT)
+    inconnu = next(b for b in blocs if "relecteur-opus-glm" in b["modele"])
+    assert inconnu["cout"] is None and inconnu["impact"] is None
+    couverture = bt.couverture_modeles(blocs)
+    assert couverture["prix_inconnu"]["appels"] == inconnu["appels"]
+    assert couverture["impact_non_estime"]["appels"] == inconnu["appels"]
