@@ -23,6 +23,11 @@ Deux modes :
 - **Codex** (``--codex [dossier]``, défaut ``$CODEX_HOME/sessions`` ou ``~/.codex/sessions``) : voir
   ``mesure_codex.py`` (blocs ``"source": "codex"``, coût en équivalent API OpenAI ou ``null``, impact ``null``).
   ``--detail`` ne couvre pas les appels Codex.
+- **OpenCode** (``--opencode [base]``, défaut ``$OPENCODE_DB`` ou ``~/.local/share/opencode/opencode.db``) : voir
+  ``mesure_opencode.py`` (blocs ``"source": "opencode"``, coût stocké par OpenCode ou ``null``, impact ``null``). Les
+  blocs sont des blocs de type Codex (``--detail`` ne les couvre pas non plus). Mois en UTC ; un mois sans session
+  OpenCode laisse le bilan identique à celui sans l'option ; une base absente ou d'un schéma inconnu arrête un
+  bilan OpenCode seul, et est signalée puis écartée d'un bilan mixte.
 - **Fusion** (``--fusionner a.json b.json ...``) : combine plusieurs bilans ``<mois>-<machine>.json``
   du même mois, un par machine, en un ``<mois>-consolide.json`` + ``.html``.
 
@@ -46,6 +51,7 @@ import json
 import os
 import platform
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,6 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bilan_detail as bd
 import bilan_i18n as i18n
 import mesure_codex as mcx
+import mesure_opencode as mo
 import mesurer_couts as mc
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
@@ -156,6 +163,27 @@ def repertoire_codex(valeur: str | Path | None) -> tuple[Path | None, str | None
     return Path(valeur), "option"
 
 
+def base_opencode(valeur: str | Path | None) -> tuple[Path | None, str | None]:
+    """``--opencode`` absent : (None, None) ; sans valeur : base par défaut (``OPENCODE_DB``) ; sinon le chemin donné."""
+    if valeur is None:
+        return None, None
+    if valeur == "":
+        return mo.base_defaut(), "defaut"
+    return Path(valeur), "option"
+
+
+def collecter_opencode(base: Path, mois: str, du: str | None, au: str | None) -> tuple[list[dict], dict]:
+    """Lignes OpenCode du mois (UTC) ou de ``du``..``au``, chiffrées (coût stocké, recalcul de contrôle) et prêtes pour
+    ``--detail`` ; ``ErreurOpenCode`` si la base est absente, illisible ou d'un schéma inconnu."""
+    lignes, infos = mo.collecter(base)
+    retenues = [a for a in lignes if dans_periode(a["ts"], mois, du, au)]
+    anomalies = Counter(infos["anomalies"])
+    mo.chiffrer(retenues, base, anomalies)
+    for a in retenues:
+        completer_pour_detail(a, a["session"])
+    return retenues, {**infos, "anomalies": dict(anomalies)}
+
+
 def collecter_bruts_vibe(racine_vibe: Path) -> list[dict]:
     """Appels des sessions Mistral Vibe sous ``racine_vibe`` (une entrée par appel de journal)."""
     bruts: list[dict] = []
@@ -238,14 +266,15 @@ def couverture_modeles(modeles: list[dict]) -> dict | None:
         entree = m["entree"] + m["ecrit_5m"] + m["ecrit_1h"]
         lu = m["lu"]
         sortie = m["sortie"]
-        if m.get("prix_connu") is False:
+        opencode = m.get("source") == mo.SOURCE  # blocs OpenCode : prix absent = coût null, impact toujours null (story 4a)
+        if m.get("prix_connu") is False or (opencode and m["cout"] is None):
             prix_nc["appels"] += m["appels"]
             prix_nc["entree"] += entree
             prix_nc["lu"] += lu
             prix_nc["sortie"] += sortie
             prix_nc["tokens"] += entree + lu + sortie
             prix_nc["modeles"].append(m["modele"])
-        if m.get("impact_connu") is False:
+        if m.get("impact_connu") is False or (opencode and m["impact"] is None):
             imp_ne["appels"] += m["appels"]
             imp_ne["entree"] += entree
             imp_ne["lu"] += lu
@@ -286,7 +315,7 @@ def sommer_blocs(blocs: list[list[dict]]) -> list[dict]:
     fusion: dict[str, dict] = {}
     for liste in blocs:
         for m in liste:
-            if m.get("source") == mcx.SOURCE:
+            if m.get("source") in mcx.SOURCES_BLOCS:
                 continue
             if m["modele"] not in fusion:
                 ordre.append(m["modele"])
@@ -450,7 +479,7 @@ def langues_demandees(valeur: str | None) -> tuple[str, ...]:
     return tuple(l for l in i18n.LANGUES if l in demandees | {i18n.LANGUE_SOURCE})
 
 
-def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None = None) -> None:
+def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None = None, entete_opencode: dict | None = None) -> None:
     print(f"\n{titre}")
     print(f"{'modèle':28} {'input traité':>14} {'output':>10} {'coût $':>9} {'kgCO2e':>14}")
     for m in modeles:
@@ -480,6 +509,8 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
             print(f"Impact non estimé (absent d'EcoLogits) : {i['tokens']:,} tokens{part_i} ({', '.join(i['modeles'])})")
     for ligne_codex in mcx.lignes_console(modeles, entete_codex):
         print(ligne_codex)
+    for ligne_opencode in mo.lignes_console(modeles, entete_opencode):
+        print(ligne_opencode)
 
 
 def commande_collecte(options) -> int:
@@ -502,7 +533,8 @@ def commande_collecte(options) -> int:
     if codex is not None and not codex.is_dir():
         print(f"Aucun dossier de sessions Codex sous {codex}", file=sys.stderr)
         return 1
-    if not projets and vibe is None and antigravity is None and codex is None:
+    opencode, opencode_type = base_opencode(getattr(options, "opencode", None))
+    if not projets and vibe is None and antigravity is None and codex is None and opencode is None:
         print(f"Aucun dossier de transcriptions sous {', '.join(map(str, racines))}" + (f" pour {options.dossier}" if options.dossier else ""), file=sys.stderr)
         return 1
     uniques_claude, infos = collecter_bruts(projets, detail) if projets else ([], {})
@@ -524,7 +556,21 @@ def commande_collecte(options) -> int:
         codex_retenus = [a for a in codex_appels if dans_periode(a["ts"], mois, du, au)]
         if not codex_appels:
             print(f"Aucun usage Codex reconnaissable sous {codex} (token_usage_record ou token_count attendus).", file=sys.stderr)
-    if not retenus and all(a["non_ventiles"] for a in codex_retenus):
+    opencode_retenus: list[dict] = []
+    opencode_infos: dict = {}
+    if opencode is not None:
+        try:
+            opencode_retenus, opencode_infos = collecter_opencode(opencode, mois, du, au)
+        except mo.ErreurOpenCode as erreur:
+            print(f"OpenCode : {erreur}", file=sys.stderr)
+            if not projets and vibe is None and antigravity is None and codex is None:
+                return 1  # seule source demandée : rien à écrire
+            print("OpenCode écarté du bilan ; les autres sources sont traitées.", file=sys.stderr)
+            opencode = None
+        else:
+            if not opencode_retenus:
+                print(f"Aucune session OpenCode pour {libelle}.", file=sys.stderr)
+    if not retenus and not opencode_retenus and all(a["non_ventiles"] for a in codex_retenus):
         # Des tokens Codex non ventilés seuls ne font aucune ligne de modèle : pas de bilan vide.
         non_ventiles = sum(a["non_ventiles"] for a in codex_retenus)
         nombre = f"{non_ventiles:,}".replace(",", " ")
@@ -541,12 +587,13 @@ def commande_collecte(options) -> int:
             ("vibe", vibe is not None and any(a["id"] in ids_vibe for a in retenus)),
             ("antigravity", antigravity is not None and any(a["id"] in ids_ag for a in retenus)),
             (mcx.SOURCE, bool(codex_retenus)),
+            (mo.SOURCE, bool(opencode_retenus)),
         )
         if present
     ]
     modeles = par_modele(retenus, options.mix, options.methode)
     couverture = couverture_modeles(modeles)
-    tous = sorted(retenus + codex_retenus, key=lambda a: mc.instant(a["ts"]))
+    tous = sorted(retenus + codex_retenus + opencode_retenus, key=lambda a: mc.instant(a["ts"]))
     bilan = {
         "schema": SCHEMA,
         "machine": options.machine,
@@ -566,13 +613,19 @@ def commande_collecte(options) -> int:
     if codex_retenus:
         modeles.extend(mcx.par_modele(codex_retenus, options.methode))
         bilan["codex"] = mcx.entete(codex_retenus, codex_infos, codex_type)
+    if opencode_retenus:
+        modeles.extend(mo.par_modele(opencode_retenus))
+        bilan[mo.SOURCE] = mo.entete(opencode_retenus, opencode_infos, opencode_type)
+        couverture = couverture_modeles(modeles)
+        if couverture:
+            bilan["couverture"] = couverture
     bilan.update(mcx.marques_partielles(modeles))
     if detail:
         config = bd.charger_config(getattr(options, "config", None))
         bilan["detail"] = bd.construire(retenus, infos, config, options.mix, options.methode)
     ecrire_bilan(bilan, options.out, f"{du}_{au}" if du else mois, options.machine,
                  langues_demandees(getattr(options, "langues", None)))
-    afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}", bilan.get(mcx.SOURCE))
+    afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}", bilan.get(mcx.SOURCE), bilan.get(mo.SOURCE))
     return 0
 
 
@@ -656,6 +709,8 @@ def commande_fusion(options) -> int:
     }
     if any(mcx.SOURCE in b for b in bilans):
         consolide[mcx.SOURCE] = mcx.fusionner_entetes([b[mcx.SOURCE] for b in bilans if mcx.SOURCE in b])
+    if any(mo.SOURCE in b for b in bilans):
+        consolide[mo.SOURCE] = mcx.fusionner_entetes([b[mo.SOURCE] for b in bilans if mo.SOURCE in b])
     consolide.update(mcx.marques_partielles(modeles))
     if all("detail" in b for b in bilans):
         config = bd.charger_config(getattr(options, "config", None))
@@ -665,7 +720,7 @@ def commande_fusion(options) -> int:
     periode = f"{du}_{au}" if du else mois_unique
     ecrire_bilan(consolide, options.out, periode, "consolide", langues_demandees(getattr(options, "langues", None)))
     afficher_tableau(modeles, f"Bilan {du + ' au ' + au if du else mois_unique} — consolidé ({', '.join(machines)})",
-                     consolide.get(mcx.SOURCE))
+                     consolide.get(mcx.SOURCE), consolide.get(mo.SOURCE))
     return 0
 
 
@@ -685,6 +740,9 @@ def main() -> int:
     analyseur.add_argument("--codex", nargs="?", const="", default=None, metavar="DOSSIER",
                            help="ajoute les sessions Codex sous ce dossier (défaut si --codex sans valeur : $CODEX_HOME/sessions, "
                                 "sinon ~/.codex/sessions) ; coût en équivalent aux tarifs API OpenAI publics, impact non calculé")
+    analyseur.add_argument("--opencode", nargs="?", const="", default=None, metavar="BASE",
+                           help="ajoute les sessions OpenCode de cette base SQLite (défaut si --opencode sans valeur : $OPENCODE_DB, "
+                                "sinon ~/.local/share/opencode/opencode.db) ; coût stocké par OpenCode, impact non calculé")
     analyseur.add_argument("--detail", action="store_true", help="ajoute le détail par projet, étape et rôle (JSON et sections 04 à 07)")
     analyseur.add_argument("--config", type=Path, default=bd.CONFIG_DEFAUT, help="config du détail (défaut : ~/.claude/cost-kit/bilan-config.json)")
     analyseur.add_argument("--machine", default=platform.node())

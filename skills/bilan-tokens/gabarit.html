@@ -507,6 +507,7 @@ tr.me td.name{padding-left:30px;color:var(--texte-attenue);font-weight:500}
       <p class="sub" id="sub"></p>
       <div class="kpis" id="kpis"></div>
       <p class="hint" id="p-codex" hidden></p>
+      <p class="hint" id="p-opencode" hidden></p>
     </div>
     <div class="donut-card">
       <h3>💵 Où part l'argent ?</h3>
@@ -834,6 +835,14 @@ if((BILAN.sources||[]).includes("codex")){
     +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
     +((BILAN.codex||{}).tokens_non_ventiles?` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M tokens non ventilés (total sans détail par catégorie, sessions anciennes), exclus du coût et de l'impact.`:"")
     +` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`;
+}
+// --- OpenCode : coût stocké par OpenCode, impact non calculé ; null exclu des totaux ---
+if((BILAN.sources||[]).includes("opencode")){
+  const sansCout=BILAN.modeles.filter(m=>m.source==="opencode"&&m.cout==null).map(m=>m.modele);
+  const p=document.getElementById("p-opencode");p.hidden=false;
+  p.innerHTML=`<b>⚠️ OpenCode.</b> Coût OpenCode : lu dans la base d'OpenCode (coût stocké par message), contrôlé par un recalcul sur le catalogue models.dev.`
+    +(sansCout.length?` Coût indisponible pour ${sansCout.join(", ")}, exclu des totaux.`:"")
+    +` Impact environnemental non calculé pour OpenCode : aucune méthode du kit n'a encore les paramètres de ces modèles.`;
 }
 
 // --- Pied de page ---

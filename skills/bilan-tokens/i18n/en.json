@@ -608,6 +608,14 @@
     [
       "` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`",
       "` Environmental impact not computed for Codex: no method in the kit has the parameters of these models.`"
+    ],
+    [
+      "`<b>⚠️ OpenCode.</b> Coût OpenCode : lu dans la base d'OpenCode (coût stocké par message), contrôlé par un recalcul sur le catalogue models.dev.`",
+      "`<b>⚠️ OpenCode.</b> OpenCode cost: read from the OpenCode database (cost stored per message), checked by a recalculation on the models.dev catalog.`"
+    ],
+    [
+      "` Impact environnemental non calculé pour OpenCode : aucune méthode du kit n'a encore les paramètres de ces modèles.`",
+      "` Environmental impact not computed for OpenCode: no method in the kit has the parameters of these models yet.`"
     ]
   ],
   "autorises": [

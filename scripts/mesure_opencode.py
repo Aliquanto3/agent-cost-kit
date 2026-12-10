@@ -532,9 +532,24 @@ def _cle_bloc(a: dict) -> str:
     return f"{a['provider']}/{a['modele']}" if a["provider"] else a["modele"]
 
 
+def _parts_retenues(a: dict) -> tuple[dict, float]:
+    """Parts par poste (et coût d'entrée sans cache) d'une ligne chiffrée, de somme égale à son coût retenu ``a["cout"]``.
+
+    Le coût stocké (ou, à défaut, le recalcul) est réparti selon les proportions du recalcul. Recalcul nul mais coût
+    retenu positif (le modèle est gratuit au catalogue depuis l'appel) : tout le coût va au poste ``sortie``."""
+    parts, evite = a["parts"], a["cout_sans_cache"]
+    total = sum(parts.values())
+    if total > 0:
+        k = a["cout"] / total
+        return {p: v * k for p, v in parts.items()}, evite * k
+    if a["cout"]:
+        return {**dict.fromkeys(mcx.POSTES, 0.0), "sortie": a["cout"]}, evite
+    return dict(parts), evite
+
+
 def par_modele(lignes: list[dict]) -> list[dict]:
     """Un bloc par ``fournisseur/modèle`` (ordre d'apparition), convention Codex : ``cout`` ``None`` si le prix est absent
-    (exclu des totaux), parts du recalcul sinon ; ``impact`` toujours ``None`` (story 4a). Lignes déjà passées par ``chiffrer``."""
+    (exclu des totaux), sinon parts dont la somme est le coût retenu (stocké, sinon recalcul : ``_parts_retenues``) ; ``impact`` toujours ``None`` (story 4a). Lignes déjà passées par ``chiffrer``."""
     groupes: dict[str, list[dict]] = {}
     for a in lignes:
         groupes.setdefault(_cle_bloc(a), []).append(a)
@@ -547,8 +562,17 @@ def par_modele(lignes: list[dict]) -> list[dict]:
         if absent:
             raisons.append(f"prix absent du catalogue OpenCode pour {cle}")
         else:
-            cout = {p: round(sum(a["parts"][p] for a in liste), 6) for p in mcx.POSTES}
-            sans_cache = round(sum(a["cout_sans_cache"] for a in liste), 6)
+            # Décision 4 : le coût stocké fait foi. Les parts du recalcul sont mises à l'échelle ligne par ligne pour que
+            # leur somme égale le coût retenu (celui de ``mesurer_couts --opencode`` et de ``resume.md``).
+            cout = dict.fromkeys(mcx.POSTES, 0.0)
+            sans_cache = 0.0
+            for a in liste:
+                parts, evite = _parts_retenues(a)
+                for p in mcx.POSTES:
+                    cout[p] += parts[p]
+                sans_cache += evite
+            cout = {p: round(v, 6) for p, v in cout.items()}
+            sans_cache = round(sans_cache, 6)
         if gratuit:
             raisons.append("modele gratuit (prix declares a zero dans le catalogue)")
         ecarts = sum(1 for a in liste if a["ecart_cout"])
@@ -567,3 +591,34 @@ def par_modele(lignes: list[dict]) -> list[dict]:
             "statut": mcx.statut(cout, raisons), "tarif": None, "note": f"Coût {LIBELLE_COUT}.",
         })
     return blocs
+
+
+# --- Bilan mensuel (bilan_tokens.py --opencode) ---
+def entete(lignes: list[dict], infos: dict, repertoire_type: str) -> dict:
+    """Bloc ``opencode`` du bilan : compteurs de la période, sans chemin ni identifiant de session ; mêmes clés que
+    l'en-tête Codex pour que ``mcx.fusionner_entetes`` le fusionne."""
+    return {
+        "repertoire_type": repertoire_type,
+        "sessions": len({a["session"] for a in lignes}),
+        "appels": sum(a["appels"] for a in lignes),
+        "tokens_non_ventiles": 0,
+        "doublons_ignores": 0,
+        "anomalies": dict(sorted(infos.get("anomalies", {}).items())),
+        "versions_cli": [],
+        "note": f"Coût OpenCode : {LIBELLE_COUT}. Impact non calculé.",
+    }
+
+
+def lignes_console(modeles: list[dict], en_tete: dict | None = None) -> list[str]:
+    """Mentions à afficher sous le tableau quand le bilan contient des blocs ou un en-tête OpenCode."""
+    blocs = [m for m in modeles if m.get("source") == SOURCE]
+    if not blocs and not en_tete:
+        return []
+    lignes = [f"OpenCode : coût {LIBELLE_COUT} ; impact non calculé (indisponible pour OpenCode)."]
+    sans_cout = [m["modele"] for m in blocs if m["cout"] is None]
+    if sans_cout:
+        lignes.append(f"OpenCode : coût indisponible pour {', '.join(sans_cout)} (exclu des totaux).")
+    anomalies = (en_tete or {}).get("anomalies") or {}
+    if anomalies:
+        lignes.append("OpenCode : anomalies de lecture : " + ", ".join(f"{k} ({v})" for k, v in sorted(anomalies.items())) + ".")
+    return lignes

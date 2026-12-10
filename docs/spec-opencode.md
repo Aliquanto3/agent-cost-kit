@@ -399,3 +399,13 @@ Périmètre : correctifs de la passe 1 (`git diff 7b659c7 c6cd78b`). Aucun const
 - Recalcul : `sortie × prix de sortie` (le prix `reasoning` du catalogue n'est pas utilisé), palier `context.gt` seul (les paliers `service_tier` et `batch` sont ignorés), cache sans prix = 0. Écriture par TTL : `5m`, sinon le TTL le plus court.
   Revue passe 1 : aligné sur la fonction de coût d'OpenCode 2.4.5 (lue dans `opencode-cli.exe`) : `context.gte` lu comme `gt`, paliers communs aux deux côtés, `cache.explicit.write` en repli, unité autre que `token` = prix absent, TTL sans `5m` = première valeur du catalogue.
 - Report story 4a : l'impact reste `null`.
+
+### Story 3 (2026-12-10) : bilan mensuel et page, en revue
+
+`bilan_tokens.py --opencode [base]` branché comme Codex (`SOURCES_PAGE`, étiquette, mois UTC, `bilan["opencode"]`, marques partielles), page fr/en/de (`p-opencode` dans le gabarit, deux phrases au catalogue en/de). Choix et écarts :
+
+- Coût (point laissé ouvert par la revue de la story 2) : le champ `cout` des blocs somme désormais le coût retenu (stocké, sinon recalcul), par mise à l'échelle des parts du recalcul ligne par ligne (`_parts_retenues`) ; recalcul nul mais coût positif : tout au poste `sortie`. Le bilan égale `resume.md` (test).
+- Mois sans session OpenCode : aucune clé `opencode`, source absente, JSON et pages identiques à la sortie sans l'option (message sur stderr). Base absente ou de schéma inconnu : arrêt (code 1) si OpenCode est la seule source ; sinon message et source écartée.
+- `couverture_modeles` : les blocs OpenCode y entrent (prix inconnu si `cout` null, impact non estimé toujours). Codex n'y entre toujours pas (oubli de la 0.25.0, non corrigé ici, à signaler).
+- `--detail` : les lignes passent par `completer_pour_detail` mais ne sont pas injectées dans `bilan_detail.construire` (il chiffre au tarif Claude et exige `fichier`) : le détail ne couvre pas OpenCode, comme Codex ; l'agent OpenCode n'est donc pas dans `agent_type`.
+- Fusion : `mcx.sommer_blocs` somme aussi les blocs OpenCode (clé source + modèle) ; `commande_fusion` fusionne l'en-tête `opencode`.
