@@ -80,7 +80,7 @@ def attendu_energie_min(entree, lu, sortie, appels, cle, ttft):
     gpus = 2 ** math.ceil(math.log2(max(1, math.ceil(1.2 * total * 16 / 8 / mc.GPU_MEMOIRE_GO))))
     e_ti = duree / 3600 * (mc.SERVEUR_PUISSANCE_W + mc.RESEAU_W) * (gpus / mc.SERVEUR_GPUS) / mc.LOT \
         + gpus * sortie * (alpha * math.exp(beta * mc.LOT) * actif + gamma)
-    return mc.PUE[0] * e_ti
+    return mc.pue_wue(cle)[0][0] * e_ti
 
 
 def test_profil_exact_formule_impactia_et_nombre_d_appels_exact(base):
