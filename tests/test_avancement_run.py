@@ -1168,3 +1168,43 @@ def test_ids_prefixe_pointe_sous_numero_rattache_a_la_story(tmp_path, monkeypatc
     a = ar.analyser(tmp_path, datetime(2026, 12, 8, 12, 0))
     assert a["stories"]["E12"]["etat"] == "fait"
     assert "E12.3" not in a["hors_suivi"]
+
+
+def test_ids_prefixe_pointe_plage_perimetre(capsys):
+    """« Stories P1.0 à P1.9 » développe tout le palier (revue passe 1) ; paliers différents : avertissement."""
+    assert ar.ids_perimetre("Stories P1.0 à P1.3, C1 (sauf P1.2)") == ["C1", "P1.0", "P1.1", "P1.3"]
+    assert ar.ids_perimetre("Stories P1.8 à P1.10") == ["P1.8", "P1.9", "P1.10"]
+    assert ar.ids_perimetre("Stories P1.0 à P2.1") == ["P1.0", "P2.1"]
+    assert "paliers différents" in capsys.readouterr().err
+
+
+def test_ids_prefixe_pointe_titre_gras_premier_gagne():
+    """Une puce de prose en gras plus bas (« - **C1** bloquée ») n'écrase pas le titre de la liste."""
+    plan = ar.lire_plan(PLAN_E12 + "\n## Décisions\n\n- **C1** bloquée par la revue\n")
+    assert plan["titres"]["C1"] == "titre en gras étoilé"
+
+
+def test_ids_prefixe_pointe_suivi_rattache():
+    """Commit « suivi du run » citant E12.3 : la fusion de E12 est datée par le suivi."""
+    d = datetime(2026, 12, 8, 9, 15)
+    evts = [{"date": "2026-12-08", "heure": "", "etape": "fusion", "stories": ["E12"], "commit": "", "resultat": ""}]
+    ar.dater(evts, [("abc1234", d, "chore: suivi du run, E12.3 fusionnée")], None, {"E12"})
+    assert evts[0]["t"] == d and evts[0]["source"] == "suivi"
+
+
+def test_ids_prefixe_pointe_cle_c1_slug_chiffre(tmp_path, monkeypatch):
+    """« c1-2-colonnes » d'une story C1 du plan reste C1 (statut et titre), pas C1.2."""
+    monkeypatch.setattr(ar, "commits_git", lambda _p: [])
+    monkeypatch.setattr(ar, "heures_commit_lignes", lambda _p, _f: {})
+    cible = tmp_path / ar.DOSSIER
+    cible.mkdir(parents=True)
+    (cible / "run-autonome.md").write_text(
+        "| Vague | Stories en parallèle | Après |\n|---|---|---|\n| V0 | C1 · P1.2 | — |\n", encoding="utf-8")
+    (cible / "sprint-status.yaml").write_text(
+        "development_status:\n  c1-2-colonnes: done\n  p1-2-cadrage: done\n", encoding="utf-8")
+    a = ar.analyser(tmp_path, datetime(2026, 12, 8, 12, 0))
+    assert a["stories"]["C1"]["etat"] == "fait" and a["stories"]["P1.2"]["etat"] == "fait"
+    assert "C1.2" not in a["stories"]
+    plan = ar.lire_plan((cible / "run-autonome.md").read_text(encoding="utf-8"))
+    titres = ar.lire_titres(tmp_path, {"c1-2-colonnes": "done", "p1-2-cadrage": "done"}, plan)["stories"]
+    assert titres["C1"] == "2 colonnes" and titres["P1.2"] == "cadrage" and "C1.2" not in titres
