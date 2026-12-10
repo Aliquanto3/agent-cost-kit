@@ -1,0 +1,192 @@
+---
+title: "agent-cost-kit 0.28.0 : prise en charge comportementale de Vibe (agents, efforts, installation, banc)"
+status: proposée (plan validé le 2026-12-10 : cible Desktop + CLI ; banc léger d'abord ; run pilote auto-hébergé sur agent-cost-kit ; relue contre le dépôt le 2026-12-10, 13 corrections ; essais de la story 1 joués le 2026-12-10 en session Vibe Desktop ; renumérotée 0.28.0, la 0.27.0 étant laissée à la PR 61 ; revue passe 1 du 2026-12-10, SHA revu ff48c6b, CI verte : 2 Important corrigés ; passe 2 du 2026-12-10, SHA revu 153a946, CI verte : 1 Important corrigé)
+date: 2026-12-10
+source: "Vibe : skill de référence vibe:vibe relu le 2026-12-10 (subagents TOML, thinking par [[models]], hooks.toml, plugins natifs Agent Plugins 1.0) ; catalogue modèles de la session (mistral-large-4-0, zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017) ; demande d'Anaël du 2026-12-10 ; cadrage de session consigné"
+---
+
+# agent-cost-kit 0.28.0 : prise en charge comportementale de Vibe
+
+La mesure Vibe existe depuis la 0.25.0 (`mesurer_couts.py --vibe`, prix DeepSeek/GLM, ImpactIA) ; ce qui manque est le cœur comportemental du kit : ses quatre agents, la grille modèle/effort par rôle, l'installation des réglages, et les skills de pilotage. Cette spec porte les deux, pour Vibe Desktop et le CLI, avec le même dépôt.
+
+Surface : `vibe/` (nouveau plugin natif : `plugin.json`, `ai.mistral.vibe/agents/*.toml`, `ai.mistral.vibe/hooks.toml`, `skills/`), `scripts/installer_vibe.py` (nouveau), `skills/cost-kit-install/SKILL.md`, `scripts/mesurer_couts.py`, `plugins/couts-session/donnees/tarifs.json` (et `tarifs.ts` régénéré), `modeles/VIBE.global.md` (nouveau), `modeles/run-autonome.md`, `bancs/` (protocole Vibe), `docs/installation.md`, `docs/banc-vibe.md` (nouveau), `README.md`, `CHANGELOG.md`, `tests/`.
+
+## Objectif
+
+Faire tourner sur Vibe la chaîne complète du kit — `dev-story` → `second-avis` → `reviewer`, plus `lookup` — avec une grille modèle×effort calibrée par un banc léger, installée par une commande du kit, mesurée par les scripts existants, et pilotable en run autonome jusqu'aux fusions et à la release. Aucun agent Claude Code ne change.
+
+## Ce que fournit Vibe (vérifié le 2026-12-10)
+
+| Besoin du kit | Mécanisme Vibe |
+|---|---|
+| Sous-agents routés par rôle | TOML dans `~/.vibe/agents/NAME.toml` ou `ai.mistral.vibe/agents/` d'un plugin, `agent_type = "subagent"`, spawn par le modèle via `agents.spawn` avec `config_name` |
+| Modèle par agent | `active_model` du fichier agent = alias d'une entrée `[[models]]` (jamais un nom de catalogue direct) |
+| Effort par agent | `thinking` se règle sur l'entrée `[[models]]`, pas sur l'agent : un alias par couple modèle×effort |
+| Consignes globales | `~/.vibe/AGENTS.md`, chargé à chaque session |
+| Réglages utilisateur | `~/.vibe/config.toml` (TOML, avertissement sur toute clé inconnue au démarrage) |
+| Hooks | `hooks.toml` : `pre_tool`, `post_agent` (avec `match` par `config_name` de subagent), `notification`, etc. |
+| Commandes du kit | Pas de commandes custom en Desktop (que `/compact`, `/goal`) : les commandes deviennent des skills `user-invocable: true` |
+| Packaging | Plugin natif Agent Plugins 1.0 : skills + agents + hooks ensemble ; un plugin au format Claude Code n'exporte que skills et MCP |
+
+## Ce que Vibe n'a pas (écart à Claude Code)
+
+- **Pas d'équivalent à `subagentPromptCacheTtl`** : le cache des sous-agents n'est pas réglable. Piste d'économie fermée côté Vibe ; le banc mesure s'il existe un comportement de cache observable dans les sessions.
+- **Pas de réglage natif de profondeur d'imbrication** (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`) : reste une règle de consigne dans `VIBE.global.md`.
+- **Pas d'outil LSP** (pyright-lsp) : navigation par `grep`/`read_file` ; les agents Vibe n'héritent donc pas les consignes LSP.
+- **`thinking_levels` dépend du modèle** : `mistral-large-4-0` prend `low/medium/high` ; `zai-glm-5-3` prend `low/high/max` ; `zai-glm-5-3-flash` prend `low/high/max` (pas de `medium`, `off` refusé à l'essai) ; `deepseek-v4-1-flash-1017` prend `off/low/high/max`. La grille ne peut pas copier les efforts Claude (Sonnet/Haiku `medium`).
+- **Un alias inconnu rejette le fichier agent** (pas de repli silencieux sur le modèle de session) : l'installateur doit définir les alias avant tout spawn.
+
+## Essais de la story 1 (joués le 2026-12-10, session Vibe Desktop)
+
+Les quatre points de la revue ont été tranchés par des essais réels (sous-agents génériques, worktree jetable nettoyé ensuite, tentative de démarrage de session) ; la story les reprend dans son journal. Reste hors de ces essais : le comportement headless (`vibe -p`), vérifié au run pilote (story 7).
+
+- **Spawn bloquant** : `agents.spawn` rend la main immédiatement ; le rapport n'arrive au parent qu'après un `wait` explicite (constaté sur deux sous-agents). La consigne « attends le rapport de chaque sous-agent » de `VIBE.global.md` est donc nécessaire, pas optionnelle (story 2).
+- **Worktrees** : un sous-agent a écrit par `write_file` dans un worktree hors du dossier de session **sans approbation** (fichier créé, aucun blocage), avec la politique d'approbation de la session du jour ; le chemin se transmet par le prompt du spawn. Le repli « un seul dev à la fois, dans le dépôt » n'est pas nécessaire en interactif ; en headless, où aucune approbation ne peut être demandée, le run pilote vérifie le comportement et prévoit `--add-dir` sur les worktrees (story 7).
+- **Noms d'outils** (constatés par un sous-agent réel, forme qualifiée `file_system.*`) : `Read` → `read_file`, `Edit` → `edit`, `Write` → `write_file`, `Bash`/`PowerShell` → `bash`, `Grep`/`Glob` → **aucun outil dédié** (recherche par le shell : `rg`/`grep` via `bash`), `LSP` → aucun. La table de la revue est corrigée d'après ces noms (`edit`, pas `search_replace` ; pas d'outil `grep`) ; `vibe/OUTILS.md`, les listes d'outils des TOML et le test de parité partent de là. Le corps des agents qui cite un outil Claude par son nom est réécrit avec le nom Vibe (divergence acceptée, listée).
+- **Thinking `off`** : refusé sur `zai-glm-5-3-flash` (« Pick one of: low, high, max »), rejet explicite, aucune écriture silencieuse : l'installateur peut s'appuyer dessus. Offert par `deepseek-v4-1-flash-1017` (catalogue ; non retenté en démarrage, pour ne pas créer une session jetable). Candidate `lookup` du banc : glm-flash/low contre deepseek-flash/off (story 5).
+
+## Décisions
+
+- **Un plugin natif dans le dépôt, `vibe/`** : le dépôt reste le plugin Claude Code (`.claude-plugin/plugin.json`) et devient en plus la racine d'un plugin Vibe natif. Un dossier séparé évite la détection « format étranger » : un plugin portant le marqueur Claude Code n'exporte ni agents ni hooks côté Vibe. Installation : copie de `vibe/` vers `~/.vibe/plugins/agent-cost-kit/` (une fois par machine) par `installer_vibe.py`. Les skills du plugin natif remplacent l'actuelle adaptation du format Claude Code, à retirer à l'installation (collision de noms sinon, signalée par l'installateur).
+- **Alias de rôle, pas de noms de modèles dans les agents** : les quatre TOML pointent des alias stables — `cost-kit-dev`, `cost-kit-review`, `cost-kit-avis`, `cost-kit-lookup` — que l'installateur définit dans `[[models]]` de `config.toml`. Un cinquième alias `cost-kit-dev-fort` et un agent `dev-story-fort` (story 2) servent les stories transverses multi-couches ou à risque : monter l'effort de l'alias `cost-kit-dev` global changerait l'effort de tous les `dev-story` en cours en run parallèle (recommandation de la revue de la story 1). Le banc reclasse la grille en réécrivant les alias, sans toucher aux agents. Les entrées reprennent `name`, `provider`, `alias`, `thinking` du catalogue (prix : le catalogue fait foi, aucune entrée de prix locale).
+- **Grille provisoire** (à caler par le banc léger, story 5) :
+
+  | Rôle | Modèle | Effort | Alias |
+  |---|---|---|---|
+  | `dev-story` | mistral-large-4-0 | medium | `cost-kit-dev` |
+  | `reviewer` | mistral-large-4-0 | high | `cost-kit-review` |
+  | `second-avis` | zai-glm-5-3-flash | high (pas de medium sur ce modèle) | `cost-kit-avis` |
+  | `lookup` | zai-glm-5-3-flash | low | `cost-kit-lookup` |
+
+- **Instructions portées, pas réécrites** : chaque TOML reprend le corps de son `agents/*.md` correspondant (règles, plafonds de rapport), moins ce qui n'existe pas côté Vibe (`Skill` absent : déjà le cas, PowerShell/LSP retirés de la liste d'outils), avec les noms d'outils traduits par la table `vibe/OUTILS.md`. Un test de parité liste les divergences acceptées ; toute autre divergence échoue.
+- **Consignes Vibe entre marqueurs** : `modeles/VIBE.global.md` (adapté de `modeles/CLAUDE.global.md` : les règles déjà portées à la main dans `~/.vibe/AGENTS.md` d'Anaël y retournent), écrit par l'installateur entre marqueurs, remplacé à chaque mise à jour du kit, sauvegardes `.avant-cost-kit-AAAAMMJJ` comme côté Claude Code. Les réglages natifs remplacent les règles portées : l'installateur pose `default_approval_policy = "accept-edits"` et `utility_models` pointés sur `zai-glm-5-3-flash` thinking `low` (alias `cost-kit-lookup` réutilisé ; titres de session et suggestions, sinon le modèle de session paie ces appels), seulement s'ils sont absents, et signale sans les écraser une valeur déjà posée et différente. La profondeur 1, l'attente du rapport de chaque sous-agent et l'interdiction des skills `bmad-build` restent en consigne.
+- **Contrôle rapide : l'agent d'abord, le hook en filet** : comme côté Claude Code (`skills/cost-kit-install/SKILL.md`, étape 2), `dev-story` lance le contrôle rapide du projet avant son rapport ; sa consigne est portée telle quelle. En plus, `ai.mistral.vibe/hooks.toml` du plugin déclare deux hooks `post_agent`, `match = "dev-story"` et `match = "reviewer"` (le reviewer corrige du code lui aussi), qui lancent le contrôle du projet courant : `.claude/cost-kit/controle_rapide.py` s'il existe (même emplacement que côté Claude Code, une seule copie par projet pour les deux outils), sinon rien et un message d'une ligne qui renvoie à `cost-kit-install-vibe`. Le hook résout ce chemin depuis le dossier de travail de la session, jamais depuis le dossier du plugin. `second-avis` et `lookup`, en lecture seule, ne déclenchent rien.
+- **Commandes en skills** : `mesurer-couts` et `avancement-run` deviennent des skills `user-invocable` du plugin natif (mêmes scripts Python, invoqués par `uv run python`). `file_prs`, `relancer-run` et `menage-run` suivent en story 6.
+- **Banc léger d'abord, banc complet en ouverture** : la 0.28.0 livre un protocole court (story 5) et ses résultats, marqués « indications, pas preuves » ; un banc complet type T13 reste une ouverture, hors périmètre.
+
+## Architecture
+
+```
+vibe/
+├── plugin.json                  # Agent Plugins 1.0, name "agent-cost-kit", extension ai.mistral.vibe
+├── skills/
+│   ├── cost-kit-install-vibe/   # skill de la variante Vibe (machine puis projet) ; skills/cost-kit-install n'en garde qu'un renvoi d'une ligne
+│   ├── mesurer-couts/           # user-invocable, appelle scripts/mesurer_couts.py
+│   ├── avancement-run/           # user-invocable, appelle scripts/avancement_run.py
+│   ├── orienter/                # porté de skills/orienter (lecture seule)
+│   └── audit-derive/             # porté de skills/audit-derive
+└── ai.mistral.vibe/
+    ├── agents/
+    │   ├── dev-story.toml       # active_model = "cost-kit-dev"
+    │   ├── second-avis.toml     # active_model = "cost-kit-avis", sans outil d'édition
+    │   ├── reviewer.toml         # active_model = "cost-kit-review"
+    │   └── lookup.toml           # active_model = "cost-kit-lookup", sans outil d'édition
+    └── hooks.toml               # post_agent match "dev-story" et "reviewer" → .claude/cost-kit/controle_rapide.py du projet
+```
+
+Les skills du plugin natif trouvent les scripts du dépôt par un seul fichier, `~/.vibe/plugins/agent-cost-kit/chemins.toml` (clé `depot = "<chemin absolu du clone agent-cost-kit>"`), écrit par l'installateur à la copie du plugin (installation par machine, donc pas de `.env` de projet). Une variable d'environnement `AGENT_COST_KIT_HOME`, si elle est posée, l'emporte (utile en test et sur un poste à plusieurs clones). Fichier absent ou dépôt introuvable : la skill s'arrête avec un message qui renvoie à `installer_vibe.py`, jamais un chemin codé en dur ni un repli silencieux.
+
+L'installateur `scripts/installer_vibe.py` (Python 3.11+, `tomllib` en lecture, aucune dépendance, aperçu par défaut, `--appliquer` pour écrire) :
+
+1. définit les cinq alias `[[models]]` (les quatre de la grille courante plus `cost-kit-dev-fort`) dans `~/.vibe/config.toml`, entrées du kit écrites entre marqueurs de commentaires et reste du fichier préservé tel quel (jamais de réécriture entière : la bibliothèque standard n'écrit pas de TOML), sauvegarde ; pose `default_approval_policy` et `utility_models` s'ils sont absents (voir Décisions) ;
+2. écrit le bloc `VIBE.global.md` entre marqueurs dans `~/.vibe/AGENTS.md`, sauvegarde ;
+3. copie `vibe/` vers `~/.vibe/plugins/agent-cost-kit/`, en écrasant une version antérieure du plugin natif, et y écrit `chemins.toml` ;
+4. signale l'installation au format Claude Code du kit si présente (collision de skills), sans la supprimer seul : proposition affichée ;
+5. signale sans les modifier les réglages contraires (modèle par défaut hors grille, `bypass_tool_permissions`, `default_approval_policy` ou `utility_models` déjà posés à une autre valeur) ;
+6. vérifie : `config.toml` sans avertissement au démarrage (`vibe config schema`, `VIBE_STRICT_CONFIG=1` en test), alias connus, dossier plugin visible.
+
+## Mesure (story 3)
+
+`mesurer_couts.py --vibe` lit déjà les sessions. À vérifier sur des sessions réelles avec sous-agents du plugin : l'attribution des tours à chaque agent (le `config_name` du spawn, ou son équivalent dans le journal de session), le modèle effectif (l'alias, pas le modèle de session), cache et reasoning tokens par agent. Toute agrégation parent/enfants déjà écrite pour Vibe est reprise telle quelle ; ce qui manque est ajouté. Les alias `cost-kit-*` sont résolus en nom de modèle (par le `[[models]]` de `config.toml`) pour la table des prix ; un alias inconnu est signalé, jamais replié silencieusement.
+
+**Prix : `tarifs.json` est la table de la mesure.** « Le catalogue fait foi » vaut pour `config.toml` (aucun prix dans les entrées `[[models]]`), pas pour la mesure, qui calcule sur `plugins/couts-session/donnees/tarifs.json`. Or ce fichier n'a pas d'entrée `zai-glm-5-3` ni `zai-glm-5-3-flash` : seule `zai-glm-5-3-flash-vibe-free` (0 $) existe, qui ne correspond pas à l'identifiant `zai-glm-5-3-flash` (préfixe le plus long), et le flash tombe sur la famille `glm` au prix du GLM 5.3 complet (1,40 $ / 4,40 $). La story 3 ajoute les deux entrées au prix public relevé à date (source et date dans la `note`), régénère `tarifs.ts`, et le banc compare le **coût équivalent API** ; la gratuité éventuelle dans l'offre Vibe est notée à part, pas mêlée au critère de coût. Test : `zai-glm-5-3-flash` ne retombe plus sur la famille.
+
+`bilan_tokens.py` n'est pas modifié : il lit les sessions par `mesurer_couts.agents_vibe` et profite de l'attribution par agent sans changement ; un test de non-régression du bilan Vibe le vérifie.
+
+## Découpage
+
+### Story 1 — Plugin natif : arborescence et quatre agents
+
+Les essais sont joués (section « Essais de la story 1 ») ; la story les reprend dans son journal. Puis `vibe/plugin.json`, `vibe/OUTILS.md` (table constatée), les quatre TOML, tests de parité et de plafonds. Terminé quand `tests/test_vibe_plugin.py` passe. Le spawn réel sur alias se vérifie en story 2 (les alias n'existent qu'après l'installateur), la confirmation par la mesure en story 3.
+
+### Story 2 — Installateur et consignes
+
+`scripts/installer_vibe.py`, `modeles/VIBE.global.md`, skill `vibe/skills/cost-kit-install-vibe` (copie du contrôle rapide dans `.claude/cost-kit/` comme côté Claude Code ; `skills/cost-kit-install` n'y renvoie que d'une ligne). Terminé quand l'installation sur le poste d'Anaël (aperçu → `--appliquer`) aboutit sans avertissement de configuration au démarrage, avec sauvegardes, que le bloc de consignes remplace le portage manuel actuel, et qu'un spawn réel depuis une session Vibe (Desktop et CLI) fait tourner chaque agent sur son alias.
+
+### Story 3 — Mesure de bout en bout
+
+Attribution des sous-agents Vibe dans `mesurer_couts.py` (aujourd'hui un seul modèle par session, lu dans `meta.json`), entrées `zai-glm-5-3` et `zai-glm-5-3-flash` dans `tarifs.json`, non-régression de `bilan_tokens.py`. À faire avant le banc (story 5). Terminé quand une story jouée par la chaîne complète donne un coût par agent et par modèle cohérent (chat, hors compaction, cohérent avec les totaux de session), modèle et effort effectifs de chaque agent compris.
+
+### Story 4 — Skills de pilotage et contrôle rapide
+
+Skills `user-invocable` (`mesurer-couts`, `avancement-run`, `orienter`, `audit-derive`), hooks `post_agent` sur `dev-story` et `reviewer`, résolution des chemins par `chemins.toml`. Terminé quand chaque skill s'invoque en Desktop (barre `/`) et en CLI, et que le contrôle rapide du projet s'exécute à la fin des tours de `dev-story` et du reviewer, jamais de `second-avis` ni de `lookup`.
+
+### Story 5 — Banc léger de calibration
+
+Protocole dans `docs/banc-vibe.md`, dérivé de `bancs/README.md` et de `skills/new-model` : 3 à 4 stories du corpus `bancs/corpus.json`, une passe de chaîne complète par candidate et par rôle, en CLI headless (`vibe -p --trust`, oracles et critères fixés avant les runs). Candidates : `dev-story` sur large-4-0/medium contre glm-5-3/high ; `reviewer` sur large-4-0/high contre glm-5-3/max ; `second-avis` sur glm-5-3-flash/high contre deepseek-v4-1-flash/high ; `lookup` sur glm-5-3-flash/low contre deepseek-v4-1-flash/off. Coût comparé : équivalent API, par `tarifs.json` complété en story 3. Critères : réussite aux oracles, constats Important du reviewer par story, reprises, coût par story (`mesurer-couts`). Sortie : grille validée ou ajustée dans `docs/banc-vibe.md` et le README, marquée « indications, pas preuves » (3-4 stories, un seul auteur de corpus, pas d'IC). Sondes annexes : cache des sous-agents observable, coût des titres/suggestions (`utility_models` posé ou non), effet d'`agent_max_output_tokens`.
+
+### Story 6 — Skills de run autonome
+
+`file_prs`, `relancer-run`, `menage-run` en skills `user-invocable` du plugin natif (mêmes scripts), `modeles/run-autonome.md` relu pour Vibe (état dans `_bmad-output/implementation-artifacts/run-autonome.md`, notification d'Anaël par le hook `notification` du plugin, attente du rapport de chaque sous-agent, worktrees selon l'essai de la story 1). Terminé quand chaque skill s'invoque en Desktop et en CLI et qu'une notification de test parvient à Anaël.
+
+### Story 7 — Run autonome pilote, docs, version
+
+Un run autonome de nuit sur le dépôt du kit, sur un backlog de 3 à 5 petites stories Python du kit (scripts et tests, vérifiables par la CI), choisi par Anaël avant le lancement. Pas de mod d'interface Claude Code (non testable depuis Vibe) ni de story de documentation (la doc de la version est écrite ensuite, hors run, pour ne pas mêler les deux). Puis documentation (`docs/installation.md` section Vibe, README, CHANGELOG), version, tag annoté et release GitHub avec notes (CI verte du commit tagué vérifiée par `gh run watch --interval 60`). Terminé quand le run est allé au bout de son backlog ou s'est arrêté seul sur une décision réservée, journal et avancement tenus par les scripts du kit, et que la release est publiée.
+
+## Tests
+
+- `tests/test_vibe_plugin.py` (nouveau) : `plugin.json` conforme (nom, version, extension `ai.mistral.vibe`) ; chaque TOML parse (`tomllib`), `agent_type = "subagent"`, `description` non vide, instructions ≤ 65 536 caractères ; `second-avis` et `lookup` sans outil d'édition (`edit`, `write_file` absents ; lecture seule par consigne, comme l'outil `Bash` côté Claude Code : l'outil shell peut écrire et un fichier d'agent ne peut pas l'interdire) ; `active_model` parmi les alias de rôle ; parité des instructions avec `agents/*.md` (divergences acceptées listées dans le test) ; plafonds de lignes du corps.
+- `tests/test_installer_vibe.py` (nouveau) : aperçu sans écriture ; `--appliquer` sur un `VIBE_HOME` temporaire : alias fusionnés sans toucher aux autres clés, `default_approval_policy` et `utility_models` posés seulement s'ils sont absents, `chemins.toml` écrit, marqueurs du bloc consignes (remplacement d'un bloc existant, contenu personnel hors marqueurs conservé), sauvegardes datées, détection de l'installation au format Claude Code, avertissements sur les réglages contraires ; idempotence (second passage : rien à faire). La vérification par `vibe config schema` et `VIBE_STRICT_CONFIG=1` est sautée (`pytest.skip`, motif affiché) quand `vibe` n'est pas sur le PATH, comme sur les runners de CI : elle se joue sur le poste d'Anaël en fin de story 2.
+- Hooks : test du résolveur de `hooks.toml` (contrôle trouvé dans `.claude/cost-kit/` du dossier de travail, absence signalée en une ligne, aucun déclenchement pour `second-avis` et `lookup`).
+- `tests/test_mesurer_vibe.py` couvre aussi les prix : `zai-glm-5-3-flash` a son entrée et ne retombe pas sur la famille `glm`.
+- `tests/test_mesurer_vibe.py` (étendu) : attribution des tours de sous-agents par `config_name`, résolution des alias de rôle en modèle de la table des prix, signal d'alias inconnu.
+- Banc léger : oracles et critères consignés dans `docs/banc-vibe.md` **avant** les runs ; résultats bruts dans `mesures/` ; aucun test automatisé du banc lui-même (coût), mais un test vérifie que `docs/banc-vibe.md` déclare des résultats marqués « indications, pas preuves ».
+
+## Risques et limites
+
+- **Vibe évolue vite** : la surface (TOML des agents, hooks, plugin) est vérifiée sur la version du jour ; un changement cassant se verra au spawn (`subagent_type_rejected`) ou aux avertissements de démarrage, et l'installateur le signale. La skill `new-model` du kit s'étend à « nouvelle version de Vibe ».
+- **Grille calée sur 4 modèles du catalogue** : un modèle ajouté ou retiré du catalogue invalide des alias ; l'installateur refuse d'écrire un alias dont le modèle est absent plutôt que de replier silencieusement.
+- **Banc léger** : 3-4 stories, un seul auteur de corpus, pas d'intervalle de confiance ; la grille qui en sort guide, elle ne prouve pas.
+- **Efforts non transposables** : pas de `medium` sur les modèles flash ; l'équivalent Haiku/low du `lookup` dépend du banc.
+- **Cache des sous-agents non réglable** : l'économie mesurée côté Claude Code (TTL) n'a pas d'équivalent ; rien à régler, mais rien à promettre non plus.
+- **Numéro de version** : tranché le 2026-12-10 : la 0.27.0 reste à la PR 61 (mod `suivi-run`, branche `feat/0.27.0-suivi-run`) et ce lot cible **0.28.0** ; la spec est déjà renumérotée.
+- **Coûts du banc et du run pilote** : ordre de grandeur quelques dizaines de dollars, décidé par Anaël avant lancement (devis par la skill `new-model` comme aujourd'hui).
+
+## Hors périmètre
+
+- Banc complet type T13 (plusieurs dizaines de stories, IC) : ouverture après le banc léger.
+- Portage des hooks `pilotage-projets` (sync multi-PC) : non portables, hors périmètre confirmé.
+- Instrumentation LSP côté Vibe : pas d'outil LSP ; rien à porter.
+- `bilan-tokens` (bilan mensuel HTML) : déjà compatible Vibe depuis la 0.25.0, code inchangé ici (seul un test de non-régression est ajouté, story 3).
+- Adaptation des autres surfaces (Codex, Antigravity, OpenCode) : déjà couvertes par les versions précédentes.
+
+## Revue
+
+### Passe 1 (2026-12-10, SHA revu ff48c6b, CI verte)
+
+Relecture Claude Code (Opus 5.5) avec second avis, vérifiée contre la skill de référence Vibe, publiée en commentaire de la PR #62.
+
+- Important, high, reviewer 1 : nom de l'outil shell selon la variante de Vibe — `bash` par défaut, `git_bash` sous Windows natif avec outils shell gérés, qui lit `[tools.git_bash]` et jamais `[tools.bash]` : `dev-story` et `reviewer` auraient perdu le shell (ni tests ni commit) et le délai de 600 s n'aurait eu aucun effet. Corrigé : `bash` et `git_bash` dans les `enabled_tools` des quatre agents, `max_timeout_seconds` posé pour les deux tables du reviewer, `OUTILS.md` et tests ajustés.
+- Important, medium, reviewer 2 : « lecture seule » surpromise pour `second-avis` et `lookup` — l'outil shell peut écrire et un fichier d'agent ne peut poser ni allowlist ni denylist. Corrigé : reformulé « sans outil d'édition, lecture seule par consigne comme l'outil `Bash` côté Claude Code » (spec, `OUTILS.md`), test renommé `test_sans_outil_edition`.
+- Nit, low, reviewer : `set(enabled_tools) <= {...}` passait avec une liste vide. Corrigé : liste exacte par agent (`OUTILS_AGENTS`).
+- Nit, low, reviewer : les descriptions de `dev-story` et `reviewer` référençaient `docs/banc-vibe.md`, qui n'existe qu'en story 5. Corrigé : référence retirée.
+- Nit, low, reviewer : branche en retard de 9 commits sur `master` (0.27.0 fusionnée). Reporté au moment de la fusion : l'arbre de travail du poste porte des changements non commités d'autres sessions ; rebase juste avant la fusion, CI rejouée sur la base réelle.
+- Report (story 2) : installer en Python 3.11+ (`tomllib` est 3.11) et écriture de `config.toml` par blocs entre marqueurs plutôt que par réécriture du fichier — consigné dans la spec (Architecture).
+- Report (story 2) : alias `cost-kit-dev-fort` et agent `dev-story-fort` pour monter l'effort d'un dev sans toucher aux `dev-story` en cours en run parallèle — consigné dans la spec (Décisions).
+- Report (story 5) : niveaux de thinking de `zai-glm-5-3` relevés (`low/high/max`) — consigné dans la spec (« Ce que Vibe n'a pas »).
+- Écarté : consigne d'attente du spawn livrée en story 2 seulement — ces agents ne lancent pas de sous-agents, sans effet.
+- Écarté : worktree protégé par consigne seulement — accepté par la spec, comme côté Claude Code.
+
+Décision : les deux constats Important sont corrigés ; une passe de revue sur le correctif reste à jouer.
+
+### Passe 2 (2026-12-10, SHA revu 153a946, CI verte)
+
+Relecture Claude Code (Opus 5.5) du delta `ff48c6b..153a946`, avec second avis (Haiku).
+
+- Important, medium, second avis 1 : `dev-story.toml` sans `max_timeout_seconds`, alors que `dev-story` lance la suite complète et attend la CI (`gh run watch --interval 60`) : plafond par défaut de Vibe, commande longue coupée. Constat nouveau (le 600 s de passe 1 ne visait que le reviewer, seul à le porter). Corrigé : tables `[tools.bash]` et `[tools.git_bash]` à 600 s dans `dev-story.toml`, `test_agent_structure` les contrôle pour `dev-story` et `reviewer`.
+- Nit, low, second avis 2 : la ligne « Corrigé » du constat high de passe 1 ne cite que le reviewer pour le délai. Traité par la ligne précédente (dev-story désormais couvert) ; passe 1 laissée telle quelle.
+- Report (story 2), second avis 3 : tolérance de Vibe à un nom d'outil absent de la session (`git_bash` hors Windows natif, `bash` sous Windows natif à outils gérés), ni vérifiable ici (pas de `vibe` sur le poste de revue ni en CI). À vérifier au spawn réel de la story 2, sur les deux variantes si possible : l'agent démarre sans `subagent_type_rejected` ni avertissement, et son shell répond.
+- Vérifié sans défaut : `bash` et `git_bash` dans les quatre `enabled_tools` ; `second-avis` et `lookup` sans `edit`/`write_file` ; `OUTILS_AGENTS` exact ; référence à `docs/banc-vibe.md` retirée ; TOML valides (`tomllib`).
+- Écart local attendu, pas un constat : `test_parite_corps[lookup]` échoue sur le poste à cause d'une modification non commitée de `agents/lookup.md` par une autre session ; la parité vaut sur l'état commité (CI).
+
+Décision : constat Important corrigé dans la passe ; correctif mécanique et couvert par le test, pas de passe 3 nécessaire sauf CI rouge.
