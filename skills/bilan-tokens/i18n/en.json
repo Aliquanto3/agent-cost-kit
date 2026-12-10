@@ -576,6 +576,14 @@
     [
       "'<p class=\"hint\">Aucune recommandation ne se déclenche sur cette période.</p>'",
       "'<p class=\"hint\">No recommendation is triggered for this period.</p>'"
+    ],
+    [
+      "Tarif public absent pour ${tok(p.tokens)} tokens",
+      "No public pricing for ${tok(p.tokens)} tokens"
+    ],
+    [
+      "Impact non estimé pour ${tok(i.tokens)} tokens",
+      "Environmental impact not estimated for ${tok(i.tokens)} tokens"
     ]
   ],
   "autorises": [

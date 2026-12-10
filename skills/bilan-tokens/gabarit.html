@@ -654,31 +654,38 @@ const BILAN=/*__BILAN__*/null;
 // Échappement des textes venus du JSON (chemin, nom de machine, identifiant de modèle) avant innerHTML.
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);}
 // --- Dérivation du nom et de la couleur d'affichage depuis l'identifiant du modèle ---
-const COULEURS_FAMILLE={opus:"var(--cat-1)",sonnet:"var(--cat-3)",haiku:"var(--cat-2)",fable:"var(--cat-4)",mythos:"var(--cat-6)"};
+const COULEURS_FAMILLE={opus:"var(--cat-1)",sonnet:"var(--cat-3)",haiku:"var(--cat-2)",fable:"var(--cat-4)",mythos:"var(--cat-6)",hydrogen:"var(--cat-2)",neon:"var(--cat-5)",argon:"var(--cat-4)",carbon:"var(--cat-1)"};
 function nomAffiche(id){
   const m=/claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?/.exec(id);
-  if(!m)return{nom:esc(id),fam:null,col:"var(--neutre)"};
-  const fam=m[1],maj=fam[0].toUpperCase()+fam.slice(1),ver=m[3]!=null?`${m[2]}.${m[3]}`:m[2];
-  return{nom:`${maj} ${ver}`,fam,col:COULEURS_FAMILLE[fam]};
+  if(m){
+    const fam=m[1],maj=fam[0].toUpperCase()+fam.slice(1),ver=m[3]!=null?`${m[2]}.${m[3]}`:m[2];
+    return{nom:`${maj} ${ver}`,fam,col:COULEURS_FAMILLE[fam]};
+  }
+  const g=/gemini-(\d+(?:\.\d+)?)-(hydrogen|neon|argon|carbon)(?:-(.+))?/.exec(id);
+  if(g){
+    const fam=g[2],maj=fam[0].toUpperCase()+fam.slice(1),eff=g[3]?` (${esc(g[3])})`:"";
+    return{nom:`Gemini ${g[1]} ${maj}${eff}`,fam,col:COULEURS_FAMILLE[fam]};
+  }
+  return{nom:esc(id),fam:null,col:"var(--neutre)"};
 }
 
 const MOIS_FR=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
 function moisTexte(aaaa_mm){const[a,m]=aaaa_mm.split("-");return`${MOIS_FR[+m-1]} ${a}`;}
 function jourMoisAnnee(iso){const d=new Date(iso);return{jour:d.getUTCDate(),mois:d.getUTCMonth(),annee:d.getUTCFullYear()};}
 
-const flat=d=>{const na=nomAffiche(d.modele);return{nom:na.nom,col:na.col,appels:d.appels,entree:d.entree,e5:d.ecrit_5m,e1:d.ecrit_1h,lu:d.lu,
+const flat=d=>{const na=nomAffiche(d.modele);return{nom:na.nom,col:na.col,prixConnu:d.prix_connu!==false,impactConnu:d.impact_connu!==false,appels:d.appels,entree:d.entree,e5:d.ecrit_5m,e1:d.ecrit_1h,lu:d.lu,
   inTot:d.entree+d.ecrit_5m+d.ecrit_1h+d.lu,outDecl:d.sortie_declaree,out:d.sortie,
   cIn:d.cout.entree,cEc:d.cout.ecriture,cLu:d.cout.lecture,cOut:d.cout.sortie,
   cTot:d.cout.entree+d.cout.ecriture+d.cout.lecture+d.cout.sortie,cSansCache:d.cout_sans_cache,
   gwp:d.impact.gwp_gco2e,nrj:d.impact.energie_wh,eau:d.impact.eau_l,pe:d.impact.pe_mj,adpe:d.impact.adpe_mgsbe};};
-const sommer=lignes=>lignes.reduce((t,r)=>{for(const k in r){if(k==="nom"||k==="col")continue;
-  t[k]=Array.isArray(r[k])?(t[k]||[0,0]).map((v,i)=>v+r[k][i]):(t[k]||0)+r[k];}return t;},{nom:"Total"});
+const sommer=lignes=>lignes.reduce((t,r)=>{for(const k in r){if(k==="nom"||k==="col"||k==="prixConnu"||k==="impactConnu")continue;
+  t[k]=Array.isArray(r[k])?(t[k]||[0,0]).map((v,i)=>v+r[k][i]):(t[k]||0)+r[k];}return t;},{nom:"Total",prixConnu:!lignes.length||lignes.some(r=>r.prixConnu),impactConnu:!lignes.length||lignes.some(r=>r.impactConnu)});
 
 const ROWS=BILAN.modeles.map(flat);
 const TOTAL=sommer(ROWS);
 const MACHINES=Array.isArray(BILAN.machines)?BILAN.machines:[BILAN.machine];
 const MULTI=MACHINES.length>1;
-const MACHINE_ROWS=MULTI&&Array.isArray(BILAN.par_machine)?BILAN.par_machine.map(m=>({nom:"💻 "+esc(m.machine),col:"var(--neutre)",appels:m.appels,entree:m.entree,e5:m.ecrit_5m,e1:m.ecrit_1h,lu:m.lu,
+const MACHINE_ROWS=MULTI&&Array.isArray(BILAN.par_machine)?BILAN.par_machine.map(m=>({nom:"💻 "+esc(m.machine),col:"var(--neutre)",prixConnu:true,impactConnu:true,appels:m.appels,entree:m.entree,e5:m.ecrit_5m,e1:m.ecrit_1h,lu:m.lu,
   inTot:m.entree+m.ecrit_5m+m.ecrit_1h+m.lu,outDecl:m.sortie_declaree,out:m.sortie,
   cIn:m.cout.entree,cEc:m.cout.ecriture,cLu:m.cout.lecture,cOut:m.cout.sortie,
   cTot:m.cout.entree+m.cout.ecriture+m.cout.lecture+m.cout.sortie,cSansCache:m.cout_sans_cache,
@@ -704,17 +711,17 @@ const GROUPS=[
     {h:"🧾 Déclaré",u:"tokens dans les transcriptions",f:r=>tok(r.outDecl)},
     {h:"🔍 Sous-déclaration",u:"réestimé vs déclaré",f:r=>r.outDecl?"+"+nf(100*(r.out/r.outDecl-1))+" %":"—"}]},
   {id:"cost",label:"💵 COÛT API",cls:"c-cost",cols:[
-    {h:"💵 Coût",u:"$ · part du total",f:r=>usd(r.cTot)+(r.nom==="Total"?"":'<span class="share">'+pct(r.cTot,TOTAL.cTot)+"</span>"),sum:1},
-    {h:"🆕 Input",u:"$",f:r=>usd(r.cIn)},
-    {h:"✍️ Écriture cache",u:"$",f:r=>usd(r.cEc)},
-    {h:"♻️ Lecture cache",u:"$",f:r=>usd(r.cLu)},
-    {h:"📤 Output",u:"$",f:r=>usd(r.cOut)}]},
+    {h:"💵 Coût",u:"$ · part du total",f:r=>r.prixConnu?usd(r.cTot)+(r.nom==="Total"?"":'<span class="share">'+pct(r.cTot,TOTAL.cTot)+"</span>"):"—",sum:1},
+    {h:"🆕 Input",u:"$",f:r=>r.prixConnu?usd(r.cIn):"—"},
+    {h:"✍️ Écriture cache",u:"$",f:r=>r.prixConnu?usd(r.cEc):"—"},
+    {h:"♻️ Lecture cache",u:"$",f:r=>r.prixConnu?usd(r.cLu):"—"},
+    {h:"📤 Output",u:"$",f:r=>r.prixConnu?usd(r.cOut):"—"}]},
   {id:"impact",label:"🌍 IMPACT",cls:"c-imp",cols:[
-    {h:"🌍 Carbone",u:"kgCO2e",f:r=>rng(r.gwp,1000),sum:1},
-    {h:"⚡ Énergie",u:"kWh",f:r=>rng(r.nrj,1000)},
-    {h:"💧 Eau",u:"litres",f:r=>rng(r.eau)},
-    {h:"🛢️ Énergie primaire",u:"MJ",f:r=>rng(r.pe)},
-    {h:"⛏️ Ressources minérales",u:"mgSbe (ADPe)",f:r=>rng(r.adpe)}]}
+    {h:"🌍 Carbone",u:"kgCO2e",f:r=>r.impactConnu?rng(r.gwp,1000):"—",sum:1},
+    {h:"⚡ Énergie",u:"kWh",f:r=>r.impactConnu?rng(r.nrj,1000):"—"},
+    {h:"💧 Eau",u:"litres",f:r=>r.impactConnu?rng(r.eau):"—"},
+    {h:"🛢️ Énergie primaire",u:"MJ",f:r=>r.impactConnu?rng(r.pe):"—"},
+    {h:"⛏️ Ressources minérales",u:"mgSbe (ADPe)",f:r=>r.impactConnu?rng(r.adpe):"—"}]}
 ];
 
 const CLE_STOCKAGE="bilan-tokens-"+BILAN.mois+(MULTI?"-consolide":"");
@@ -767,8 +774,8 @@ document.getElementById("sub").innerHTML=`Toutes les sessions Claude Code sur ${
 document.getElementById("kpis").innerHTML=[
   ["in","📥",tok(TOTAL.inTot),"tokens d'input traités"],
   ["out","📤",tok(TOTAL.out),"tokens d'output"],
-  ["cost","💵",usd(TOTAL.cTot),"équivalent API"],
-  ["co2","🌍",rng(TOTAL.gwp,1000)+" kg","CO2e estimés"]
+  ["cost","💵",TOTAL.prixConnu?usd(TOTAL.cTot):"—","équivalent API"],
+  ["co2","🌍",TOTAL.impactConnu?rng(TOTAL.gwp,1000)+" kg":"—","CO2e estimés"]
 ].map(([c,i,v,l])=>`<div class="kpi ${c}"><span class="ico">${i}</span><b>${v}</b><span>${l}</span></div>`).join("");
 
 // Anneau de répartition du coût (r = 15,915 : circonférence de 100).
@@ -808,6 +815,12 @@ if(METHODE==="impactia"){
   document.getElementById("p-hint-impact").textContent="Les fourchettes d'impact (bas – haut) reflètent l'incertitude d'EcoLogits sur la taille des modèles et l'efficacité des centres de données.";
   document.getElementById("p-impact").innerHTML=`<b>🌍 Impact.</b> Méthode ${ECOLOGITS_LIEN} : énergie des GPU et du serveur selon la taille estimée du modèle, PUE et consommation d'eau des centres de données, mix électrique ${MIX_TXT}, fabrication du matériel incluse dans le carbone. Seule la <b>génération de l'output</b> est comptée, pas le traitement de l'input : c'est une borne basse, l'impact réel est plus élevé.`;
   document.getElementById("footer-methode").textContent="Calcul : agent-cost-kit · impact : EcoLogits (output seul)";
+}
+if(BILAN.couverture){
+  const notes=[];
+  if(BILAN.couverture.prix_inconnu){const p=BILAN.couverture.prix_inconnu;notes.push(`Tarif public absent pour ${tok(p.tokens)} tokens (${p.modeles.join(", ")}).`);}
+  if(BILAN.couverture.impact_non_estime){const i=BILAN.couverture.impact_non_estime;notes.push(`Impact non estimé pour ${tok(i.tokens)} tokens (${i.modeles.join(", ")}).`);}
+  if(notes.length)document.getElementById("p-hint-impact").textContent+=" "+notes.join(" ");
 }
 document.getElementById("p-limite").innerHTML=MULTI
   ?`Plusieurs PC consolidés : ${esc(MACHINES.join(", "))}.`

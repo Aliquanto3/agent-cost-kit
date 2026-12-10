@@ -488,7 +488,10 @@ def impact_modeles(modeles: dict, mix: str, methode: str) -> dict[str, dict[str,
     total = {g: {"min": 0.0, "max": 0.0} for g in mc.GRANDEURS}
     for modele, s in modeles.items():
         entree = s["entree"] + s["ecrit_5m"] + s["ecrit_1h"]
-        for g, bornes in mc.impact(modele, s["sortie"], mix, entree=entree, lu=s["lu"], appels=s["appels"], methode=methode).items():
+        calcule = mc.impact(modele, s["sortie"], mix, entree=entree, lu=s["lu"], appels=s["appels"], methode=methode)
+        if calcule is None:
+            continue
+        for g, bornes in calcule.items():
             for borne in ("min", "max"):
                 total[g][borne] += bornes[borne]
     return total
@@ -601,7 +604,11 @@ def plus_recent(modele: str) -> str | None:
     if not candidats:
         return None
     recent = max(candidats)[1]
-    return recent if mc.prix(recent)["lecture"] < mc.prix(modele)["lecture"] else None
+    t_recent = mc.prix(recent, strict=False)
+    t_actuel = mc.prix(modele, strict=False)
+    if t_recent is None or t_actuel is None:
+        return None
+    return recent if t_recent["lecture"] < t_actuel["lecture"] else None
 
 
 def reco(ident: str, langue: str, gain: list[float] | None, **valeurs: str) -> dict:
