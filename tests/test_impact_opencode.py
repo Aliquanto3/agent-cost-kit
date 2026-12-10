@@ -628,3 +628,16 @@ def test_fusion_meme_mix_local_somme_et_garde_le_mix(base, tmp_path):
     assert consolide["mix_local"] == "USA" and bloc["hypotheses"]["mix_local"] == "USA" and bloc["qualite"] == "local"
     assert bloc["appels_duree_mesuree"] == 2  # un appel mesuré (2,5 s) par machine
     assert bloc["impact"]["energie_wh"] == pytest.approx([2 * 2.5 * 200 / 3600] * 2, rel=1e-12)
+
+
+def test_page_phrases_story_5_aucun_modele_estime_et_debits_de_repli(base, tmp_path):
+    """Story 5 : plus de « (0 ... 0) ; 0 % » sans modèle estimé, et les débits locaux sont dits « de repli », en fr, en et de."""
+    opts = options(tmp_path, opencode=une_session(base, "qwen3:4b", provider="ollama"))
+    assert bt.commande_collecte(opts) == 0
+    pages = {s: (opts.out / f"{MOIS}-pc{s}.html").read_text(encoding="utf-8") for s in ("", ".en", ".de")}
+    attendu = {"": ("aucun modèle estimé", "débits de repli, utilisés seulement quand la durée de l'appel n'est pas mesurée"),
+               ".en": ("no model estimated", "fallback rates, used only when the call duration is not measured"),
+               ".de": ("kein Modell geschätzt", "Ersatzraten, nur verwendet, wenn die Aufrufdauer nicht gemessen wurde")}
+    for suffixe, (vide, repli) in attendu.items():
+        assert "(oc.profil+oc.proxy+oc.local)?" in pages[suffixe]
+        assert vide in pages[suffixe] and repli in pages[suffixe]
