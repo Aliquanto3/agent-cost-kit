@@ -983,10 +983,12 @@ def chemin_normalise(chemin: str | Path) -> str:
     return str(chemin).replace("\\", "/").rstrip("/").casefold()
 
 
-def lignes_codex(appels: list[dict]) -> tuple[list[dict], int]:
-    """Une ligne d'``agents.csv`` par session et par modèle Codex ; ``cout_usd`` vide si le modèle n'est pas tarifé
-    (coût de ``mesure_codex.par_modele``, comme ``bilan_tokens --codex``). Renvoie aussi les tokens non ventilés."""
+def lignes_codex(appels: list[dict]) -> tuple[list[dict], int, dict[str, str]]:
+    """Une ligne d'``agents.csv`` par session et par modèle Codex ; ``cout_usd`` vide si le coût n'est pas calculable
+    (coût de ``mesure_codex.par_modele``, comme ``bilan_tokens --codex``). Renvoie aussi les tokens non ventilés et,
+    par modèle sans coût, la raison donnée par ``par_modele`` (modèle absent de la grille, catégories de tokens absentes)."""
     groupes: dict[tuple[str, str], list[dict]] = {}
+    raisons: dict[str, set[str]] = {}
     for a in appels:
         groupes.setdefault((a["session"], a["modele"]), []).append(a)
     lignes, non_ventiles = [], 0
@@ -997,6 +999,9 @@ def lignes_codex(appels: list[dict]) -> tuple[list[dict], int]:
         if not blocs:
             continue  # seulement des tokens non ventilés : comptés à part, pas de ligne
         b = blocs[0]
+        if b["cout"] is None:
+            raisons.setdefault(modele, set()).update(
+                r for r in b["statut"]["raisons"] if not r.startswith(("impact", "tokens non ventiles")))
         contextes = [a["contexte"] for a in ventiles]
         debut, fin = instant(ventiles[0]["ts"]), instant(ventiles[-1]["ts"])
         lignes.append({
@@ -1008,12 +1013,13 @@ def lignes_codex(appels: list[dict]) -> tuple[list[dict], int]:
             "cout_usd": round(sum(b["cout"].values()), 6) if b["cout"] is not None else "",
         })
     lignes.sort(key=lambda l: (l["jour"], l["session"], l["modele"]))
-    return lignes, non_ventiles
+    return lignes, non_ventiles, {m: ", ".join(sorted(r)) for m, r in raisons.items()}
 
 
-def resume_codex(dossier: Path, projet: Path, lignes: list[dict], infos: dict, non_ventiles: int) -> list[str]:
-    """Écrit resume.md ; renvoie les modèles sans coût (exclus des totaux)."""
-    sans_cout = sorted({l["modele"] for l in lignes if l["cout_usd"] == ""})
+def resume_codex(dossier: Path, projet: Path, lignes: list[dict], infos: dict, non_ventiles: int,
+                 raisons: dict[str, str], sans_cwd: int = 0) -> list[tuple[str, str]]:
+    """Écrit resume.md ; renvoie les modèles sans coût (exclus des totaux), avec leur raison."""
+    sans_cout = [(m, raisons.get(m, "cout non calculable")) for m in sorted({l["modele"] for l in lignes if l["cout_usd"] == ""})]
     total = sum(l["cout_usd"] for l in lignes if l["cout_usd"] != "")
     illisibles = infos["anomalies"].get("ligne_illisible", 0)
     sortie = [f"# Coût des agents Codex : {projet.resolve().name}", "",
@@ -1029,7 +1035,9 @@ def resume_codex(dossier: Path, projet: Path, lignes: list[dict], infos: dict, n
     sortie += ["", f"**Total : {total:.4f} $ (équivalent tarifs API publics)** sur {len(lignes)} lignes (hors modèles sans coût).",
                "- Impact environnemental : indispo."]
     if sans_cout:
-        sortie.append(f"- Modèles sans coût (absents de {mcx.GRILLE.name}), exclus des totaux : {', '.join(f'`{m}`' for m in sans_cout)}.")
+        sortie.append(f"- Modèles sans coût, exclus des totaux : {', '.join(f'`{m}` ({r})' for m, r in sans_cout)}.")
+    if sans_cwd:
+        sortie.append(f"- Sessions Codex sans dossier de travail (`cwd`), jamais retenues : {sans_cwd}.")
     if non_ventiles:
         sortie.append(f"- {non_ventiles:,} tokens non ventilés (sans détail par catégorie), exclus du coût.")
     sortie.append(f"- Lignes de journal illisibles ignorées : {illisibles}.")
@@ -1049,12 +1057,15 @@ def main_codex(options: argparse.Namespace) -> int:
     appels, infos = mcx.collecter(racine, avec_cwd=True)
     voulu = chemin_normalise(options.projet.resolve())
     voulus = {voulu, chemin_normalise(options.projet)}
+    sans_cwd = len({a["session"] for a in appels if not a["cwd"]})
     appels = [a for a in appels if a["cwd"] and chemin_normalise(a["cwd"]) in voulus]
     if options.session:
         appels = [a for a in appels if any(a["session"].startswith(p) for p in options.session)]
-    lignes, non_ventiles = lignes_codex(appels)
+    lignes, non_ventiles, raisons = lignes_codex(appels)
     motif = re.compile(options.filtre, re.IGNORECASE) if options.filtre else None
     lignes = [l for l in lignes if not motif or motif.search(l["description"])]
+    if sans_cwd:
+        print(f"Sessions Codex sans dossier de travail (cwd), jamais retenues : {sans_cwd}.", file=sys.stderr)
     if not lignes:
         print("Aucun agent retenu.", file=sys.stderr)
         return 1
@@ -1063,7 +1074,7 @@ def main_codex(options: argparse.Namespace) -> int:
         writer = csv.DictWriter(f, fieldnames=list(lignes[0]))
         writer.writeheader()
         writer.writerows(lignes)
-    sans_cout = resume_codex(options.out, options.projet, lignes, infos, non_ventiles)
+    sans_cout = resume_codex(options.out, options.projet, lignes, infos, non_ventiles, raisons, sans_cwd)
     print(f"{'session':8} {'jour':10} {'appels':>6} {'min':>6} {'pic':>7} {'coût $':>9}  modèle")
     for l in lignes:
         cout = f"{l['cout_usd']:9.4f}" if l["cout_usd"] != "" else f"{'indispo.':>9}"
@@ -1072,7 +1083,7 @@ def main_codex(options: argparse.Namespace) -> int:
     print(f"\nTotal : {total:.2f} $ ({mcx.LIBELLE_COUT}) sur {len(lignes)} lignes. Détail : {options.out}/")
     print("Impact environnemental : indispo.")
     if sans_cout:
-        print(f"Sans coût (modèle absent de {mcx.GRILLE.name}, exclu des totaux) : {', '.join(sans_cout)}.")
+        print(f"Sans coût (exclus des totaux) : {', '.join(f'{m} ({r})' for m, r in sans_cout)}.")
     illisibles = infos["anomalies"].get("ligne_illisible", 0)
     if illisibles:
         print(f"Lignes de journal illisibles ignorées : {illisibles}.")

@@ -53,9 +53,9 @@ Trois limites, dites dans `resume.md` :
 
 `--codex [dossier]` lit les journaux `rollout-*.jsonl` d'OpenAI Codex : `dossier` s'il est donné, sinon `$CODEX_HOME/sessions`, sinon `~/.codex/sessions`. Même lecture que `bilan_tokens.py --codex` (module `scripts/mesure_codex.py`, appels dédoublonnés, voir [bilan-tokens.md](bilan-tokens.md)). Il se lance seul (erreur avec `--vibe`, `--antigravity` ou `--opencode`) et n'écrit pas `arbres.csv`.
 
-- **Projet** : `--projet` désigne le dossier de travail (`cwd`) de la session Codex ; la comparaison ignore la casse, la différence `\` / `/` et le slash final. Une session sans `cwd` n'est jamais retenue. Le `cwd` ne sert qu'à ce filtre et n'est écrit nulle part.
+- **Projet** : `--projet` désigne le dossier de travail (`cwd`) de la session Codex ; la comparaison ignore la casse, la différence `\` / `/` et le slash final. Une session sans `cwd` n'est jamais retenue ; leur nombre est signalé en console et dans `resume.md`. Comme pour `--opencode`, la comparaison est une égalité : une session lancée depuis un sous-dossier du projet n'est pas retenue. Le `cwd` ne sert qu'à ce filtre et n'est écrit nulle part.
 - **Sorties** : `agents.csv` a une ligne par session et par modèle, `resume.md` reprend les totaux par modèle.
-- **Coût** : **équivalent aux tarifs API OpenAI publics** (`tarifs-openai.json`, même chiffrage que `bilan_tokens.py --codex`), jamais le montant facturé par l'abonnement Codex. Un modèle absent de la grille a un coût vide (`cout_usd`), exclu des totaux et listé « sans coût » dans `resume.md` et en console.
+- **Coût** : **équivalent aux tarifs API OpenAI publics** (`tarifs-openai.json`, même chiffrage que `bilan_tokens.py --codex`), jamais le montant facturé par l'abonnement Codex. Un coût non calculable (modèle absent de la grille, ou catégories de tokens absentes ou invalides) est vide (`cout_usd`), exclu des totaux et listé « sans coût », avec sa raison, dans `resume.md` et en console.
 - **Impact** : indisponible (« indispo. »), les paramètres des modèles OpenAI étant inconnus ; aucun repli sur un profil Claude ou Opus.
 - **Robustesse** : une ligne de journal mal formée est ignorée et comptée (« Lignes de journal illisibles ignorées : N » dans `resume.md` et en console).
 

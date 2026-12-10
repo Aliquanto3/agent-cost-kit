@@ -24,8 +24,8 @@ Source : ``<CODEX_HOME ou ~/.codex>/sessions/AAAA/MM/JJ/rollout-*.jsonl`` (forma
 
 Confidentialité : seuls les compteurs, le modèle, l'horodatage, les identifiants de réponse et de session (en mémoire,
 pour le dédoublonnage) et la version de la CLI sont lus ; aucun texte (prompt, réponse, sortie d'outil, ``git``,
-instructions) n'est copié. Le ``cwd`` d'une session n'est lu qu'à la demande (``collecter(avec_cwd=True)``, filtre
-``--projet`` de ``mesurer_couts.py --codex``) et reste en mémoire. Stdlib seulement.
+instructions) n'est copié. Le ``cwd`` de ``session_meta`` est lu en mémoire ; il n'est joint aux appels qu'à la demande
+(``collecter(avec_cwd=True)``, filtre ``--projet`` de ``mesurer_couts.py --codex``) et n'est écrit nulle part. Stdlib seulement.
 """
 
 from __future__ import annotations
@@ -306,6 +306,10 @@ def collecter(racine: Path, avec_cwd: bool = False) -> tuple[list[dict], dict]:
     appels.sort(key=lambda a: a["ts"])
     if avec_cwd:
         dossiers = {s["session"]: s["cwd"] for s in sessions if s["cwd"]}
+        for s in sessions:  # identifiant d'un record différent de celui de session_meta : cwd de son fichier
+            if s["cwd"]:
+                for r in s["records"]:
+                    dossiers.setdefault(r["session"], s["cwd"])
         for a in appels:
             a["cwd"] = dossiers.get(a["session"])
     return appels, {"doublons_ignores": doublons, "anomalies": dict(sorted(anomalies.items())), "versions_cli": versions}

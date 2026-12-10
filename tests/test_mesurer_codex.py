@@ -98,7 +98,7 @@ def test_modele_non_mappe_sans_cout_exclu_du_total(monde, tmp_path, monkeypatch,
     assert inconnu["cout_usd"] == "" and connu["cout_usd"] != ""
     resume = (tmp_path / "out" / "resume.md").read_text(encoding="utf-8")
     assert f"**Total : {float(connu['cout_usd']):.4f} $" in resume
-    assert "Modèles sans coût" in resume and "`gpt-x-test`" in resume
+    assert "Modèles sans coût, exclus des totaux : `gpt-x-test` (modele absent de tarifs-openai.json)" in resume
     assert "équivalent aux tarifs API OpenAI publics" in resume and "Impact environnemental : indispo." in resume
     console = capsys.readouterr().out
     assert "Sans coût" in console and "gpt-x-test" in console and "Impact environnemental : indispo." in console
@@ -141,3 +141,44 @@ def test_opencode_refuse_codex_dans_son_message(tmp_path, monkeypatch, capsys):
         lancer(monkeypatch, tmp_path, "--opencode", tmp_path / "x.db", "--vibe", tmp_path)
     assert sortie.value.code == 2
     assert "--opencode se lance seul (pas avec --vibe, --antigravity ni --codex)" in capsys.readouterr().err
+
+
+def test_collecter_sans_avec_cwd_n_ajoute_pas_de_cle(monde):
+    sessions, projet_a, _ = monde
+    appels, _ = mc.mcx.collecter(sessions)
+    assert appels and all("cwd" not in a for a in appels)
+    avec, _ = mc.mcx.collecter(sessions, avec_cwd=True)
+    assert {a["cwd"] for a in avec if a["session"] == "aaaaaaaa-1"} == {str(projet_a)}
+
+
+def test_cwd_suit_le_fichier_si_le_record_a_un_autre_identifiant(tmp_path, monkeypatch):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    projet = tmp_path / "P"
+    lignes = [json.dumps({"timestamp": "2026-12-05T09:00:00Z", "type": "session_meta", "payload": {"id": "ffffffff-6", "cwd": str(projet)}}),
+              json.dumps({"timestamp": "2026-12-05T10:00:00Z", "type": "token_usage_record",
+                          "payload": {"model": "gpt-6-luna", "response_id": "f1", "thread_id": "99999999-fil", "usage": USAGE}})]
+    (sessions / "rollout-f.jsonl").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    assert lancer(monkeypatch, tmp_path, "--codex", sessions, "--projet", projet) == 0
+    assert [l["session"] for l in csv_lignes(tmp_path)] == ["99999999"]
+
+
+def test_categories_absentes_raison_exacte_et_session_sans_cwd_signalee(tmp_path, monkeypatch, capsys):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    projet = tmp_path / "P"
+    incomplet = {k: v for k, v in USAGE.items() if k != "cached_input_tokens"}
+    lignes = [json.dumps({"timestamp": "2026-12-05T09:00:00Z", "type": "session_meta", "payload": {"id": "gggggggg-7", "cwd": str(projet)}}),
+              json.dumps({"timestamp": "2026-12-05T10:00:00Z", "type": "token_usage_record",
+                          "payload": {"model": "gpt-6-luna", "response_id": "g1", "session_id": "gggggggg-7", "usage": incomplet}})]
+    (sessions / "rollout-g.jsonl").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    sans_cwd = [json.dumps({"timestamp": "2026-12-05T09:00:00Z", "type": "session_meta", "payload": {"id": "hhhhhhhh-8"}}),
+                json.dumps({"timestamp": "2026-12-05T10:00:00Z", "type": "token_usage_record",
+                            "payload": {"model": "gpt-6-luna", "response_id": "h1", "session_id": "hhhhhhhh-8", "usage": USAGE}})]
+    (sessions / "rollout-h.jsonl").write_text("\n".join(sans_cwd) + "\n", encoding="utf-8")
+    assert lancer(monkeypatch, tmp_path, "--codex", sessions, "--projet", projet) == 0
+    assert [l["cout_usd"] for l in csv_lignes(tmp_path)] == [""]
+    resume = (tmp_path / "out" / "resume.md").read_text(encoding="utf-8")
+    assert "categories de tokens absentes" in resume and "absent de" not in resume
+    assert "sans dossier de travail (`cwd`), jamais retenues : 1." in resume
+    assert "jamais retenues : 1" in capsys.readouterr().err
