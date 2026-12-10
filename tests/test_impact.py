@@ -89,3 +89,25 @@ def test_impact_appels_compte_entree_ecriture_lecture_et_appels():
     assert total["gwp_gco2e"]["max"] == pytest.approx(attendu["gwp_gco2e"]["max"], rel=1e-12)
     eco = mc.impact_appels([base, base], mc.MIX_DEFAUT, "ecologits")
     assert eco["gwp_gco2e"] == mc.impact("claude-sonnet-5-5", 600, methode="ecologits")["gwp_gco2e"]
+
+
+def test_parametres_modeles_vibe():
+    # coefficients des poids ouverts (tarifs.json, ecologits.parametres) : plus long préfixe, sinon famille
+    assert mc.parametres("mistral-large-4-0") == (1050, 1050, 52, 52)
+    assert mc.parametres("zai-glm-5-3") == (744, 753, 40, 40)
+    assert mc.parametres("zai-glm-5-3-flash-vibe-free") == (320, 320, 18, 18)  # flash plus long que zai-glm-5-3
+    assert mc.parametres("deepseek-v4-1-flash-1017") == (552, 552, 8, 16)  # CED asymétrique : min sur l'entrée, max sur la sortie
+    assert mc.parametres("mistral-modele-pas-encore-la") == (1050, 1050, 52, 52)  # repli famille mistral
+    assert mc.parametres("glm-modele-pas-encore-la") == (320, 753, 18, 40)  # repli famille glm
+    assert mc.ttft("mistral-large-4-0") == 1.11
+    assert mc.ttft("zai-glm-5-3") == 0.5
+    assert mc.ttft("zai-glm-5-3-flash-vibe-free") == 0.5  # préfixe zai-glm-5-3
+    assert mc.ttft("deepseek-v4-1-flash-1017") == 0.5
+    assert mc.ttft("deepseek-modele-pas-encore-la") == 0.5  # repli famille deepseek
+
+
+def test_replis_opus_signales():
+    # ni entrée propre ni famille dans la table : repli opus, signalé dans les mises en garde
+    modeles = ["claude-mythos-5", "mistral-large-4-0", "deepseek-v4-1-flash-1017", "zai-glm-5-3"]
+    assert mc.replis_opus(modeles, mc.PARAMETRES, mc.PARAMETRES_FAMILLE) == ["claude-mythos-5"]
+    assert mc.replis_opus(modeles, mc.TTFT, mc.TTFT_FAMILLE) == ["claude-mythos-5"]

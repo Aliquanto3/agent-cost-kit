@@ -255,7 +255,7 @@
   "ecologits": {
     "source": "https://ecologits.ai/latest/methodology/llm_inference/",
     "donnees": "EcoLogits, commit d0b76e3, données du 2026-10-14",
-    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille, sinon opus.",
+    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, repli Opus signalé dans les mises en garde. Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), deepseek-v4-1-flash-1017 (552 Md, 8 Md actifs en entrée / 16 Md en sortie, CED asymétrique : borne min sur l'entrée, max sur la sortie).",
     "parametres": {
       "claude-opus-5-5": [
         670,
@@ -304,6 +304,30 @@
         1340,
         134,
         400
+      ],
+      "mistral-large-4": [
+        1050,
+        1050,
+        52,
+        52
+      ],
+      "zai-glm-5-3": [
+        744,
+        753,
+        40,
+        40
+      ],
+      "zai-glm-5-3-flash": [
+        320,
+        320,
+        18,
+        18
+      ],
+      "deepseek-v4-1-flash-1017": [
+        552,
+        552,
+        8,
+        16
       ]
     },
     "parametres_famille": {
@@ -330,6 +354,24 @@
         1340,
         134,
         400
+      ],
+      "mistral": [
+        1050,
+        1050,
+        52,
+        52
+      ],
+      "glm": [
+        320,
+        753,
+        18,
+        40
+      ],
+      "deepseek": [
+        552,
+        552,
+        8,
+        16
       ]
     },
     "famille_par_defaut": "opus",
@@ -399,7 +441,7 @@
     "source": "https://github.com/mlco2/ecologits/pull/259",
     "pr_sha": "4c552f64a1770514525914e2bbebc6368104374f",
     "statut": "Méthode expérimentale : PR EcoLogits #259 (Impact'IA, https://github.com/SNCFdevelopers/ImpactIA) ouverte, non fusionnée ; voir docs/impact-input-impactia.md.",
-    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits.",
+    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits. TTFT Vibe : mistral-large-4 1,11 s (EcoLogits main, 2026-12-10) ; zai-glm-5-3 et deepseek-v4-1-flash-1017 0,5 s (médiane des bancs publics jour/nuit : GLM 0,35-0,66 s, DeepSeek 0,25-0,83 s) ; familles glm et deepseek 0,5 s, mistral 1,11 s.",
     "prefill_coef_ref_s_par_token": 6.2e-05,
     "prefill_ttft_ref_s": 0.44,
     "prefill_ordonnee_s": 0.01788,
@@ -421,13 +463,19 @@
       "claude-sonnet-4-6": 1.15,
       "claude-sonnet-4-5": 1.15,
       "claude-haiku-5-5": 1.75,
-      "claude-haiku-4-5": 0.5
+      "claude-haiku-4-5": 0.5,
+      "mistral-large-4": 1.11,
+      "zai-glm-5-3": 0.5,
+      "deepseek-v4-1-flash-1017": 0.5
     },
     "ttft_famille_s": {
       "opus": 2.68,
       "sonnet": 2.21,
       "haiku": 1.75,
-      "fable": 3.89
+      "fable": 3.89,
+      "mistral": 1.11,
+      "glm": 0.5,
+      "deepseek": 0.5
     }
   }
 }

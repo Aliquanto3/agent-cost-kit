@@ -373,6 +373,14 @@ def hors_liste(modeles) -> list[str]:
     return sorted({m for m in modeles if not any(m.startswith(cle) for cle in PARAMETRES)})
 
 
+def replis_opus(modeles, table: dict, familles: dict) -> list[str]:
+    """Identifiants estimés avec la famille par défaut (opus) : ni entrée propre ni famille dans ``table``."""
+    return sorted({
+        m for m in modeles
+        if not any(m.startswith(cle) for cle in table) and (famille(m) or "") not in familles
+    })
+
+
 def couts(liste: list[dict], compter: set[str] | None = None) -> dict:
     """Coût réel, expirations et contrefactuel avec l'autre TTL.
 
@@ -749,7 +757,9 @@ def main() -> int:
             writer.writeheader()
             writer.writerows(lignes_arbres)
     resume(options.out, options.projet, lignes, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
-           bool(options.session or options.filtre), options.methode)
+           bool(options.session or options.filtre), options.methode,
+           replis_opus(identifiants, PARAMETRES, PARAMETRES_FAMILLE),
+           replis_opus(identifiants, TTFT, TTFT_FAMILLE))
     # Tableau par agent sur la sortie standard.
     print(f"{'session':8} {'agent':8} {'modèle':7} {'appels':>6} {'min':>6} {'1er ctx':>8} {'pic':>7} {'exp':>3} {'coût $':>8} {'gCO2e':>11}  description")
     for l in lignes:
@@ -782,6 +792,7 @@ MISE_EN_GARDE_ENTREE = {
 def resume(
     dossier: Path, projet: Path, lignes: list[dict], arbres: list[dict], par_modele: dict, mix: str, replis: list[str] | None = None, doublons: int = 0,
     partiel: bool = False, methode: str = METHODE_DEFAUT,
+    replis_params: list[str] | None = None, replis_ttft: list[str] | None = None,
 ) -> None:
     sous = [l for l in lignes if l["type"] != "MAIN"]
     main_ = [l for l in lignes if l["type"] == "MAIN"]
@@ -884,6 +895,16 @@ def resume(
         sortie.append(
             "- Modèles absents de la table du script, estimés avec les paramètres de leur famille : "
             + ", ".join(f"`{m}`" for m in replis) + "."
+        )
+    if replis_params:
+        sortie.append(
+            "- Paramètres d'impact inconnus (ni entrée ni famille dans la table), estimés avec ceux d'Opus : "
+            + ", ".join(f"`{m}`" for m in replis_params) + "."
+        )
+    if replis_ttft:
+        sortie.append(
+            "- TTFT inconnu (méthode ImpactIA), prefill estimé avec le TTFT d'Opus : "
+            + ", ".join(f"`{m}`" for m in replis_ttft) + "."
         )
     (dossier / "resume.md").write_text("\n".join(sortie) + "\n", encoding="utf-8")
 
