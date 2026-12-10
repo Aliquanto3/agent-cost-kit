@@ -592,6 +592,30 @@
     [
       "'<p class=\"hint\">Aucune recommandation ne se déclenche sur cette période.</p>'",
       "'<p class=\"hint\">In diesem Zeitraum greift keine Empfehlung.</p>'"
+    ],
+    [
+      "const INDISPO=\"indisponible\";",
+      "const INDISPO=\"nicht verfügbar\";"
+    ],
+    [
+      "`<b>⚠️ Codex.</b> Coût Codex : équivalent aux tarifs API OpenAI publics, pas le montant facturé par l'abonnement Codex.`",
+      "`<b>⚠️ Codex.</b> Codex-Kosten: Äquivalent zu den öffentlichen OpenAI-API-Preisen, nicht der vom Codex-Abonnement berechnete Betrag.`"
+    ],
+    [
+      "` Grille <code>${esc(grilles[0].tarif.grille)}</code>, vérifiée le ${esc(grilles[0].tarif.verifie_le)}.`",
+      "` Preistabelle <code>${esc(grilles[0].tarif.grille)}</code>, geprüft am ${esc(grilles[0].tarif.verifie_le)}.`"
+    ],
+    [
+      "` Coût indisponible pour ${sansCout.join(\", \")}, exclu des totaux.`",
+      "` Kosten nicht verfügbar für ${sansCout.join(\", \")}, nicht in den Summen enthalten.`"
+    ],
+    [
+      "` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M tokens non ventilés (total sans détail par catégorie, sessions anciennes), exclus du coût et de l'impact.`",
+      "` ${nf(BILAN.codex.tokens_non_ventiles/1e6,2)} M Tokens ohne Aufschlüsselung (nur Gesamtwert, ältere Sitzungen), nicht in Kosten und Wirkung enthalten.`"
+    ],
+    [
+      "` Impact environnemental non calculé pour Codex : aucune méthode du kit n'a les paramètres de ces modèles.`",
+      "` Umweltwirkung für Codex nicht berechnet: Keine Methode des Kits hat die Parameter dieser Modelle.`"
     ]
   ],
   "autorises": [

@@ -34,7 +34,7 @@ Le mod exige les mods de code de Claude Code, en accès anticipé : ajoutez `"CL
 | `/agent-cost-kit:avancement-run` | La synthèse d'avancement d'un run autonome BMAD ([doc](docs/avancement-run.md)). |
 | `scripts/menage_run.py` | Le ménage de clôture d'un run : worktrees, verrous et branches des stories fusionnées, en simulation par défaut ([doc](docs/menage-run.md)). |
 | `scripts/relancer_run.py` | Expérimental : pilote un run autonome en sessions `claude -p` successives, nouvelle session seulement au-delà d'un seuil de contexte, avec un `## Brief` de reprise ([doc](docs/relancer-run.md)). |
-| `/bilan-tokens` | Le bilan mensuel des tokens par modèle (coût API équivalent, impact ImpactIA ou EcoLogits), en page HTML en français, anglais et allemand, avec consolidation de plusieurs PC, période en jours et, avec `--detail`, détail par projet, étape et rôle avec recommandations chiffrées. |
+| `/bilan-tokens` | Le bilan mensuel des tokens par modèle (coût API équivalent, impact ImpactIA ou EcoLogits), en page HTML en français, anglais et allemand, avec consolidation de plusieurs PC, période en jours et, avec `--detail`, détail par projet, étape et rôle avec recommandations chiffrées. Avec `--codex`, ajoute les sessions Codex : tokens observés, coût en équivalent aux tarifs API OpenAI publics (pas la facture de l'abonnement) quand le modèle a un tarif, impact indisponible. |
 | Voie légère : `modeles/REVIEW.md`, `/agent-cost-kit:orienter`, `/agent-cost-kit:audit-derive` | Aiguiller un besoin vers la voie la plus sobre et vérifier la doc contre le code ([doc](docs/spec-0.24.0.md)). |
 | `bancs/` | Les protocoles pour refaire les mesures quand de nouveaux modèles sortent ([bancs/README.md](bancs/README.md)). |
 
