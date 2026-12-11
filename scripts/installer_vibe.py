@@ -193,8 +193,18 @@ def contenu_chemins() -> str:
     )
 
 
+# Artefacts d'exécution Python : ni copiés dans le plugin installé (copytree les filtre),
+# ni comparés dans etat_plugin() — sinon un .pyc, dont le nom dépend de l'interpréteur,
+# rendrait le plugin « à copier » à chaque passage.
+DOSSIERS_EXCLUS = {"__pycache__"}
+
+
 def fichiers(racine: Path) -> dict[str, Path]:
-    return {p.relative_to(racine).as_posix(): p for p in racine.rglob("*") if p.is_file()}
+    return {
+        p.relative_to(racine).as_posix(): p
+        for p in racine.rglob("*")
+        if p.is_file() and p.suffix != ".pyc" and not DOSSIERS_EXCLUS.intersection(p.relative_to(racine).parts)
+    }
 
 
 def collisions_format_claude(vibe_dir: Path) -> list[Path]:
@@ -372,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     if etat == "a jour":
         print(f"{plugin} : déjà conforme")
     elif etat == "a copier":
-        nb = sum(1 for p in (RACINE / "vibe").rglob("*") if p.is_file())
+        nb = len(fichiers(RACINE / "vibe"))
         print(f"{plugin} : {nb} fichiers à copier + chemins.toml")
     elif etat == "collision":
         print(
@@ -424,7 +434,9 @@ def main(argv: list[str] | None = None) -> int:
         plugin.parent.mkdir(parents=True, exist_ok=True)
         if plugin.exists():
             shutil.rmtree(plugin)
-        shutil.copytree(source, plugin)
+        # Même filtre que fichiers() : un __pycache__/ ou un .pyc laissé par une exécution
+        # locale ne part jamais dans ~/.vibe/plugins/ (constat du 2026-12-11).
+        shutil.copytree(source, plugin, ignore=shutil.ignore_patterns(*DOSSIERS_EXCLUS, "*.pyc"))
         (plugin / "chemins.toml").write_text(contenu_chemins(), encoding="utf-8")
         print(f"Écrit : {plugin} (plugin natif + chemins.toml)")
     for cible in agents_a_ecrire:

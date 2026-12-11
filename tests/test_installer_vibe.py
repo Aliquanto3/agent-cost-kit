@@ -370,3 +370,37 @@ def test_copie_plugin_transporte_hooks_et_skills(tmp_path, capsys):
     copie = {r: p for r, p in iv.fichiers(plugin).items() if r != "chemins.toml"}
     assert set(copie) == set(source)
     assert all(p.read_bytes() == source[r].read_bytes() for r, p in copie.items())
+
+
+def test_copie_plugin_ignore_les_artefacts_python(tmp_path, capsys):
+    """Les __pycache__/*.pyc d'une exécution locale ne partent pas dans le plugin installé et ne
+    rendent pas le plugin « à copier » à chaque passage (constat du 2026-12-11 : deux .pyc copiés
+    depuis vibe/hooks/, nettoyés à la main après l'installation)."""
+    source = tmp_path / "source"
+    (source / "hooks" / "__pycache__").mkdir(parents=True)
+    (source / "hooks" / "controle_rapide.py").write_text("print('ok')\n", encoding="utf-8")
+    (source / "hooks" / "__pycache__" / "controle_rapide.cpython-314.pyc").write_bytes(b"temoin")
+    (source / "hooks" / "orphelin.pyc").write_bytes(b"temoin")
+    assert set(iv.fichiers(source)) == {"hooks/controle_rapide.py"}
+
+    # La copie elle-même filtre : un artefact planté dans la vraie source ne part pas dans ~/.vibe.
+    artefact = iv.RACINE / "vibe" / "hooks" / "__pycache__" / "temoin.cpython-314.pyc"
+    artefact.parent.mkdir(parents=True, exist_ok=True)
+    artefact.write_bytes(b"temoin")
+    try:
+        _main(tmp_path, capsys, appliquer=True)
+        plugin = tmp_path / "plugins" / "agent-cost-kit"
+        assert not (plugin / "hooks" / "__pycache__").exists()
+        assert not list(plugin.rglob("*.pyc"))
+    finally:
+        artefact.unlink()
+        try:
+            artefact.parent.rmdir()
+        except OSError:  # un vrai .pyc y traîne : on ne le supprime pas
+            pass
+
+    # Un .pyc déposé dans le dossier installé ne casse pas l'idempotence.
+    (plugin / "hooks" / "__pycache__").mkdir(parents=True, exist_ok=True)
+    (plugin / "hooks" / "__pycache__" / "controle_rapide.cpython-314.pyc").write_bytes(b"temoin")
+    assert iv.etat_plugin(tmp_path)[0] == "a jour"
+    assert "Rien à faire" in _main(tmp_path, capsys)
