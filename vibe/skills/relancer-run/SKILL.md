@@ -11,10 +11,10 @@ Tu relances un run autonome au-delà d'un seuil de contexte, avec le script du k
 1. **Lance le script** sur le projet courant, avec les arguments de l'utilisateur :
 
 ```
-uv run --no-project python "<depot>/scripts/relancer_run.py" --projet . $ARGUMENTS
+uv run --no-project python -I "<depot>/scripts/relancer_run.py" --projet . $ARGUMENTS
 ```
 
-Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--etat CHEMIN` (fichier d'état du run, relatif au projet), `--seuil` (pic de contexte en tokens au-delà duquel on ouvre une nouvelle session, défaut 100 000), `--max-sessions`, `--max-tours`, `--modele`, `--effort`, `--budget-tour` ($ par tour), `--permission-mode`, `--claude`, `--a-sec` (affiche les commandes et la décision sans rien exécuter).
+Sans `uv`, lance `python -I …` (`python3 -I` hors Windows) ; `-I` (mode isolé, comme dans docs/relancer-run.md et l'usage du script) et `--no-project` évitent que `uv` synchronise l'environnement du projet courant ou que le venv du projet fuie dans le sous-processus `claude -p`. Options du script : `--etat CHEMIN` (fichier d'état du run, relatif au projet), `--seuil` (pic de contexte en tokens au-delà duquel on ouvre une nouvelle session, défaut 100 000), `--max-sessions`, `--max-tours`, `--modele`, `--effort`, `--budget-tour` ($ par tour), `--permission-mode`, `--claude`, `--a-sec` (affiche les commandes et la décision sans rien exécuter).
 
 2. **Garde-fous.** Le seuil de contexte ne se vérifie qu'entre deux tours, jamais pendant. L'orchestrateur ne s'arrête qu'en fin de vague (aucun agent en cours, journal à jour) et termine par une ligne `ETAT: CONTINUER|FINI|ATTENTE_HUMAINE|BLOQUE — <raison>` ; le Brief de reprise (40 lignes au plus, pas un récit) vit dans la section `## Brief` de `modeles/run-autonome.md` et est réécrit à chaque arrêt de session. Les agents d'une vague partent dans un même message (appels parallèles et bloquants), jamais en arrière-plan. Codes de retour : 0 FINI, 1 usage, 2 ATTENTE_HUMAINE, 3 BLOQUE, 4 erreur de la CLI.
 

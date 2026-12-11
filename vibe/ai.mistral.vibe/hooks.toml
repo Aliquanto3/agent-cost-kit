@@ -11,6 +11,10 @@
 # échec) sont journalisés dans PLUGIN_DATA/notifications.jsonl et, sous Windows, notifiés
 # visuellement. Le tour terminé sans encombre est déjà couvert par le journal du run :
 # pas de bruit pour lui.
+#
+# Énumération des types de notification selon la skill de référence Vibe (`vibe:vibe`,
+# section Hooks) : approval_requested | question_asked | turn_completed | turn_failed.
+# turn_completed est exclu volontairement du match (pas de bruit pour un tour réussi).
 
 [[hooks]]
 name = "controle-rapide-dev-story"

@@ -84,6 +84,11 @@ def test_skills_run_autonome_invoquent_leur_script_du_kit():
         assert "uv run --no-project python" in corps, nom
         assert f'"<depot>/scripts/{script}"' in corps, nom
         assert "$ARGUMENTS" in corps, nom
+    # relancer-run passe -I comme docs/relancer-run.md et l'usage du script (mode isolé :
+    # le venv du projet ne doit pas fuir dans le sous-processus claude -p).
+    _, corps_rel, _ = _skill("relancer-run")
+    assert "python -I" in corps_rel
+    assert "python -I" in (RACINE / "docs" / "relancer-run.md").read_text(encoding="utf-8")
 
 
 def test_skills_run_autonome_garde_fous_des_docs():

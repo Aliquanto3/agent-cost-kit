@@ -18,7 +18,8 @@ il lit le JSON de l'événement sur stdin (`hook_event_name`, `notification_type
   sur les autres OS, rien.
 
 Un hook notification ne doit ni bloquer ni faire échouer la session : code de sortie 0
-toujours, même sur un JSON corrompu ou vide, et sortie stdout vide (Vibe l'ignore).
+toujours, même sur un JSON corrompu ou vide, ou un message avec surrogate isolé
+(échappement \\udXXX), et sortie stdout vide (Vibe l'ignore).
 
 Entrée en UTF-8 (`reconfigure` de stdin avec remplacement, comme
 `hooks/controle_rapide.py`) : sous Windows la console est en cp1252 par défaut.
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -44,6 +46,7 @@ from pathlib import Path
 
 NOM_FICHIER = "notifications.jsonl"
 TYPES_PERTINENTS = {"approval_requested", "question_asked", "turn_failed"}
+_SURROGATES = re.compile("[\ud800-\udfff]")  # surrogates isolés, issus d'échappements \udXXX du JSON
 DELAI_VISUEL = 5  # secondes, délai court de la notification visuelle best effort
 TITRE_VISUEL = "agent-cost-kit (Vibe)"
 
@@ -72,8 +75,17 @@ def est_pertinent(donnees: object) -> bool:
     return donnees.get("notification_type") in TYPES_PERTINENTS
 
 
+def _sans_surrogates(texte: str) -> str:
+    """Remplace les surrogates isolés par U+FFFD (un par unité de code) : un JSON ASCII pur
+    peut contenir des échappements \\udXXX, que `json.loads` transforme en surrogates isolés
+    dans le str — qu'aucun encodage UTF-8 n'accepte (UnicodeEncodeError à l'écriture)."""
+
+    return _SURROGATES.sub("\ufffd", texte)
+
+
 def rendre_ligne(donnees: dict, ts: str | None = None) -> str:
-    """Une ligne JSONL horodatée (UTC ISO 8601) pour l'événement, champs attendus."""
+    """Une ligne JSONL horodatée (UTC ISO 8601) pour l'événement, champs attendus.
+    La ligne retournée est toujours encodable en UTF-8 (surrogates isolés nettoyés)."""
 
     if ts is None:
 
@@ -87,7 +99,7 @@ def rendre_ligne(donnees: dict, ts: str | None = None) -> str:
         "cwd": _texte(donnees.get("cwd")),
         "session_id": _texte(donnees.get("session_id")),
     }
-    return json.dumps(ligne, ensure_ascii=False) + "\n"
+    return _sans_surrogates(json.dumps(ligne, ensure_ascii=False)) + "\n"
 
 
 def dossier_donnees(environ: dict) -> Path:
@@ -171,12 +183,16 @@ def main(texte_stdin: str, environ: dict | None = None, notificateur=None) -> in
 
         chemin = dossier_donnees(environ) / NOM_FICHIER
         chemin.parent.mkdir(parents=True, exist_ok=True)
-        with chemin.open("a", encoding="utf-8") as f:
+        # Mode "a" = O_APPEND sur toutes les plateformes (y compris Windows) et une seule
+        # écriture de la ligne entière : deux sessions qui appendent en même temps ne
+        # s'entrelacent pas. errors="replace" en défense en profondeur (la ligne est déjà
+        # nettoyée par rendre_ligne).
+        with chemin.open("a", encoding="utf-8", errors="replace") as f:
 
             f.write(rendre_ligne(donnees))
-    except OSError:
+    except (OSError, ValueError):
 
-        return 0  # un hook notification ne fait jamais échouer la session
+        return 0  # un hook notification ne fait jamais échouer la session (UnicodeEncodeError est un ValueError)
     if est_windows(environ):
 
         if notificateur is None:

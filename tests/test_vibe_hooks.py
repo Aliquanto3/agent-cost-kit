@@ -396,6 +396,47 @@ def test_notifier_executable_seul_en_notification(tmp_path):
     assert json.loads(lignes[0])["notification_type"] == "approval_requested"
 
 
+def test_notifier_message_avec_surrogate_isole_ne_fait_pas_echouer(tmp_path):
+    """Un message contenant un surrogate isolé (échappement \\udXXX dans un JSON ASCII pur,
+    donc non filtré par le reconfigure(errors="replace") de stdin) est nettoyé (U+FFFD) avant
+    sérialisation : la ligne reste encodable en UTF-8, rc 0, contrat « rc 0 toujours ».
+    Échoue sur 64853c3 : UnicodeEncodeError à l'écriture, rc 1 + traceback en sous-processus."""
+    # JSON ASCII pur contenant l'échappement \udXXX : json.loads en fait un surrogate isolé.
+    texte = (
+        '{"hook_event_name": "notification", "notification_type": "approval_requested", '
+        '"message": "emoji \\ud800 fin", "agent_name": "dev-story", "cwd": "C:/p", "session_id": "s1"}'
+    )
+    assert texte.isascii()  # l'échappement \udXXX est ASCII pur : reconfigure(errors="replace") ne le filtre pas
+    donnees = json.loads(texte)
+    assert donnees["message"] == "emoji \ud800 fin"  # surrogate isolé bien présent en mémoire
+
+    # La ligne rendue est toujours encodable en UTF-8 (contrat de rendre_ligne).
+    ligne = nt.rendre_ligne(donnees, ts="2026-12-11T00:00:00+00:00")
+    assert ligne.encode("utf-8")  # lèverait UnicodeEncodeError sur l'ancien code
+    assert json.loads(ligne)["message"] == "emoji \ufffd fin"
+
+    # Écriture réelle : rc 0, une ligne valide dans le journal.
+    env = {"PLUGIN_DATA": str(tmp_path)}
+    assert nt.main(texte, environ=env) == 0
+    lignes = (tmp_path / "notifications.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lignes) == 1
+    assert json.loads(lignes[0])["message"] == "emoji \ufffd fin"
+
+    # Sous-processus réel : rc 0, aucune traceback (rc 1 + UnicodeEncodeError sur 64853c3).
+    env_proc = {**os.environ, "PLUGIN_DATA": str(tmp_path / "proc"), "OS": "Linux"}
+    resultat = subprocess.run(
+        [sys.executable, str(NOTIFICATEUR)],
+        input=texte,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=env_proc,
+    )
+    assert resultat.returncode == 0
+    assert "Traceback" not in resultat.stderr
+
+
 def test_run_autonome_section_specifies_mistral_vibe():
     """Non-régression de modeles/run-autonome.md : la section « Spécificités Mistral
     Vibe » existe (après « ## Règles ») et cite l'attente du rapport de chaque
