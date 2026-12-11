@@ -16,6 +16,10 @@ Un hook post_agent ne doit ni bloquer ni provoquer de reprise : code de sortie 0
 même si le contrôle échoue. Le chemin du contrôle est résolu depuis le dossier de travail
 de la session, jamais depuis le dossier du plugin.
 
+Entrée et sortie en UTF-8 (`reconfigure` de stdin et stdout, comme `scripts/controle_rapide.py`) :
+sous Windows la console est en cp1252 par défaut, et un caractère hors cp1252 dans l'événement
+ou dans la sortie du contrôle ne doit ni lever d'exception ni changer le code de sortie.
+
 Bibliothèque standard seulement, Python 3.11+. Structure testable sans sous-processus :
 décision (`decider`) et exécution (`main(..., executeur=...)`) séparées.
 
@@ -87,8 +91,17 @@ def _executer(commande: list[str], cwd: str, delai: int) -> tuple[int, str]:
     return resultat.returncode, (resultat.stdout or "") + (resultat.stderr or "")
 
 
+def _utf8(flux) -> None:
+    """Reconfigure un flux en UTF-8 (console Windows en cp1252 par défaut)."""
+    try:
+        flux.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):  # flux sans reconfigure (capture de test, flux détaché)
+        pass
+
+
 def main(texte_stdin: str, environ: dict | None = None, executeur=None) -> int:
     """Lit l'événement JSON sur stdin, applique la décision. Code de sortie toujours 0."""
+    _utf8(sys.stdout)  # la sortie du contrôle peut contenir hors cp1252 : jamais d'exception
     environ = os.environ if environ is None else environ
     try:
         donnees = json.loads(texte_stdin) if texte_stdin.strip() else {}
@@ -114,4 +127,5 @@ def main(texte_stdin: str, environ: dict | None = None, executeur=None) -> int:
 
 
 if __name__ == "__main__":
+    _utf8(sys.stdin)  # l'événement arrive en UTF-8, même sous une console cp1252
     raise SystemExit(main(sys.stdin.read()))

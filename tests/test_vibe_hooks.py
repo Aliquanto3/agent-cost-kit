@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -154,3 +155,58 @@ def test_executable_seul_en_post_agent(tmp_path):
     )
     assert resultat.returncode == 0
     assert resultat.stdout == ""
+
+
+FLECHE = chr(0x2192)  # hors cp1252, comme la console Windows par défaut
+
+
+def test_sortie_hors_cp1252_renvoyee_sans_traceback_ni_echec(tmp_path):
+    """Console cp1252 (Windows) : un caractère hors cp1252 dans la sortie du contrôle est
+    renvoyé en UTF-8 — jamais d'UnicodeEncodeError, code de sortie toujours 0."""
+    dossier = tmp_path / ".claude" / "cost-kit"
+    dossier.mkdir(parents=True)
+    (dossier / "controle_rapide.py").write_text(
+        "import sys\n"
+        "sys.stdout.buffer.write(" + repr(FLECHE + " controle ok\n") + ".encode('utf-8'))\n",
+        encoding="utf-8",
+    )
+    evenement = json.dumps({"agent_name": "dev-story", "cwd": str(tmp_path)})
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}  # console Windows simulée
+    resultat = subprocess.run(
+        [sys.executable, str(RESOLVEUR)],
+        input=evenement.encode("utf-8"),
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=env,
+    )
+    assert resultat.returncode == 0
+    assert b"Traceback" not in resultat.stderr
+    assert (FLECHE + " controle ok") in resultat.stdout.decode("utf-8")
+
+
+def test_stdin_utf8_cwd_non_ascii(tmp_path):
+    """Console cp1252 (Windows) : l'événement arrive en UTF-8 brut ; un cwd non-ASCII doit être
+    lu en UTF-8, sinon le contrôle du projet est introuvable alors qu'il existe."""
+    projet = tmp_path / ("projet" + FLECHE)
+    dossier = projet / ".claude" / "cost-kit"
+    dossier.mkdir(parents=True)
+    (dossier / "controle_rapide.py").write_text(
+        "from pathlib import Path\n"
+        "Path('temoin.txt').write_text('ok', encoding='utf-8')\n"
+        "print('controle ok')\n",
+        encoding="utf-8",
+    )
+    evenement = json.dumps({"agent_name": "dev-story", "cwd": str(projet)}, ensure_ascii=False)
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    resultat = subprocess.run(
+        [sys.executable, str(RESOLVEUR)],
+        input=evenement.encode("utf-8"),
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=env,
+    )
+    assert resultat.returncode == 0
+    assert (projet / "temoin.txt").read_text(encoding="utf-8") == "ok"  # le contrôle a tourné
+    assert "controle ok" in resultat.stdout.decode("utf-8")

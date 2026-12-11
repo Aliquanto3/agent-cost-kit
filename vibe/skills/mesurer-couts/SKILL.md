@@ -6,7 +6,7 @@ user-invocable: true
 
 Tu mesures le coût réel des agents sur le projet courant, puis tu commentes le résultat.
 
-0. **Chemin du dépôt.** Le dépôt agent-cost-kit se résout ainsi : la variable `AGENT_COST_KIT_HOME` si elle est posée, sinon la clé `depot` de `chemins.toml` à la racine de ce plugin (le dossier du plugin contient `plugin.json`, `ai.mistral.vibe/`, `skills/`). Fichier absent et variable non posée : arrête-toi et renvoie vers `scripts/installer_vibe.py` du dépôt du kit (jamais de chemin codé en dur, jamais de repli silencieux).
+0. **Chemin du dépôt.** Le dépôt agent-cost-kit se résout ainsi : la variable `AGENT_COST_KIT_HOME` si elle est posée, sinon la clé `depot` de `chemins.toml` à la racine de ce plugin, `~/.vibe/plugins/agent-cost-kit/` (dossier qui contient `plugin.json`, `ai.mistral.vibe/`, `skills/`). Fichier absent et variable non posée : arrête-toi et renvoie vers `scripts/installer_vibe.py` du dépôt du kit (jamais de chemin codé en dur, jamais de repli silencieux).
 
 1. **Lance la mesure** sur le projet courant, la surface Vibe étant ciblée par défaut (`--vibe`), puis commente le résultat :
 
