@@ -1,0 +1,48 @@
+# Hooks du plugin natif agent-cost-kit (ai.mistral.vibe, Agent Plugins 1.0).
+#
+# post_agent en filet de sécurité : l'agent dev-story lance déjà le contrôle rapide du
+# projet avant son rapport (consigne portée de agents/dev-story.md) ; le hook le rejoue
+# depuis le dossier de travail de la session (champ cwd de l'événement), jamais depuis le
+# dossier du plugin. $PLUGIN_ROOT est posée dans l'environnement du hook, qui tourne dans
+# la racine du plugin. second-avis et lookup (lecture seule) ne déclenchent rien : le match
+# ne les attrape pas, et le résolveur les écarte en plus (défense en profondeur).
+#
+# notification : les arrêts réservés (approbation demandée, question posée, tour en
+# échec) sont journalisés dans PLUGIN_DATA/notifications.jsonl et, sous Windows, notifiés
+# visuellement. Le tour terminé sans encombre est déjà couvert par le journal du run :
+# pas de bruit pour lui.
+#
+# Énumération des types de notification selon la skill de référence Vibe (`vibe:vibe`,
+# section Hooks) : approval_requested | question_asked | turn_completed | turn_failed.
+# turn_completed est exclu volontairement du match (pas de bruit pour un tour réussi).
+
+[[hooks]]
+name = "controle-rapide-dev-story"
+type = "post_agent"
+match = "re:(agent-cost-kit:)?dev-story(-fort)?"
+command = "uv run --no-project python \"$PLUGIN_ROOT/hooks/controle_rapide.py\""
+timeout = 90
+description = "Contrôle rapide du projet (.claude/cost-kit/controle_rapide.py) après le tour de dev-story ou dev-story-fort (dev-story-fort écrit du code lui aussi)."
+
+[[hooks]]
+name = "controle-rapide-reviewer"
+type = "post_agent"
+match = "re:(agent-cost-kit:)?reviewer"
+command = "uv run --no-project python \"$PLUGIN_ROOT/hooks/controle_rapide.py\""
+timeout = 90
+description = "Contrôle rapide du projet après le tour du reviewer (il corrige du code lui aussi)."
+
+
+[[hooks]]
+
+name = "notifier-arret-reserve"
+
+type = "notification"
+
+match = "re:approval_requested|question_asked|turn_failed"
+
+command = "uv run --no-project python \"$PLUGIN_ROOT/hooks/notifier.py\""
+
+timeout = 10
+
+description = "Journalise les arrêts réservés (approbation demandée, question posée, tour en échec) dans PLUGIN_DATA/notifications.jsonl et notifie l'utilisateur sous Windows."

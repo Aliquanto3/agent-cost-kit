@@ -354,3 +354,19 @@ def test_variables_vibe_home_et_depot(tmp_path, capsys, monkeypatch):
     chemins = tomllib.loads((tmp_path / "vibe" / "plugins" / "agent-cost-kit" / "chemins.toml").read_text(encoding="utf-8"))
     assert chemins["depot"] == str(depot)
     assert (tmp_path / "vibe" / "config.toml").is_file()
+
+
+def test_copie_plugin_transporte_hooks_et_skills(tmp_path, capsys):
+    """0.28.0 stories 4 et 6 : la copie du plugin transporte vibe/hooks/ (dossier non standard
+    d'Agent Plugins 1.0, sans effet déclaré) et les huit skills ; l'installateur n'a rien à changer."""
+    _main(tmp_path, capsys, appliquer=True)
+    plugin = tmp_path / "plugins" / "agent-cost-kit"
+    assert (plugin / "ai.mistral.vibe" / "hooks.toml").is_file()
+    assert (plugin / "hooks" / "controle_rapide.py").is_file()
+    for nom in ("audit-derive", "avancement-run", "cost-kit-install-vibe", "file-prs", "menage-run", "mesurer-couts", "orienter", "relancer-run"):
+        assert (plugin / "skills" / nom / "SKILL.md").is_file()
+    # fichiers() transporte tout vibe/ : la copie est conforme à la source, octet pour octet.
+    source = iv.fichiers(iv.RACINE / "vibe")
+    copie = {r: p for r, p in iv.fichiers(plugin).items() if r != "chemins.toml"}
+    assert set(copie) == set(source)
+    assert all(p.read_bytes() == source[r].read_bytes() for r, p in copie.items())

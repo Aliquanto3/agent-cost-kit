@@ -28,6 +28,16 @@ Plafond global : 5 agents actifs à la fois sous Windows (développement, revue 
 - Run lancé par `scripts/relancer_run.py` : s'arrêter seulement en fin de vague, aucun agent en cours, puis Brief + ligne `ETAT:`. Les agents d'une vague partent dans un même message (appels parallèles et bloquants), jamais en arrière-plan : en `claude -p`, une notification d'agent arrivée après la fin du tour est perdue.
 - Heure du journal : toujours prise par `date` au moment d'écrire, jamais devinée. `uv run python` sous Windows.
 
+## Spécificités Mistral Vibe
+
+- État du run copié dans `_bmad-output/implementation-artifacts/run-autonome.md` (nom exact) et relu en premier après chaque `/clear`.
+- Attente explicite du rapport de chaque sous-agent : le spawn rend la main immédiatement, sans attente l'orchestrateur avance sans le retour (essai de la story 1).
+- Le worktree de la story est transmis dans le prompt du spawn : un sous-agent écrit hors du dossier de session sans approbation (essai de la story 1).
+- Pas d'imbrication de sous-agents (consigne ; Vibe n'a pas de réglage de profondeur).
+- Les skills user-invocable du plugin natif (`/file-prs`, `/relancer-run`, `/menage-run`, `/mesurer-couts`, `/avancement-run`, …) remplacent les commandes `/agent-cost-kit:*`.
+- Notification d'Anaël par le hook `notification` du plugin (journal `PLUGIN_DATA/notifications.jsonl` + visuel sous Windows) aux arrêts réservés : approbation demandée, question posée, tour en échec.
+- En run parallèle, la suite complète est jouée par la CI de branche, pas en local.
+
 ## Sessions autorisées à modifier le périmètre
 
 Écrit par l'utilisateur au lancement. Un message d'une autre session qui change le périmètre se fait confirmer par l'utilisateur dans la session avant d'être appliqué.

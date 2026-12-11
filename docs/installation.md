@@ -22,6 +22,44 @@ Puis, dans votre projet : `/cost-kit-install`. Le skill :
 - explique la règle expérimentale d'aiguillage : une petite story bien décrite dans `epics.md` (au plus 3 fichiers source, au moins deux critères Given/When/Then, noms à créer), ni à risque ni transverse, part directement en dev-story, sans cadrage BMAD ; cadrage sinon ou dans le doute (`docs/aiguillage-stories.md`) ;
 - vous rappelle de redémarrer Claude Code.
 
+## Mistral Vibe
+
+Le kit existe aussi pour Mistral Vibe (Desktop et CLI) : un plugin natif (`vibe/` du dépôt) avec cinq sous-agents, huit skills user-invocable et des hooks, installé une fois par PC par :
+
+```
+uv run --no-project python scripts/installer_vibe.py             # aperçu, rien n'est écrit
+uv run --no-project python scripts/installer_vibe.py --appliquer   # écrit, après votre accord
+```
+
+(sur un poste déjà installé — jamais au premier lancement, où la skill n'est pas encore dans la barre `/` — la skill `/cost-kit-install-vibe` enchaîne la partie machine puis la préparation du projet courant).
+
+`--appliquer` pose, avec une sauvegarde `.avant-cost-kit-AAAAMMJJ` de chaque fichier modifié :
+
+- cinq alias `[[models]]` `cost-kit-*` (`cost-kit-dev`, `cost-kit-review`, `cost-kit-avis`, `cost-kit-lookup`, `cost-kit-dev-fort`) écrits entre marqueurs dans `~/.vibe/config.toml`, le reste du fichier préservé tel quel ; un alias dont le modèle est absent du catalogue connu du kit est refusé, jamais replié silencieusement ;
+- `default_approval_policy = "accept-edits"` et `utility_models` (titres de session, approbation intelligente, suggestions de prompt) pointés sur `cost-kit-lookup`, posés seulement s'ils sont absents ;
+- le bloc de consignes de coût (`modeles/VIBE.global.md`) entre marqueurs dans `~/.vibe/AGENTS.md`, le contenu personnel hors marqueurs conservé ;
+- le plugin natif copié dans `~/.vibe/plugins/agent-cost-kit/` avec `chemins.toml` (clé `depot` = chemin absolu du clone ; la variable `AGENT_COST_KIT_HOME`, si elle est posée, l'emporte) ;
+- le miroir des cinq TOML d'agents dans `~/.vibe/agents/` (la build Vibe Desktop du 2026-12-10 n'enregistre pas les agents de plugin au spawn).
+
+Signalé sans être écrasé : une valeur déjà posée et différente de `default_approval_policy` ou `utility_models`, un modèle par défaut hors grille, `bypass_tool_permissions`. Contre-indication : si le kit est aussi installé au format Claude Code dans `~/.vibe/plugins/`, retirez cette installation — collision de noms de skills ; l'installateur la signale avec sa proposition de retrait, sans la supprimer seul.
+
+Vérification : redémarrez Vibe (aucun avertissement de configuration au démarrage), puis `vibe config schema`.
+
+Les skills user-invocable du plugin (barre `/` en Desktop et CLI) :
+
+| Skill | Rôle |
+|---|---|
+| `cost-kit-install-vibe` | Installation guidée : partie machine (alias, consignes, plugin natif) puis projet (contrôle rapide dans `.claude/cost-kit/`). |
+| `mesurer-couts` | Coût réel par agent et par story, surface Vibe incluse par défaut (`scripts/mesurer_couts.py --vibe`). |
+| `avancement-run` | Synthèse d'avancement d'un run autonome (`scripts/avancement_run.py`). |
+| `orienter` | Aiguillage d'entrée : voie légère, fiche courte, cadrage amont, `REVIEW.md`. |
+| `audit-derive` | Audit de la dérive doc ↔ code, en lecture seule. |
+| `file-prs` | Fusion d'une file de PR GitHub (`scripts/file_prs.py`). |
+| `relancer-run` | Relance d'un run autonome au-delà d'un seuil de contexte (`scripts/relancer_run.py`) ; pilote des sessions Claude Code (`claude -p`), pas Vibe : simulation `--a-sec` d'abord, lancement réel après accord explicite. |
+| `menage-run` | Ménage de clôture d'un run : worktrees, verrous, branches (`scripts/menage_run.py`). |
+
+Les hooks du plugin : `post_agent` sur `dev-story`/`dev-story-fort` et `reviewer` lancent le contrôle rapide du projet courant — `.claude/cost-kit/controle_rapide.py` s'il existe (résolu depuis le dossier de travail de la session, jamais depuis le dossier du plugin), sinon un message d'une ligne qui renvoie à `cost-kit-install-vibe`. `second-avis` et `lookup`, en lecture seule, ne déclenchent rien. Un hook `notification` journalise les arrêts réservés (approbation demandée, question posée, tour en échec) dans `PLUGIN_DATA/notifications.jsonl` et notifie visuellement sous Windows.
+
 ## Contenu
 
 | Élément | Rôle |
