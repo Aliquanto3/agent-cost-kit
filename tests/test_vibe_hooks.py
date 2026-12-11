@@ -210,3 +210,21 @@ def test_stdin_utf8_cwd_non_ascii(tmp_path):
     assert resultat.returncode == 0
     assert (projet / "temoin.txt").read_text(encoding="utf-8") == "ok"  # le contrôle a tourné
     assert "controle ok" in resultat.stdout.decode("utf-8")
+
+
+def test_stdin_corrompu_lu_avec_remplacement_renvoi_sans_traceback_ni_echec():
+    """Console cp1252 (Windows) : un événement dont les octets ne sont pas de l'UTF-8 valide est
+    lu avec remplacement — jamais d'UnicodeDecodeError, code de sortie toujours 0."""
+    evenement = b'{"agent_name": "dev-story", "cwd": "' + b"\xff\xfe" + b'"}'
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}  # console Windows simulée
+    resultat = subprocess.run(
+        [sys.executable, str(RESOLVEUR)],
+        input=evenement,
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=env,
+    )
+    assert resultat.returncode == 0
+    assert b"Traceback" not in resultat.stderr
+    assert "cost-kit-install-vibe" in resultat.stdout.decode("utf-8")  # événement illisible = signaler

@@ -91,10 +91,13 @@ def _executer(commande: list[str], cwd: str, delai: int) -> tuple[int, str]:
     return resultat.returncode, (resultat.stdout or "") + (resultat.stderr or "")
 
 
-def _utf8(flux) -> None:
+def _utf8(flux, errors: str | None = None) -> None:
     """Reconfigure un flux en UTF-8 (console Windows en cp1252 par défaut)."""
     try:
-        flux.reconfigure(encoding="utf-8")
+        if errors is None:
+            flux.reconfigure(encoding="utf-8")
+        else:
+            flux.reconfigure(encoding="utf-8", errors=errors)
     except (AttributeError, ValueError):  # flux sans reconfigure (capture de test, flux détaché)
         pass
 
@@ -127,5 +130,7 @@ def main(texte_stdin: str, environ: dict | None = None, executeur=None) -> int:
 
 
 if __name__ == "__main__":
-    _utf8(sys.stdin)  # l'événement arrive en UTF-8, même sous une console cp1252
+    # L'événement arrive en UTF-8, même sous une console cp1252 ; un flux corrompu est lu
+    # avec remplacement (événement illisible = JSON invalide = décision « signaler », rc 0).
+    _utf8(sys.stdin, errors="replace")
     raise SystemExit(main(sys.stdin.read()))
