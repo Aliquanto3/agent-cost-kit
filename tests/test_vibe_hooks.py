@@ -1,4 +1,8 @@
-"""0.28.0 story 4 : hooks post_agent de vibe/ai.mistral.vibe/hooks.toml et résolveur vibe/hooks/controle_rapide.py."""
+"""0.28.0 story 4 : hooks post_agent de vibe/ai.mistral.vibe/hooks.toml et résolveur vibe/hooks/controle_rapide.py.
+
+0.28.0 story 6 : hook notification (vibe/hooks/notifier.py) et non-régression de
+modeles/run-autonome.md (section « Spécificités Mistral Vibe »).
+"""
 
 import importlib.util
 import json
@@ -7,6 +11,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from datetime import datetime
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -18,8 +23,17 @@ _spec = importlib.util.spec_from_file_location(
 cr = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cr)
 
+# Idem pour le hook notification de la story 6.
+_spec_n = importlib.util.spec_from_file_location(
+    "hooks_notifier", RACINE / "vibe" / "hooks" / "notifier.py"
+)
+nt = importlib.util.module_from_spec(_spec_n)
+_spec_n.loader.exec_module(nt)
+
 HOOKS_TOML = RACINE / "vibe" / "ai.mistral.vibe" / "hooks.toml"
 RESOLVEUR = RACINE / "vibe" / "hooks" / "controle_rapide.py"
+NOTIFICATEUR = RACINE / "vibe" / "hooks" / "notifier.py"
+
 CHAMPS_REQUIS = {"name", "type", "match", "command", "timeout", "description"}
 
 
@@ -27,12 +41,20 @@ def _hooks():
     return tomllib.loads(HOOKS_TOML.read_text(encoding="utf-8"))["hooks"]
 
 
+def _hooks_post_agent():
+    return [h for h in _hooks() if h["type"] == "post_agent"]
+
+
+def _hook_notification():
+    return next(h for h in _hooks() if h["type"] == "notification")
+
+
 def _hook_dev():
-    return next(h for h in _hooks() if "dev-story" in h["match"])
+    return next(h for h in _hooks_post_agent() if "dev-story" in h["match"])
 
 
 def _hook_reviewer():
-    return next(h for h in _hooks() if "reviewer" in h["match"])
+    return next(h for h in _hooks_post_agent() if "reviewer" in h["match"])
 
 
 def _match(hook, agent):
@@ -43,16 +65,23 @@ def _match(hook, agent):
 
 def test_hooks_structure():
     hooks = _hooks()
-    assert len(hooks) == 2
-    assert all(h["type"] == "post_agent" for h in hooks)
+    assert len(hooks) == 3
     noms = [h["name"] for h in hooks]
-    assert len(set(noms)) == 2  # noms uniques
+    assert len(set(noms)) == 3  # noms uniques
     for h in hooks:
         assert CHAMPS_REQUIS <= set(h), h
-        assert isinstance(h["timeout"], (int, float)) and h["timeout"] > cr.DELAI_CONTROLE
+        assert isinstance(h["timeout"], (int, float)) and h["timeout"] > 0
         assert h["description"].strip()
+        assert "\n" not in h["description"]  # une ligne
         assert "$PLUGIN_ROOT" in h["command"]
+    post = _hooks_post_agent()
+    assert len(post) == 2  # les deux hooks post_agent de la story 4, inchangés
+    for h in post:
+        assert h["timeout"] > cr.DELAI_CONTROLE
         assert "hooks/controle_rapide.py" in h["command"]
+    notif = _hook_notification()
+    assert notif["timeout"] <= 15  # timeout court : le hook ne doit pas bloquer
+    assert "hooks/notifier.py" in notif["command"]
 
 
 def test_match_attrape_les_agents_de_developpement():
@@ -70,11 +99,29 @@ def test_match_n_attrape_ni_second_avis_ni_lookup_ni_main():
             assert not _match(hook, agent), (hook["name"], agent)
 
 
-def test_commande_du_hook_cible_le_resolveur_du_plugin():
-    for hook in _hooks():
+def test_match_notification_attrape_les_arret_reserves():
+    """Story 6 : le hook notification attrape approbation demandée, question posée et
+    tour en échec — mais pas le tour terminé sans encombre (déjà couvert par le journal
+    du run, pas de bruit)."""
+    hook = _hook_notification()
+    assert hook["type"] == "notification"
+    for notif in ("approval_requested", "question_asked", "turn_failed"):
+        assert _match(hook, notif), notif
+    assert not _match(hook, "turn_completed")
+
+
+def test_commande_du_hook_post_agent_cible_le_resolveur_du_plugin():
+    for hook in _hooks_post_agent():
         relatif = hook["command"].split("$PLUGIN_ROOT/", 1)[1].strip('"')
         assert (RACINE / "vibe" / relatif) == RESOLVEUR
         assert RESOLVEUR.is_file()
+
+
+def test_commande_du_hook_notification_cible_le_notificateur_du_plugin():
+    hook = _hook_notification()
+    relatif = hook["command"].split("$PLUGIN_ROOT/", 1)[1].strip('"')
+    assert (RACINE / "vibe" / relatif) == NOTIFICATEUR
+    assert NOTIFICATEUR.is_file()
 
 
 def _faux_controle(dossier: Path) -> Path:
@@ -228,3 +275,135 @@ def test_stdin_corrompu_lu_avec_remplacement_renvoi_sans_traceback_ni_echec():
     assert resultat.returncode == 0
     assert b"Traceback" not in resultat.stderr
     assert "cost-kit-install-vibe" in resultat.stdout.decode("utf-8")  # événement illisible = signaler
+
+
+# --- Story 6 : hook notification (vibe/hooks/notifier.py) ---
+
+
+def _evenement(notification_type="approval_requested", **extra):
+    donnees = {
+        "hook_event_name": "notification",
+        "notification_type": notification_type,
+        "message": "Approuver cette édition ?",
+        "agent_name": "dev-story",
+        "cwd": "C:/projet/session",
+        "session_id": "abc123",
+    }
+    donnees.update(extra)
+    return json.dumps(donnees, ensure_ascii=False)
+
+
+def test_notifier_ecrit_exactement_une_ligne_jsonl(tmp_path):
+    """Une notification pertinente écrit UNE ligne JSONL valide, champs attendus, dans
+    PLUGIN_DATA/notifications.jsonl ; un second événement ajoute une seconde ligne."""
+    plugin_data = tmp_path / "plugin-data"
+    env = {"PLUGIN_DATA": str(plugin_data)}  # hors Windows : pas de visuel
+    assert nt.main(_evenement(), environ=env) == 0
+    assert nt.main(_evenement("turn_failed"), environ=env) == 0
+    lignes = (plugin_data / "notifications.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lignes) == 2
+    ligne = json.loads(lignes[0])
+    assert set(ligne) == {"ts", "notification_type", "agent_name", "message", "cwd", "session_id"}
+    assert ligne["notification_type"] == "approval_requested"
+    assert ligne["agent_name"] == "dev-story"
+    assert ligne["message"] == "Approuver cette édition ?"
+    assert ligne["cwd"] == "C:/projet/session"
+    assert ligne["session_id"] == "abc123"
+    assert ligne["ts"].endswith("+00:00")  # UTC ISO 8601
+    datetime.fromisoformat(ligne["ts"])  # horodatage parsable
+    assert json.loads(lignes[1])["notification_type"] == "turn_failed"
+
+
+def test_notifier_ignore_les_evenements_non_pertinents(tmp_path):
+    """Rien n'est écrit pour un tour terminé sans encombre ni pour un hook_event_name
+    inconnu, même avec un notification_type pertinent."""
+    env = {"PLUGIN_DATA": str(tmp_path)}
+    for texte in (
+        _evenement("turn_completed"),
+        _evenement("permission_prompt"),
+        json.dumps({"hook_event_name": "post_agent", "notification_type": "approval_requested", "message": "x"}),
+        json.dumps({"hook_event_name": "inconnu", "notification_type": "question_asked"}),
+        json.dumps(["liste"]),
+    ):
+        assert nt.main(texte, environ=env) == 0
+    assert not (tmp_path / "notifications.jsonl").exists()
+
+
+def test_notifier_repli_documente_quand_plugin_data_manque(tmp_path, monkeypatch):
+    """Sans PLUGIN_DATA, le repli documenté s'appuie sur le dossier temporaire
+    (<tempdir>/agent-cost-kit/notifications/) — jamais le dossier du plugin ni le dépôt."""
+    monkeypatch.setattr(nt.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
+    assert nt.main(_evenement(), environ={}) == 0
+    chemin = tmp_path / "tmp" / "agent-cost-kit" / "notifications" / "notifications.jsonl"
+    assert chemin.is_file()
+    assert len(chemin.read_text(encoding="utf-8").splitlines()) == 1
+    assert RACINE not in chemin.parents and (RACINE / "vibe") not in chemin.parents
+
+
+def test_notifier_json_corrompu_ou_vide_renvoie_0_et_stdout_vide(tmp_path, capsys):
+    env = {"PLUGIN_DATA": str(tmp_path)}
+    for texte in ("", "   ", "pas du json", '{"notification_type": ', '["liste"]'):
+        assert nt.main(texte, environ=env) == 0
+    assert not (tmp_path / "notifications.jsonl").exists()
+    assert capsys.readouterr().out == ""  # sortie stdout vide
+
+
+def test_notifier_n_appelle_pas_le_visuel_hors_windows(tmp_path):
+    appels = []
+    env = {"PLUGIN_DATA": str(tmp_path)}  # pas de OS=Windows_NT
+    assert nt.main(_evenement(), environ=env, notificateur=lambda *a: appels.append(a)) == 0
+    assert appels == []  # pas de notification visuelle hors Windows
+    assert (tmp_path / "notifications.jsonl").is_file()  # mais le journal, oui
+
+
+def test_notifier_appelle_le_visuel_sous_windows(tmp_path):
+    appels = []
+    env = {"PLUGIN_DATA": str(tmp_path), "OS": "Windows_NT"}
+    assert nt.main(_evenement(), environ=env, notificateur=lambda *a: appels.append(a)) == 0
+    assert len(appels) == 1
+    assert appels[0][1] == "Approuver cette édition ?"
+
+
+def test_notificateur_qui_leve_ne_fait_pas_echouer_le_hook(tmp_path):
+    """Best effort : un notificateur visuel qui lève est avalé, code de sortie 0."""
+    env = {"PLUGIN_DATA": str(tmp_path), "OS": "Windows_NT"}
+
+    def boom(*args):
+        raise RuntimeError("powershell absent")
+
+    assert nt.main(_evenement(), environ=env, notificateur=boom) == 0
+    assert (tmp_path / "notifications.jsonl").is_file()
+
+
+def test_notifier_executable_seul_en_notification(tmp_path):
+    """Le fichier reste exécutable seul : événement pertinent en stdin, code 0, stdout
+    vide, une ligne dans PLUGIN_DATA/notifications.jsonl (OS surchargé pour ne pas
+    déclencher le visuel sous Windows pendant les tests)."""
+    env = {**os.environ, "PLUGIN_DATA": str(tmp_path), "OS": "Linux"}
+    resultat = subprocess.run(
+        [sys.executable, str(NOTIFICATEUR)],
+        input=_evenement(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=env,
+    )
+    assert resultat.returncode == 0
+    assert resultat.stdout == ""
+    lignes = (tmp_path / "notifications.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lignes) == 1
+    assert json.loads(lignes[0])["notification_type"] == "approval_requested"
+
+
+def test_run_autonome_section_specifies_mistral_vibe():
+    """Non-régression de modeles/run-autonome.md : la section « Spécificités Mistral
+    Vibe » existe (après « ## Règles ») et cite l'attente du rapport de chaque
+    sous-agent, le chemin d'état relu après /clear et la notification d'Anaël."""
+    texte = (RACINE / "modeles" / "run-autonome.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert "## Spécificités Mistral Vibe" in texte
+    apres_regles = texte.split("## Règles", 1)[1]
+    section = apres_regles.split("## Spécificités Mistral Vibe", 1)[1].split("\n## ", 1)[0]
+    assert "_bmad-output/implementation-artifacts/run-autonome.md" in section  # chemin d'état
+    assert "rapport" in section and "attente" in section.lower()  # attente explicite du rapport
+    assert "notification" in section.lower() and "notifications.jsonl" in section  # notification d'Anaël

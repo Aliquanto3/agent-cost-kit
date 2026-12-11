@@ -6,6 +6,11 @@
 # dossier du plugin. $PLUGIN_ROOT est posée dans l'environnement du hook, qui tourne dans
 # la racine du plugin. second-avis et lookup (lecture seule) ne déclenchent rien : le match
 # ne les attrape pas, et le résolveur les écarte en plus (défense en profondeur).
+#
+# notification : les arrêts réservés (approbation demandée, question posée, tour en
+# échec) sont journalisés dans PLUGIN_DATA/notifications.jsonl et, sous Windows, notifiés
+# visuellement. Le tour terminé sans encombre est déjà couvert par le journal du run :
+# pas de bruit pour lui.
 
 [[hooks]]
 name = "controle-rapide-dev-story"
@@ -22,3 +27,18 @@ match = "re:(agent-cost-kit:)?reviewer"
 command = "uv run --no-project python \"$PLUGIN_ROOT/hooks/controle_rapide.py\""
 timeout = 90
 description = "Contrôle rapide du projet après le tour du reviewer (il corrige du code lui aussi)."
+
+
+[[hooks]]
+
+name = "notifier-arret-reserve"
+
+type = "notification"
+
+match = "re:approval_requested|question_asked|turn_failed"
+
+command = "uv run --no-project python \"$PLUGIN_ROOT/hooks/notifier.py\""
+
+timeout = 10
+
+description = "Journalise les arrêts réservés (approbation demandée, question posée, tour en échec) dans PLUGIN_DATA/notifications.jsonl et notifie l'utilisateur sous Windows."

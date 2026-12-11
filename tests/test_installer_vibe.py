@@ -357,13 +357,13 @@ def test_variables_vibe_home_et_depot(tmp_path, capsys, monkeypatch):
 
 
 def test_copie_plugin_transporte_hooks_et_skills(tmp_path, capsys):
-    """0.28.0 story 4 : la copie du plugin transporte vibe/hooks/ (dossier non standard d'Agent
-    Plugins 1.0, sans effet déclaré) et les cinq skills ; l'installateur n'a rien à changer."""
+    """0.28.0 stories 4 et 6 : la copie du plugin transporte vibe/hooks/ (dossier non standard
+    d'Agent Plugins 1.0, sans effet déclaré) et les huit skills ; l'installateur n'a rien à changer."""
     _main(tmp_path, capsys, appliquer=True)
     plugin = tmp_path / "plugins" / "agent-cost-kit"
     assert (plugin / "ai.mistral.vibe" / "hooks.toml").is_file()
     assert (plugin / "hooks" / "controle_rapide.py").is_file()
-    for nom in ("audit-derive", "avancement-run", "cost-kit-install-vibe", "mesurer-couts", "orienter"):
+    for nom in ("audit-derive", "avancement-run", "cost-kit-install-vibe", "file-prs", "menage-run", "mesurer-couts", "orienter", "relancer-run"):
         assert (plugin / "skills" / nom / "SKILL.md").is_file()
     # fichiers() transporte tout vibe/ : la copie est conforme à la source, octet pour octet.
     source = iv.fichiers(iv.RACINE / "vibe")
