@@ -54,3 +54,44 @@ def test_changelog_entree_0280_plugin_natf_et_banc_en_preparation():
 def test_bancs_readme_renvoie_au_banc_vibe():
     texte = lire("bancs/README.md")
     assert "docs/banc-vibe.md" in texte, "bancs/README.md ne renvoie pas à docs/banc-vibe.md"
+
+
+def bloc_table(lignes: list[str], debut: int) -> list[str]:
+    """Rangées contiguës d'un tableau GFM à partir de l'indice `debut` (en-tête compris)."""
+    assert lignes[debut].startswith("|"), f"ligne {debut + 1} : pas une rangée de tableau"
+    fin = debut
+    while fin < len(lignes) and lignes[fin].startswith("|"):
+        fin += 1
+    return lignes[debut:fin]
+
+
+def test_tableau_skills_installation_sans_ligne_vide():
+    # Garde-fou revue passe 1 : une ligne vide entre l'en-tête, le séparateur ou
+    # les rangées casse le tableau en GFM (les rangées rendent en texte à barres).
+    lignes = lire("docs/installation.md").splitlines()
+    i = lignes.index("| Skill | Rôle |")
+    bloc = bloc_table(lignes, i)
+    assert len(bloc) == 10, f"tableau des skills cassé ou incomplet : {len(bloc)} lignes au lieu de 10 (en-tête + séparateur + 8 skills)"
+    for skill in SKILLS:
+        assert any(skill in rangee for rangee in bloc), f"{skill} sorti du tableau des skills"
+
+
+def test_lignes_vibe_du_readme_dans_le_tableau_existant():
+    # Garde-fou revue passe 1 : les rangées Vibe du README doivent faire partie du
+    # tableau « Ce que vous obtenez », pas être insérées hors tableau par une ligne vide.
+    lignes = lire("README.md").splitlines()
+    i = lignes.index("| Quoi | Pour quoi faire |")
+    bloc = bloc_table(lignes, i)
+    assert len(bloc) == 14, f"tableau « Ce que vous obtenez » cassé : {len(bloc)} lignes au lieu de 14 (en-tête + séparateur + 12 rangées)"
+    for marqueur in ("| 5 agents Mistral Vibe", "| 8 skills du plugin Vibe"):
+        assert any(l.startswith(marqueur) for l in bloc), f"{marqueur!r} sorti du tableau du README"
+
+
+def test_ligne_banc_vibe_dans_le_tableau_de_bancs_readme():
+    # Garde-fou revue passe 1 : la rangée 10 de bancs/README.md doit suivre la
+    # rangée 9 sans ligne vide, sinon elle rend hors du tableau des 10 questions.
+    lignes = lire("bancs/README.md").splitlines()
+    i = lignes.index("| # | Question | Banc | Coût | Décision qui en dépend |")
+    bloc = bloc_table(lignes, i)
+    assert len(bloc) == 12, f"tableau des bancs cassé : {len(bloc)} lignes au lieu de 12 (en-tête + séparateur + 10 questions)"
+    assert any(l.startswith("| 10 |") for l in bloc), "la question 10 (banc Vibe) est sortie du tableau"

@@ -31,12 +31,12 @@ uv run --no-project python scripts/installer_vibe.py             # aperçu, rien
 uv run --no-project python scripts/installer_vibe.py --appliquer   # écrit, après votre accord
 ```
 
-(ou la skill `/cost-kit-install-vibe`, qui enchaîne la partie machine puis la préparation du projet courant).
+(sur un poste déjà installé — jamais au premier lancement, où la skill n'est pas encore dans la barre `/` — la skill `/cost-kit-install-vibe` enchaîne la partie machine puis la préparation du projet courant).
 
 `--appliquer` pose, avec une sauvegarde `.avant-cost-kit-AAAAMMJJ` de chaque fichier modifié :
 
 - cinq alias `[[models]]` `cost-kit-*` (`cost-kit-dev`, `cost-kit-review`, `cost-kit-avis`, `cost-kit-lookup`, `cost-kit-dev-fort`) écrits entre marqueurs dans `~/.vibe/config.toml`, le reste du fichier préservé tel quel ; un alias dont le modèle est absent du catalogue connu du kit est refusé, jamais replié silencieusement ;
-- `default_approval_policy = "accept-edits"` et `utility_models` (titres de session, suggestions) pointés sur `cost-kit-lookup`, posés seulement s'ils sont absents ;
+- `default_approval_policy = "accept-edits"` et `utility_models` (titres de session, approbation intelligente, suggestions de prompt) pointés sur `cost-kit-lookup`, posés seulement s'ils sont absents ;
 - le bloc de consignes de coût (`modeles/VIBE.global.md`) entre marqueurs dans `~/.vibe/AGENTS.md`, le contenu personnel hors marqueurs conservé ;
 - le plugin natif copié dans `~/.vibe/plugins/agent-cost-kit/` avec `chemins.toml` (clé `depot` = chemin absolu du clone ; la variable `AGENT_COST_KIT_HOME`, si elle est posée, l'emporte) ;
 - le miroir des cinq TOML d'agents dans `~/.vibe/agents/` (la build Vibe Desktop du 2026-12-10 n'enregistre pas les agents de plugin au spawn).
@@ -48,23 +48,14 @@ Vérification : redémarrez Vibe (aucun avertissement de configuration au démar
 Les skills user-invocable du plugin (barre `/` en Desktop et CLI) :
 
 | Skill | Rôle |
-
 |---|---|
-
 | `cost-kit-install-vibe` | Installation guidée : partie machine (alias, consignes, plugin natif) puis projet (contrôle rapide dans `.claude/cost-kit/`). |
-
 | `mesurer-couts` | Coût réel par agent et par story, surface Vibe incluse par défaut (`scripts/mesurer_couts.py --vibe`). |
-
 | `avancement-run` | Synthèse d'avancement d'un run autonome (`scripts/avancement_run.py`). |
-
 | `orienter` | Aiguillage d'entrée : voie légère, fiche courte, cadrage amont, `REVIEW.md`. |
-
 | `audit-derive` | Audit de la dérive doc ↔ code, en lecture seule. |
-
 | `file-prs` | Fusion d'une file de PR GitHub (`scripts/file_prs.py`). |
-
 | `relancer-run` | Relance d'un run autonome au-delà d'un seuil de contexte (`scripts/relancer_run.py`). |
-
 | `menage-run` | Ménage de clôture d'un run : worktrees, verrous, branches (`scripts/menage_run.py`). |
 
 Les hooks du plugin : `post_agent` sur `dev-story`/`dev-story-fort` et `reviewer` lancent le contrôle rapide du projet courant — `.claude/cost-kit/controle_rapide.py` s'il existe (résolu depuis le dossier de travail de la session, jamais depuis le dossier du plugin), sinon un message d'une ligne qui renvoie à `cost-kit-install-vibe`. `second-avis` et `lookup`, en lecture seule, ne déclenchent rien. Un hook `notification` journalise les arrêts réservés (approbation demandée, question posée, tour en échec) dans `PLUGIN_DATA/notifications.jsonl` et notifie visuellement sous Windows.

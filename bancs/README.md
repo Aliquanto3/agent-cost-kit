@@ -23,7 +23,6 @@ Les réglages du kit (Sonnet pour coder, Opus pour relire, Haiku pour le second 
 | 7 | Combien pèse le contexte fixe ? | 2 sessions `claude -p` avec et sans `syncClaudeAiSkills`, puis le script | quelques centimes | conseils d'installation |
 | 8 | Le calcul d'impact reproduit-il la librairie EcoLogits (et la PR #259 pour ImpactIA) ? | `ecologits_ecart.py`, `impactia_ecart.py` | gratuit | confiance dans les chiffres GreenOps |
 | 9 | Le dédoublonnage des sessions reprises tient-il ? | `doublons.py` (transcriptions synthétiques) | gratuit | confiance dans les totaux de `mesurer_couts.py` |
-
 | 10 | Quelle grille modèle×effort par rôle sous Mistral Vibe ? | Banc léger Vibe : quatre duels par rôle, oracles fixés avant les runs ([docs/banc-vibe.md](../docs/banc-vibe.md)) | ≈ 16 $ (devis, plafond 28 $) ; aucun run joué à ce jour | Grille provisoire Vibe — « indications, pas preuves », pas de reclassement sur un essai par cellule |
 
 ### 1. Contre-revue : quel modèle pour relire ?
