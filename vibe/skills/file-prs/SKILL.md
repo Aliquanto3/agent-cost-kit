@@ -11,8 +11,10 @@ Tu fusionnes une file de PR GitHub dans l'ordre, avec le script du kit. Tu le la
 1. **Lance le script** avec les arguments de l'utilisateur (numéros de PR en tête) :
 
 ```
-uv run --no-project python "<depot>/scripts/file_prs.py" $ARGUMENTS
+uv run --no-project python "<depot>/scripts/file_prs.py" <arguments>
 ```
+
+`<arguments>` : le texte tapé par l'utilisateur après `/file-prs` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
 Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--repo OWNER/NOM`, `--methode merge|squash|rebase`, `--supprimer-branche`, `--intervalle` (secondes entre deux sondages, jamais moins de 30, pour ne pas épuiser le quota de l'API), `--delai-max` (minutes d'attente max par PR), `--json`, `--a-sec` (n'appelle ni merge ni rerun).
 

@@ -13,7 +13,11 @@ lit le JSON de l'événement sur stdin (champ `cwd` = dossier de travail de la s
   contrôle rapide dans `.claude/cost-kit/`), rien d'autre.
 
 Un hook post_agent ne doit ni bloquer ni provoquer de reprise : code de sortie 0 toujours,
-même si le contrôle échoue. Le chemin du contrôle est résolu depuis le dossier de travail
+même si le contrôle échoue. Stdout suit le contrat de réponse des hooks de Vibe 3.2.3 : vide,
+ou un objet JSON ; un texte libre y est traité en échec du hook (la note affichée devient
+« stdout did not match the hook response schema », la sortie du contrôle est perdue). Le
+résolveur écrit donc un seul objet `{"system_message": ...}` (note d'interface, jamais de
+`decision`, donc jamais de reprise du tour). Le chemin du contrôle est résolu depuis le dossier de travail
 de la session, jamais depuis le dossier du plugin.
 
 Entrée et sortie en UTF-8 (`reconfigure` de stdin et stdout, comme `scripts/controle_rapide.py`) :
@@ -91,6 +95,11 @@ def _executer(commande: list[str], cwd: str, delai: int) -> tuple[int, str]:
     return resultat.returncode, (resultat.stdout or "") + (resultat.stderr or "")
 
 
+def repondre(texte: str) -> str:
+    """Réponse du hook au format de Vibe : un objet JSON d'une ligne, note d'interface seule."""
+    return json.dumps({"system_message": texte.rstrip("\n")}, ensure_ascii=False) + "\n"
+
+
 def _utf8(flux, errors: str | None = None) -> None:
     """Reconfigure un flux en UTF-8 (console Windows en cp1252 par défaut)."""
     try:
@@ -121,11 +130,13 @@ def main(texte_stdin: str, environ: dict | None = None, executeur=None) -> int:
         chemin = Path(cwd) / CONTROLE
         if executeur is None:
             executeur = _executer
-        _code, sortie = executeur(commande_controle(chemin, environ), cwd, DELAI_CONTROLE)
+        code, sortie = executeur(commande_controle(chemin, environ), cwd, DELAI_CONTROLE)
+        if code != 0:  # la note s'affiche avec une coche : l'échec doit se lire dans le texte
+            sortie = f"agent-cost-kit : contrôle rapide en échec (code {code}).\n" + (sortie or "")
         if sortie:
-            sys.stdout.write(sortie if sortie.endswith("\n") else sortie + "\n")
+            sys.stdout.write(repondre(sortie))
         return 0  # un hook post_agent ne doit ni bloquer ni provoquer de reprise
-    sys.stdout.write(MESSAGE_INSTALL + "\n")
+    sys.stdout.write(repondre(MESSAGE_INSTALL))
     return 0
 
 

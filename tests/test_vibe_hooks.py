@@ -60,7 +60,17 @@ def _hook_reviewer():
 def _match(hook, agent):
     motif = hook["match"]
     assert motif.startswith("re:"), motif
-    return re.search(motif[len("re:"):], agent) is not None
+    # Sémantique de Vibe 3.2.3 (_hook_matcher.match_predicate) : fullmatch, insensible à la casse.
+    return re.fullmatch(motif[len("re:"):], agent, re.IGNORECASE) is not None
+
+
+def _note(sortie: str) -> str:
+    """Contrat de réponse des hooks de Vibe : stdout = un seul objet JSON, note d'interface
+    seule (`system_message`), jamais de `decision` (pas de reprise du tour)."""
+    assert sortie.count("\n") == 1, sortie
+    reponse = json.loads(sortie)
+    assert set(reponse) == {"system_message"}, reponse
+    return reponse["system_message"]
 
 
 def test_hooks_structure():
@@ -154,7 +164,7 @@ def test_controle_execute_quand_present(tmp_path, capsys):
     # PATH vide injecté : uv absent, repli sur l'interpréteur courant attendu.
     assert cr.main(evenement, environ={"PATH": ""}, executeur=_executeur_reel(appels)) == 0
     assert (tmp_path / "temoin.txt").read_text(encoding="utf-8") == "controle execute"
-    assert "contrôle : ok" in capsys.readouterr().out  # la sortie du contrôle est renvoyée
+    assert _note(capsys.readouterr().out) == "contrôle : ok"  # la sortie du contrôle est renvoyée
     commande, cwd, delai = appels[0]
     assert cwd == str(tmp_path)
     assert delai == cr.DELAI_CONTROLE
@@ -166,9 +176,18 @@ def test_absence_signalee_avec_renvoi_a_la_skill(tmp_path, capsys):
     evenement = json.dumps({"agent_name": "reviewer", "cwd": str(tmp_path)})
     assert cr.main(evenement, environ={"PATH": ""}, executeur=_executeur_reel(appels)) == 0
     assert appels == []  # rien exécuté
-    sortie = capsys.readouterr().out
-    assert sortie.count("\n") == 1  # une seule ligne
-    assert "cost-kit-install-vibe" in sortie
+    assert _note(capsys.readouterr().out) == cr.MESSAGE_INSTALL  # une seule ligne, au format de Vibe
+
+
+def test_controle_en_echec_lisible_dans_la_note(tmp_path, capsys):
+    dossier = tmp_path / ".claude" / "cost-kit"
+    dossier.mkdir(parents=True)
+    (dossier / "controle_rapide.py").write_text("print('ruff : 2 erreurs')\nraise SystemExit(1)\n", encoding="utf-8")
+    evenement = json.dumps({"agent_name": "dev-story", "cwd": str(tmp_path)})
+    assert cr.main(evenement, environ={"PATH": ""}, executeur=_executeur_reel([])) == 0
+    note = _note(capsys.readouterr().out)
+    assert note.startswith("agent-cost-kit : contrôle rapide en échec (code 1).")
+    assert "ruff : 2 erreurs" in note
 
 
 def test_lecture_seule_ne_declenche_rien(tmp_path, capsys):
@@ -229,7 +248,7 @@ def test_sortie_hors_cp1252_renvoyee_sans_traceback_ni_echec(tmp_path):
     )
     assert resultat.returncode == 0
     assert b"Traceback" not in resultat.stderr
-    assert (FLECHE + " controle ok") in resultat.stdout.decode("utf-8")
+    assert _note(resultat.stdout.decode("utf-8")) == FLECHE + " controle ok"
 
 
 def test_stdin_utf8_cwd_non_ascii(tmp_path):
@@ -256,7 +275,7 @@ def test_stdin_utf8_cwd_non_ascii(tmp_path):
     )
     assert resultat.returncode == 0
     assert (projet / "temoin.txt").read_text(encoding="utf-8") == "ok"  # le contrôle a tourné
-    assert "controle ok" in resultat.stdout.decode("utf-8")
+    assert _note(resultat.stdout.decode("utf-8")) == "controle ok"
 
 
 def test_stdin_corrompu_lu_avec_remplacement_renvoi_sans_traceback_ni_echec():
@@ -274,7 +293,7 @@ def test_stdin_corrompu_lu_avec_remplacement_renvoi_sans_traceback_ni_echec():
     )
     assert resultat.returncode == 0
     assert b"Traceback" not in resultat.stderr
-    assert "cost-kit-install-vibe" in resultat.stdout.decode("utf-8")  # événement illisible = signaler
+    assert _note(resultat.stdout.decode("utf-8")) == cr.MESSAGE_INSTALL  # événement illisible = signaler
 
 
 # --- Story 6 : hook notification (vibe/hooks/notifier.py) ---

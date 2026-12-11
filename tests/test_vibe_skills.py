@@ -83,12 +83,28 @@ def test_skills_run_autonome_invoquent_leur_script_du_kit():
         _, corps, _ = _skill(nom)
         assert "uv run --no-project python" in corps, nom
         assert f'"<depot>/scripts/{script}"' in corps, nom
-        assert "$ARGUMENTS" in corps, nom
+        assert "<arguments>" in corps, nom
     # relancer-run passe -I comme docs/relancer-run.md et l'usage du script (mode isolé :
     # le venv du projet ne doit pas fuir dans le sous-processus claude -p).
     _, corps_rel, _ = _skill("relancer-run")
     assert "python -I" in corps_rel
     assert "python -I" in (RACINE / "docs" / "relancer-run.md").read_text(encoding="utf-8")
+
+
+def test_skills_sans_variable_d_arguments_de_claude_code():
+    """Vibe 3.2.3 ne substitue aucune variable dans une skill (le tour utilisateur reste
+    `/nom texte`) : un `$ARGUMENTS` copié tel quel dans bash deviendrait une chaîne vide et
+    ferait tomber les options de l'utilisateur, `--a-sec` compris."""
+    for dossier in sorted((RACINE / "vibe" / "skills").iterdir()):
+        corps = (dossier / "SKILL.md").read_text(encoding="utf-8")
+        for ligne in corps.splitlines():
+            if ligne.startswith("uv run"):
+                assert "$ARGUMENTS" not in ligne, (dossier.name, ligne)
+
+
+def test_relancer_run_demande_un_accord_avant_les_sessions_claude():
+    _, corps, _ = _skill("relancer-run")
+    assert "--a-sec" in corps and "accord explicite" in corps and "Claude Code" in corps
 
 
 def test_skills_run_autonome_garde_fous_des_docs():

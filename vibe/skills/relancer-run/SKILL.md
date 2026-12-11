@@ -8,11 +8,15 @@ Tu relances un run autonome au-delà d'un seuil de contexte, avec le script du k
 
 0. **Chemin du dépôt.** Le dépôt agent-cost-kit se résout ainsi : la variable `AGENT_COST_KIT_HOME` si elle est posée, sinon la clé `depot` de `chemins.toml` à la racine de ce plugin, `~/.vibe/plugins/agent-cost-kit/` (dossier qui contient `plugin.json`, `ai.mistral.vibe/`, `skills/`). Fichier absent et variable non posée : arrête-toi et renvoie vers `scripts/installer_vibe.py` du dépôt du kit (jamais de chemin codé en dur, jamais de repli silencieux).
 
+0 bis. **Accord avant tout lancement réel.** Ce script lance des sessions Claude Code (`claude -p`), pas Vibe : elles consomment l'abonnement ou le crédit API Claude de l'utilisateur. Lance-le d'abord avec `--a-sec` (ajouté aux arguments de l'utilisateur s'il n'y est pas), montre les commandes et la décision, dis clairement que ce sont des sessions Claude Code payantes, et ne relance sans `--a-sec` qu'après un accord explicite de l'utilisateur dans cette session.
+
 1. **Lance le script** sur le projet courant, avec les arguments de l'utilisateur :
 
 ```
-uv run --no-project python -I "<depot>/scripts/relancer_run.py" --projet . $ARGUMENTS
+uv run --no-project python -I "<depot>/scripts/relancer_run.py" --projet . <arguments>
 ```
+
+`<arguments>` : le texte tapé par l'utilisateur après `/relancer-run` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
 Sans `uv`, lance `python -I …` (`python3 -I` hors Windows) ; `-I` (mode isolé, comme dans docs/relancer-run.md et l'usage du script) et `--no-project` évitent que `uv` synchronise l'environnement du projet courant ou que le venv du projet fuie dans le sous-processus `claude -p`. Options du script : `--etat CHEMIN` (fichier d'état du run, relatif au projet), `--seuil` (pic de contexte en tokens au-delà duquel on ouvre une nouvelle session, défaut 100 000), `--max-sessions`, `--max-tours`, `--modele`, `--effort`, `--budget-tour` ($ par tour), `--permission-mode`, `--claude`, `--a-sec` (affiche les commandes et la décision sans rien exécuter).
 

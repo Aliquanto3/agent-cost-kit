@@ -55,7 +55,7 @@ Les skills user-invocable du plugin (barre `/` en Desktop et CLI) :
 | `orienter` | Aiguillage d'entrée : voie légère, fiche courte, cadrage amont, `REVIEW.md`. |
 | `audit-derive` | Audit de la dérive doc ↔ code, en lecture seule. |
 | `file-prs` | Fusion d'une file de PR GitHub (`scripts/file_prs.py`). |
-| `relancer-run` | Relance d'un run autonome au-delà d'un seuil de contexte (`scripts/relancer_run.py`). |
+| `relancer-run` | Relance d'un run autonome au-delà d'un seuil de contexte (`scripts/relancer_run.py`) ; pilote des sessions Claude Code (`claude -p`), pas Vibe : simulation `--a-sec` d'abord, lancement réel après accord explicite. |
 | `menage-run` | Ménage de clôture d'un run : worktrees, verrous, branches (`scripts/menage_run.py`). |
 
 Les hooks du plugin : `post_agent` sur `dev-story`/`dev-story-fort` et `reviewer` lancent le contrôle rapide du projet courant — `.claude/cost-kit/controle_rapide.py` s'il existe (résolu depuis le dossier de travail de la session, jamais depuis le dossier du plugin), sinon un message d'une ligne qui renvoie à `cost-kit-install-vibe`. `second-avis` et `lookup`, en lecture seule, ne déclenchent rien. Un hook `notification` journalise les arrêts réservés (approbation demandée, question posée, tour en échec) dans `PLUGIN_DATA/notifications.jsonl` et notifie visuellement sous Windows.

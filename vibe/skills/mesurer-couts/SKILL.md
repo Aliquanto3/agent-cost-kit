@@ -11,8 +11,10 @@ Tu mesures le coût réel des agents sur le projet courant, puis tu commentes le
 1. **Lance la mesure** sur le projet courant, la surface Vibe étant ciblée par défaut (`--vibe`), puis commente le résultat :
 
 ```
-uv run --no-project python <depot>/scripts/mesurer_couts.py --projet . --vibe $ARGUMENTS
+uv run --no-project python <depot>/scripts/mesurer_couts.py --projet . --vibe <arguments>
 ```
+
+`<arguments>` : le texte tapé par l'utilisateur après `/mesurer-couts` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
 Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--session <préfixe>`, `--filtre <motif>`, `--out <dossier>`, `--methode impactia|ecologits`, `--mix FRA|SWE|USA|WOR` ; les autres surfaces (`--antigravity`, `--opencode`, `--codex`) se lancent chacune seule.
 

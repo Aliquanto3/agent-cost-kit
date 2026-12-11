@@ -11,8 +11,10 @@ Tu fais le ménage de clôture du run, après la dernière fusion, avec le scrip
 1. **Lance le script** sur le dépôt du run, avec les arguments de l'utilisateur :
 
 ```
-uv run --no-project python "<depot>/scripts/menage_run.py" --depot . $ARGUMENTS
+uv run --no-project python "<depot>/scripts/menage_run.py" --depot . <arguments>
 ```
+
+`<arguments>` : le texte tapé par l'utilisateur après `/menage-run` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
 Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--distant-nom` (défaut `origin`), `--branche-defaut` (défaut `main`), `--age-min-heures` (défaut 24), `--fetch` (`git fetch --prune` d'abord ; sans lui, aucun accès réseau git), `--appliquer`, `--distant`, `--json`.
 

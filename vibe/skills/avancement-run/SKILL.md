@@ -11,8 +11,10 @@ Tu rends la synthèse d'avancement du run autonome.
 1. **Lance le script** sur le projet courant (ou celui donné en argument) :
 
 ```
-uv run --no-project python <depot>/scripts/avancement_run.py . $ARGUMENTS
+uv run --no-project python <depot>/scripts/avancement_run.py . <arguments>
 ```
+
+`<arguments>` : le texte tapé par l'utilisateur après `/avancement-run` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
 Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Le script lit `_bmad-output/implementation-artifacts/sprint-status.yaml`, `run-autonome.md` (périmètre, vagues, journal), `planning-artifacts/epics.md` (titres) et `git log` ; il ne modifie rien. Options : `--json`, `--detail`, `--stories`, `--maintenant AAAA-MM-JJ HH:MM`.
 
