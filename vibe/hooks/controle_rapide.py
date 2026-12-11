@@ -95,9 +95,19 @@ def _executer(commande: list[str], cwd: str, delai: int) -> tuple[int, str]:
     return resultat.returncode, (resultat.stdout or "") + (resultat.stderr or "")
 
 
+MAX_NOTE = 20_000  # caractères ; Vibe coupe stdout à 1 Mo, un JSON coupé serait rejeté
+
+
 def repondre(texte: str) -> str:
-    """Réponse du hook au format de Vibe : un objet JSON d'une ligne, note d'interface seule."""
-    return json.dumps({"system_message": texte.rstrip("\n")}, ensure_ascii=False) + "\n"
+    """Réponse du hook au format de Vibe : un objet JSON d'une ligne, note d'interface seule.
+    Une sortie trop longue garde son début et sa fin (erreurs de lint en tête, résumé des
+    tests en fin) pour rester lisible et sous la limite de stdout de Vibe."""
+    texte = texte.rstrip()
+    if len(texte) > MAX_NOTE:
+        moitie = MAX_NOTE // 2
+        coupe = len(texte) - 2 * moitie
+        texte = f"{texte[:moitie]}\n[… {coupe} caractères coupés …]\n{texte[-moitie:]}"
+    return json.dumps({"system_message": texte}, ensure_ascii=False) + "\n"
 
 
 def _utf8(flux, errors: str | None = None) -> None:
@@ -133,7 +143,7 @@ def main(texte_stdin: str, environ: dict | None = None, executeur=None) -> int:
         code, sortie = executeur(commande_controle(chemin, environ), cwd, DELAI_CONTROLE)
         if code != 0:  # la note s'affiche avec une coche : l'échec doit se lire dans le texte
             sortie = f"agent-cost-kit : contrôle rapide en échec (code {code}).\n" + (sortie or "")
-        if sortie:
+        if sortie and sortie.strip():  # sortie blanche = stdout vide (pas de note vide)
             sys.stdout.write(repondre(sortie))
         return 0  # un hook post_agent ne doit ni bloquer ni provoquer de reprise
     sys.stdout.write(repondre(MESSAGE_INSTALL))

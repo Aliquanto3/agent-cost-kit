@@ -190,6 +190,25 @@ def test_controle_en_echec_lisible_dans_la_note(tmp_path, capsys):
     assert "ruff : 2 erreurs" in note
 
 
+def test_sortie_blanche_laisse_stdout_vide(tmp_path, capsys):
+    """Contrôle réussi qui n'écrit que des blancs : stdout vide (pas de note vide affichée)."""
+    dossier = tmp_path / ".claude" / "cost-kit"
+    dossier.mkdir(parents=True)
+    (dossier / "controle_rapide.py").write_text("print('   ')\n", encoding="utf-8")
+    evenement = json.dumps({"agent_name": "dev-story", "cwd": str(tmp_path)})
+    assert cr.main(evenement, environ={"PATH": ""}, executeur=_executeur_reel([])) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_sortie_longue_coupee_debut_et_fin_gardes():
+    """Vibe coupe stdout à 1 Mo : un JSON coupé serait rejeté. La note garde début et fin."""
+    texte = "DEBUT " + "x" * 2_000_000 + " FIN"
+    reponse = cr.repondre(texte)
+    assert len(reponse.encode("utf-8")) < 1_000_000
+    note = _note(reponse)
+    assert note.startswith("DEBUT ") and note.endswith(" FIN") and "caractères coupés" in note
+
+
 def test_lecture_seule_ne_declenche_rien(tmp_path, capsys):
     _faux_controle(tmp_path / ".claude" / "cost-kit")  # le contrôle existe, il ne doit pas être lancé
     for agent in ("second-avis", "lookup", "agent-cost-kit:second-avis", "agent-cost-kit:lookup"):
