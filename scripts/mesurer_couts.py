@@ -54,6 +54,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import re
 import statistics
 import sys
@@ -136,7 +137,14 @@ def dossier_transcriptions(projet: Path, racine: Path) -> Path:
     return racine / encode
 
 
+# Identifiant des tours Vibe d'un alias ou config_name non résolu (agents_vibe) : aucune famille, donc ni
+# tarif, ni paramètres, ni TTFT par repli, pour tous les consommateurs (couts, impact, bilan_tokens, bilan_detail).
+ALIAS_INCONNU = "alias-inconnu:"
+
+
 def famille(modele: str) -> str | None:
+    if modele.startswith(ALIAS_INCONNU):
+        return None
     return next((nom for nom in PRIX_FAMILLES if nom in modele), None)
 
 
@@ -470,7 +478,8 @@ def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bo
 
     ``compter`` : les message.id à compter (défaut : tous). Les autres appels de ``liste`` (recopiés d'une
     autre session) ne coûtent rien ici mais servent de précédent pour la pause et le contexte.
-    Pour les appels Antigravity (ou si ``strict_prix=False``), un modèle sans tarif public n'échoue pas :
+    Pour les appels Antigravity, les appels Vibe d'alias non résolu (config_name ou alias inconnu,
+    signalés par agents_vibe) ou si ``strict_prix=False``, un modèle sans tarif public n'échoue pas :
     il est comptabilisé dans ``non_chiffres``.
     """
     total: dict[str, float] = defaultdict(float)
@@ -482,7 +491,9 @@ def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bo
     nc_appels = nc_entree = nc_lu = nc_sortie = 0
     nc_modeles: set[str] = set()
     for a in liste:
-        tarif = prix(a["modele"], strict=strict_prix and a.get("source") != "antigravity")
+        # Alias Vibe non résolu : jamais chiffré, même si son étiquette contient un nom de famille
+        # (config_name « opus-helper », alias « mon-glm ») — aucun repli.
+        tarif = None if a.get("source") == "vibe-alias-inconnu" else prix(a["modele"], strict=strict_prix and a.get("source") != "antigravity")
         ecrit = a["ecrit_5m"] + a["ecrit_1h"]
         ctx = a["entree"] + ecrit + a["lu"]
         if compter is not None and a["id"] not in compter:
@@ -586,55 +597,231 @@ def _ts_profond(obj):
     return None
 
 
-def appels_vibe(dossier_session: Path) -> list[dict]:
+def _temps_unix_profond(obj) -> str | None:
+    """Horodatage epoch ms (``determinism.time_unix_ms`` du journal Vibe) en ISO UTC, ou ``None``.
+
+    Les records ``action_result`` du journal unifié ne portent pas d'heure : le ``core_input`` qui
+    suit échoit l'action (même ``action_id``, même usage) et porte l'heure du tour suivant.
+    """
+    if isinstance(obj, dict):
+        for cle, v in obj.items():
+            if cle == "time_unix_ms" and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+                return datetime.fromtimestamp(v / 1000, tz=UTC).isoformat()
+        for v in obj.values():
+            t = _temps_unix_profond(v)
+            if t:
+                return t
+    elif isinstance(obj, list):
+        for v in obj:
+            t = _temps_unix_profond(v)
+            if t:
+                return t
+    return None
+
+
+def _home_vibe() -> Path:
+    """Racine Vibe : ``VIBE_HOME`` l'emporte (tests, poste à plusieurs clones), sinon ``~/.vibe``."""
+    return Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
+
+
+def _modeles_config_vibe() -> dict[str, dict]:
+    """Alias -> champs de l'entrée ``[[models]]`` de ``~/.vibe/config.toml`` (``name``, ``thinking``...).
+
+    Lecture ciblée par blocs (la bibliothèque standard n'écrit pas de TOML et ``mesurer_couts.py``
+    ne s'impose pas Python 3.11+) : chaque bloc ``[[models]]`` est un tableau de clés à valeurs texte.
+    Fichier absent ou illisible : table vide (un alias devient alors « inconnu », signalé).
+    """
+    try:
+        texte = (_home_vibe() / "config.toml").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return {}
+    entrees: dict[str, dict] = {}
+    for bloc in re.finditer(r"\[\[models\]\](.*?)(?=\n\[|\Z)", texte, re.DOTALL):
+        champs = dict(re.findall(r'^\s*([A-Za-z_][\w-]*)\s*=\s*"([^"]*)"', bloc.group(1), re.MULTILINE))
+        if champs.get("alias"):
+            entrees[champs["alias"]] = champs
+    return entrees
+
+
+def _alias_du_config_name(config_name: str) -> str | None:
+    """``active_model`` du fichier agent de ``config_name`` : miroir ``~/.vibe/agents/``, plugins
+    installés, puis ``vibe/`` du dépôt du kit. ``None`` : fichier agent introuvable."""
+    relatif = Path("ai.mistral.vibe") / "agents" / f"{config_name}.toml"
+    home = _home_vibe()
+    candidats = [home / "agents" / f"{config_name}.toml"]
+    candidats += sorted((home / "plugins").glob(f"*/{relatif.as_posix()}"))
+    candidats.append(Path(__file__).resolve().parent.parent / "vibe" / relatif)
+    for chemin in candidats:
+        try:
+            texte = chemin.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        m = re.search(r'^\s*active_model\s*=\s*"([^"]+)"', texte, re.MULTILINE)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _identite_session_vibe(dossier: Path) -> dict:
+    """Kind, parent, titre, aperçu et date de création d'une session Vibe (listing-summary, sinon meta)."""
+    entree: dict = {}
+    session: dict = {}
+    chemin = dossier / "listing-summary.json"
+    if chemin.exists():
+        try:
+            brut = json.loads(chemin.read_text(encoding="utf-8")).get("entry") or {}
+            if isinstance(brut, dict):
+                entree = brut
+                session = brut.get("session") or {}
+        except (OSError, ValueError):
+            entree, session = {}, {}
+    if not isinstance(session, dict):
+        session = {}
+    meta: dict = {}
+    if (dossier / "meta.json").exists():
+        try:
+            meta = json.loads((dossier / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+    # identité au niveau « entry » du listing-summary (kind, parent_session_id) ; parent en
+    # camelCase dans « session » (parentSessionId), snake_case dans meta.json.
+    identite = entree.get("identity") or {}
+    if not isinstance(identite, dict):
+        identite = {}
+    parent = identite.get("parent_session_id") or session.get("parentSessionId") or meta.get("parent_session_id")
+    return {
+        "enfant": identite.get("kind") == "subagent" or bool(parent),
+        "parent": str(parent or "") or None,
+        "titre": str(session.get("title") or meta.get("title") or ""),
+        "apercu": str(session.get("preview") or ""),
+        "cree_ms": session.get("createdAt"),
+        "usage": session.get("tokenUsage") if isinstance(session.get("tokenUsage"), dict) else {},
+    }
+
+
+def _config_names_enfants(racine: Path, parents: set[str]) -> dict[str, str | None]:
+    """``{id de session enfant: config_name du spawn}`` lus dans le runtime-state des parents.
+
+    Le journal du sous-agent ne consigne ni son modèle ni son ``config_name`` : le parent les garde
+    dans ``generations/*/runtime-state.json`` (``subagents.children[].agent_type`` et
+    ``child_session_id``). La génération la plus récente l'emporte ; un spawn générique (sans
+    ``config_name``) donne ``None`` et hérite du modèle de la session parente.
+    """
+    resultat: dict[str, str | None] = {}
+    for parent in sorted(parents):
+        for runtime in sorted((racine / parent / "generations").glob("*/runtime-state.json")):
+            try:
+                etat = json.loads(runtime.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            enfants = ((etat.get("subagents") or {}).get("children") or {})
+            if not isinstance(enfants, dict):
+                continue
+            for entree in enfants.values():
+                if not isinstance(entree, dict):
+                    continue
+                sid = str(entree.get("child_session_id") or "")
+                if sid:
+                    resultat[sid] = str(entree.get("agent_type") or "") or None
+    return resultat
+
+
+def appels_vibe(dossier_session: Path, modele: str | None = None) -> list[dict]:
     """Appels d'une session Mistral Vibe : ``<dossier_session>/journal/*.jsonl`` + ``meta.json``.
 
     Sémantique d'usage Mistral/Vibe, différente de Claude Code : ``input_tokens`` INCLUT le cache
     (``total_tokens`` = input + output et ``cached_input_tokens`` en est un sous-ensemble), donc
     ``entree`` = input_tokens - cached_input_tokens (entrée non cachée), ``lu`` = cached_input_tokens,
     ``ecrit_5m`` = cache_write_tokens ; ``sortie`` = output_tokens + reasoning_tokens (le reasoning est
-    facturé en sortie chez Mistral). Le modèle vient de ``meta.json``
-    (``config.active_model``) ; un modèle sans tarif fait échouer la mesure (voir ``prix``).
+    facturé en sortie chez Mistral).
+
+    Le journal unifié échoit chaque complétion deux fois : le ``action_result`` puis le
+    ``core_input`` du tour suivant (même ``action_id``, même usage). Un appel est compté une seule
+    fois, sur son ``action_id`` ; l'heure vient du ``core_input`` (``determinism.time_unix_ms``),
+    à défaut du ``meta.json`` de la session ou de la date de création du listing-summary — les
+    ``action_result`` n'en portent aucune.
+
+    Une session fermée ne garde que le dernier segment de son journal : les records antérieurs sont
+    élagués à chaque génération. Le listing-summary porte le total cumulé de la session
+    (``tokenUsage`` : entrée cache comprise, sortie sans le reasoning) : la part manquante est
+    recomptée en un appel « journal-élagué » — entrée fraîche et écriture confondues (écriture sans
+    surcoût chez Mistral), lecture pour le cache, sortie déclarée seulement, le reasoning des tours
+    perdus restant invisible (borne basse). Sans listing-summary ni delta, rien n'est inventé.
+
+    ``modele`` : modèle effectif des tours (sous-agent Vibe : résolu par ``agents_vibe`` depuis le
+    ``config_name`` du spawn). Par défaut, celui de ``meta.json`` (``config.active_model``), résolu
+    aussi comme alias ``[[models]]`` de ``~/.vibe/config.toml`` le cas échéant ; un modèle sans
+    tarif fait échouer la mesure (voir ``prix``).
     """
     meta: dict = {}
     meta_chemin = dossier_session / "meta.json"
     if meta_chemin.exists():
-        meta = json.loads(meta_chemin.read_text(encoding="utf-8"))
-    modele = str((meta.get("config") or {}).get("active_model") or "")
-    fam = famille(modele)
-    if fam is None:
-        sys.exit(
-            f"Tarif inconnu pour le modèle Vibe '{modele}' (session {dossier_session.name}) : ajoutez-le dans "
-            "plugins/couts-session/donnees/tarifs.json (prix.modeles, ou prix.familles pour un repli), "
-            "puis régénérez plugins/couts-session/hooks/tarifs.ts avec donnees/generer_tarifs.py."
-        )
+        try:
+            meta = json.loads(meta_chemin.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+    if modele is None:
+        modele = str((meta.get("config") or {}).get("active_model") or "")
+        if famille(modele) is None and _modeles_config_vibe().get(modele, {}).get("name"):
+            modele = _modeles_config_vibe()[modele]["name"]  # la session tourne sur un alias [[models]]
+        if famille(modele) is None:
+            sys.exit(
+                f"Tarif inconnu pour le modèle Vibe '{modele}' (session {dossier_session.name}) : ajoutez-le dans "
+                "plugins/couts-session/donnees/tarifs.json (prix.modeles, ou prix.familles pour un repli), "
+                "puis régénérez plugins/couts-session/hooks/tarifs.ts avec donnees/generer_tarifs.py."
+            )
+    fam = famille(modele) or famille_modele(modele)
+    # ``modele`` explicite (sous-agent) : un identifiant sans tarif (alias non résolu, signalé par
+    # agents_vibe) garde son étiquette en famille de regroupement et passe en « non chiffré ».
+    identite = _identite_session_vibe(dossier_session)
     debut = str(meta.get("start_time") or "")
-    resultat = []
+    if not debut and isinstance(identite.get("cree_ms"), (int, float)) and not isinstance(identite.get("cree_ms"), bool):
+        debut = datetime.fromtimestamp(identite["cree_ms"] / 1000, tz=UTC).isoformat()
+    resultat: dict[str, dict] = {}
+    dernier_temps = ""
     journal = dossier_session / "journal"
-    if not journal.is_dir():
-        return []
-    for fichier in sorted(journal.glob("*.jsonl")):
-        for ligne in fichier.read_text(encoding="utf-8").splitlines():
+    if journal.is_dir():
+        for fichier in sorted(journal.glob("*.jsonl")):
             try:
-                record = json.loads(ligne)
-            except ValueError:
+                lignes = fichier.read_text(encoding="utf-8").splitlines()
+            except (OSError, ValueError) as erreur:
+                # Fichier verrouillé (session ouverte sous Windows) ou illisible : signalé ; le
+                # recomptage depuis le listing-summary ci-dessous couvre alors la part non lue.
+                print(f"Vibe : journal {fichier} illisible ({erreur}) : ignoré.", file=sys.stderr)
                 continue
-            usages: list = []
-            _usage_profond(record, usages)
-            if not usages:
-                continue
-            u = usages[-1]
-            payload = record.get("payload") or {}
-            seq = record.get("sequence", len(resultat))
-            ts = _ts_profond(payload) or _ts_profond(record) or debut
-            sortie_declaree = int(u.get("output_tokens") or 0)
-            resultat.append(
-                {
-                    "id": str(payload.get("action_id") or f"{dossier_session.name}-{seq}"),
+            for ligne in lignes:
+                try:
+                    record = json.loads(ligne)
+                except ValueError:
+                    continue
+                ts = _ts_profond(record) or _temps_unix_profond(record)
+                if ts:
+                    dernier_temps = ts
+                usages: list = []
+                _usage_profond(record, usages)
+                if not usages:
+                    continue
+                u = usages[-1]
+                payload = record.get("payload") or {}
+                identifiant = str(
+                    payload.get("action_id")
+                    or ((payload.get("input") or {}).get("command") or {}).get("action_id")
+                    or ""
+                )
+                if not identifiant:
+                    identifiant = f"{dossier_session.name}-{record.get('sequence', len(resultat))}"
+                if identifiant in resultat:
+                    if ts and not resultat[identifiant]["ts"]:
+                        resultat[identifiant]["ts"] = ts  # le core_input horodate l'action résultat qui le précède
+                    continue
+                sortie_declaree = int(u.get("output_tokens") or 0)
+                resultat[identifiant] = {
+                    "id": identifiant,
                     "fam": fam,
                     "modele": modele,
                     "geo": None,
-                    "ts": ts,
+                    "source": "vibe",
+                    "ts": ts or "",
                     "entree": max(0, int(u.get("input_tokens") or 0) - int(u.get("cached_input_tokens") or 0)),
                     "ecrit_5m": int(u.get("cache_write_tokens") or 0),
                     "ecrit_1h": 0,
@@ -642,29 +829,143 @@ def appels_vibe(dossier_session: Path) -> list[dict]:
                     "sortie_declaree": sortie_declaree,
                     "sortie": sortie_declaree + int(u.get("reasoning_tokens") or 0),
                 }
+    # Journal élagué : les records antérieurs au dernier segment sont perdus, le listing-summary
+    # porte le total cumulé (entrée cache comprise, sortie sans reasoning). Le manquant est
+    # recompté en un appel, placé au début de session. Sans listing-summary, rien n'est inventé.
+    usage = identite.get("usage") or {}
+    if usage.get("inputTokens") is not None:
+        vu_entree = sum(a["entree"] + a["ecrit_5m"] + a["lu"] for a in resultat.values())
+        vu_lu = sum(a["lu"] for a in resultat.values())
+        vu_sortie = sum(a["sortie_declaree"] for a in resultat.values())
+        manque_entree = int(usage.get("inputTokens") or 0) - vu_entree
+        manque_lu = int(usage.get("cachedInputTokens") or 0) - vu_lu
+        manque_sortie = int(usage.get("outputTokens") or 0) - vu_sortie
+        if (manque_entree or manque_sortie) and min(manque_entree, manque_lu, manque_sortie) >= 0:
+            identifiant = f"{dossier_session.name}-journal-elague"
+            resultat[identifiant] = {
+                "id": identifiant,
+                "fam": fam,
+                "modele": modele,
+                "geo": None,
+                "source": "vibe-journal-elague",
+                "elague": True,  # cumul des tours perdus, pas une requête : hors métriques de contexte
+                "ts": debut,
+                "entree": max(0, manque_entree - manque_lu),  # entrée fraîche et écriture (sans surcoût)
+                "ecrit_5m": 0,
+                "ecrit_1h": 0,
+                "lu": manque_lu,
+                "sortie_declaree": manque_sortie,
+                "sortie": manque_sortie,  # reasoning des tours perdus invisible : borne basse
+            }
+        elif min(manque_entree, manque_lu, manque_sortie) < 0 and resultat:
+            print(
+                f"Vibe : journal de {dossier_session.name} supérieur au total du listing-summary "
+                f"({vu_entree} > {usage.get('inputTokens')} entrée ou {vu_sortie} > {usage.get('outputTokens')} sortie) : "
+                "recomptage écarté, mesure sur le journal seul.",
+                file=sys.stderr,
             )
-    return sorted((a for a in resultat if a["ts"]), key=lambda a: instant(a["ts"]))
+    # Appels sans heure propre (action_result sans core_input, schéma dérivé) : dernière heure vue
+    # dans le journal, sinon début de session — jamais silenceusement jetés.
+    for appel in resultat.values():
+        if not appel["ts"]:
+            appel["ts"] = dernier_temps or debut
+    return sorted((a for a in resultat.values() if a["ts"]), key=lambda a: instant(a["ts"]))
 
 
 def agents_vibe(racine: Path, sessions: list[str] | None = None):
     """Sessions Mistral Vibe sous ``racine`` (défaut ``~/.vibe/logs/session/unified/<id>/``).
 
-    Chaque session (racine ou session fille) produit une ligne « MAIN » ; le titre de la session
-    sert de description, suffixé « (Vibe) ».
+    Une ligne « MAIN » par session racine, une ligne par sous-agent spawné : le ``config_name`` du
+    spawn (``subagents.children[].agent_type`` du runtime-state du parent) identifie l'agent, son
+    fichier agent donne l'alias (``active_model``), résolu en modèle et effort par le ``[[models]]``
+    de ``~/.vibe/config.toml`` (``VIBE_HOME`` l'emporte) — jamais le modèle de la session, qui
+    orchestre. Un spawn générique (sans ``config_name``) hérite du modèle de sa session parente ;
+    un ``config_name`` ou un alias inconnu est signalé sur stderr et ses tours restent non chiffrés
+    (aucun repli sur une famille de prix). Cache et reasoning tokens sont comptés par agent.
     """
-    for dossier in sorted(p for p in racine.iterdir() if p.is_dir()):
+    dossiers = sorted(p for p in racine.iterdir() if p.is_dir())
+    identites = {d.name: _identite_session_vibe(d) for d in dossiers}
+    enfants = {nom: v for nom, v in identites.items() if v["enfant"]}
+    config_names = _config_names_enfants(racine, {v["parent"] for v in enfants.values() if v["parent"]})
+    modeles_config = _modeles_config_vibe()
+    for dossier in dossiers:
         session = dossier.name
-        if sessions and not any(session.startswith(s) for s in sessions):
+        identite = identites[session]
+        if sessions and not any(session.startswith(s) or str(identite["parent"] or "").startswith(s) for s in sessions):
             continue
-        liste = appels_vibe(dossier)
+        if not identite["enfant"]:
+            liste = appels_vibe(dossier)
+            if not liste:
+                continue
+            titre = identite["titre"] or "session Vibe"
+            yield session, "MAIN", None, {"agentType": "MAIN", "description": f"{titre} (Vibe)", "spawnDepth": 0}, liste
+            continue
+        # Sous-agent : modèle effectif par config_name -> alias -> [[models]], pas le modèle de session.
+        config_name = config_names.get(session)
+        modele: str | None = None
+        effort: str | None = None
+        non_resolu: str | None = None
+        if config_name:
+            alias = _alias_du_config_name(config_name)
+            if alias is None:
+                non_resolu = config_name
+                print(
+                    f"Vibe : config_name '{config_name}' (sous-agent {session}) sans fichier agent connu "
+                    f"(miroir ~/.vibe/agents/, plugins installés, vibe/ du kit) : tours non chiffrés, aucun repli.",
+                    file=sys.stderr,
+                )
+            else:
+                entree = modeles_config.get(alias) or {}
+                if entree.get("name"):
+                    modele, effort = str(entree["name"]), str(entree.get("thinking") or "") or None
+                else:
+                    non_resolu = alias
+                    print(
+                        f"Vibe : alias '{alias}' (agent '{config_name}', sous-agent {session}) absent des [[models]] "
+                        f"de {_home_vibe() / 'config.toml'} : tours non chiffrés, aucun repli.",
+                        file=sys.stderr,
+                    )
+        else:
+            # Spawn générique : pas de config_name, l'agent tourne sur le modèle de sa session parente.
+            modele = None
+            if identite["parent"]:
+                parent_meta = racine / identite["parent"] / "meta.json"
+                if parent_meta.exists():
+                    try:
+                        modele = str((json.loads(parent_meta.read_text(encoding="utf-8")).get("config") or {}).get("active_model") or "") or None
+                    except (OSError, ValueError):
+                        modele = None
+                    if modele is not None and famille(modele) is None:
+                        modele = str((modeles_config.get(modele) or {}).get("name") or "") or None
+            if modele is None:
+                non_resolu = config_name or "spawn generique"
+                print(
+                    f"Vibe : sous-agent {session} sans config_name ni modèle de session parente connu : "
+                    "tours non chiffrés, aucun repli.",
+                    file=sys.stderr,
+                )
+        effectif = modele or (f"{ALIAS_INCONNU}{non_resolu}" if non_resolu else None)
+        liste = appels_vibe(dossier, modele=effectif) if effectif else []
         if not liste:
             continue
-        meta: dict = {}
-        meta_chemin = dossier / "meta.json"
-        if meta_chemin.exists():
-            meta = json.loads(meta_chemin.read_text(encoding="utf-8"))
-        titre = str(meta.get("title") or "session Vibe")
-        yield session, "MAIN", None, {"agentType": "MAIN", "description": f"{titre} (Vibe)", "spawnDepth": 0}, liste
+        if non_resolu:
+            for a in liste:
+                a["source"] = "vibe-alias-inconnu"
+                a["fam"] = non_resolu  # regroupement sous son étiquette, jamais sous une famille de prix
+        description = identite["apercu"] or f"sous-agent {config_name or 'Vibe'}"
+        suffixe = f"{modele}/{effort}" if modele and effort else (modele or f"alias inconnu : {non_resolu}")
+        yield (
+            session,
+            config_name or "subagent",
+            None,
+            {
+                "agentType": config_name or "subagent",
+                "description": f"{description} (Vibe, {suffixe})",
+                "spawnDepth": 1,
+                "parentAgentId": identite["parent"],
+            },
+            liste,
+        )
 
 
 ANTIGRAVITY_TYPES = ("PLANNER_RESPONSE", "CHECKPOINT")
@@ -1205,7 +1506,11 @@ def main() -> int:
             for g in GRANDEURS:
                 for b in ("min", "max"):
                     par_modele[(est_main, fam)][g][b] += part[g][b]
-        ctxs = [a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste]
+        # L'appel « journal-élagué » de Vibe cumule les tours perdus : il ne dit rien du contexte
+        # d'une requête (pic de 24 M sur une session réelle à 31 k de contexte). Contexte inconnu : 0.
+        ctxs = [
+            a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste if not a.get("elague")
+        ] or [0]
         familles = sorted({a["fam"] for a in liste})
         lignes.append(
             {
