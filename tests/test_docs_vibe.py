@@ -40,8 +40,12 @@ def test_readme_nomme_les_huit_skills_et_renvoie_au_banc():
 
 def test_changelog_entree_0280_plugin_natf_et_banc_en_preparation():
     texte = lire("CHANGELOG.md")
-    assert "**0.28.0**" in texte, "entrée 0.28.0 absente de CHANGELOG.md"
-    entree = texte.split("**0.28.0**", 1)[1].split("- **0.27.0**", 1)[0].lower()
+    # La version 0.28.0 reste « en préparation » : la décision de version est
+    # réservée à Anaël (spec 0.28.0, hors périmètre), et le test de cohérence de
+    # version (`test_v024_skills_et_review.py::test_version`) exige que la
+    # version en tête du CHANGELOG soit celle de `.claude-plugin/plugin.json`.
+    assert "**0.28.0 — en préparation, non publiée**" in texte, "entrée 0.28.0 absente de CHANGELOG.md"
+    entree = texte.split("**0.28.0 — en préparation, non publiée**", 1)[1].split("- **0.27.0**", 1)[0].lower()
     assert "plugin natif" in entree, "le plugin natif n'est pas mentionné dans l'entrée 0.28.0"
     assert "banc" in entree and "aucun run joué" in entree, \
         "le banc en préparation (aucun run joué) n'est pas mentionné dans l'entrée 0.28.0"
