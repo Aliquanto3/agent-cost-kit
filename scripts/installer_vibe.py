@@ -382,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     if etat == "a jour":
         print(f"{plugin} : déjà conforme")
     elif etat == "a copier":
-        nb = sum(1 for p in (RACINE / "vibe").rglob("*") if p.is_file())
+        nb = len(fichiers(RACINE / "vibe"))
         print(f"{plugin} : {nb} fichiers à copier + chemins.toml")
     elif etat == "collision":
         print(
