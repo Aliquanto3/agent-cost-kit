@@ -55,3 +55,33 @@ def test_resultats_vides_sans_tableau_de_scores():
     assert re.search(r"(?i)aucun run", resultats), "la mention « aucun run joué » manque dans Résultats"
     lignes_tableau = [l for l in resultats.splitlines() if l.lstrip().startswith("|")]
     assert not lignes_tableau, f"tableau de scores présent dans Résultats avant tout run : {lignes_tableau}"
+
+
+def test_critere_duel2_appuye_sur_fiches_et_contre_revue_independante():
+    oracles = section(lire(), r"Oracles et critères").lower()
+    for motif in ["verite-terrain.json", "consigne-contre-revue.md", "contre-revue indépendante"]:
+        assert motif in oracles, f"{motif} absent du critère de qualité de la section Oracles et critères"
+    assert "revue du setup testé" in oracles, "la règle de bancs/README.md (jamais la revue du setup testé) manque"
+    # un constat « vérifié » est défini par la preuve (vocabulaire de verite-terrain.json)
+    assert "rejouee" in oracles and "`lue`" in oracles, "la définition d'un constat vérifié (rejouee/lue) manque"
+    assert "nonconf" in oracles, "les preuves non vérifiées (rapportee/nonconf) doivent être distinguées"
+    # un reviewer qui rate des fiches est disqualifié, le coût reste second
+    assert "ne peut pas être retenu" in oracles, "la disqualification d'un reviewer qui rate des fiches manque"
+    assert "second critère" in oracles, "le coût doit rester le second critère, pas le premier"
+
+
+def test_un_essai_par_cellule_et_reclassement_reporte_au_banc_complet():
+    texte = lire()
+    assert "un seul essai par cellule" in texte, "le protocole doit dire qu'il n'y a qu'un essai par cellule"
+    assert "3 essais par cellule" in texte, "la règle des 3 essais de bancs/README.md doit être citée"
+    assert re.search(r"ne reclasse pas la grille", texte), "le banc à un essai ne doit pas reclasser la grille"
+    assert "banc complet" in texte, "la décision de reclassement doit être reportée au banc complet"
+    resultats = section(texte, r"Résultats")
+    assert "un essai par cellule" in resultats, "Résultats doit porter la limite « un essai par cellule »"
+
+
+def test_devis_recalcule_avec_les_contre_revues():
+    devis = section(lire(), r"Devis")
+    assert "64 sessions" in devis, "le devis doit compter 32 passes + 32 contre-revues = 64 sessions"
+    assert "28 $" in devis, "le plafond ajusté (28 $) manque dans le devis"
+    assert "16,20 $" in devis, "le coût total recalculé (≈ 16,20 $) manque dans le devis"
