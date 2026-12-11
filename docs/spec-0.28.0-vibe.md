@@ -259,3 +259,16 @@ Relecture Claude Code (Opus 5.5) du correctif `fa5e4f3..24b0416`, base à jour d
 - Vérifié sans défaut : `elague` exclu de `premier_ctx` et `pic_ctx` dans le seul calcul de contexte des appels Claude Code/Vibe (`main`) ; Antigravity et Codex ont leur propre calcul, inchangé ; regroupement d'impact par `fam` sous l'étiquette ; journal sauté sans double comptage (le recomptage part de ce qui a été lu). Tests mesurer et bilan : 303 verts.
 
 Décision : constat Important corrigé dans la passe, avec test ; correctif local, pas de passe 3 nécessaire sauf CI rouge.
+
+### Story 3, passe 3 (2026-12-11, SHA revu ba1143e, CI verte)
+
+Relecture Claude Code (Opus 5.5) du correctif `24b0416..ba1143e`, base à jour de `master` (07b8296).
+
+- Vérifié sans défaut : `famille("alias-inconnu:…")` vaut `None`, et aucune clé de `prix.modeles`, `PARAMETRES` ni `TTFT` n'est préfixe de `alias-inconnu:` ; donc `prix(strict=False)`, `parametres`, `ttft`, `impact`, `impact_appels`, `bilan_detail.impact_modeles`, `bilan_tokens.par_modele`, `table_prix` et `couverture_modeles` le traitent comme inconnu. `prix` strict sort en erreur, mais `couts` l'évite par la source `vibe-alias-inconnu`, et `reco_modele_ancien` ne l'appelle pas (`version_modele` est ancré sur `claude-`). `bilan_detail` (part Opus) ne le compte plus comme Opus. Le garde ne joue que sur le préfixe : Claude Code, Antigravity et Codex sont inchangés (sondés : opus, mistral, glm).
+- Vérifié sans défaut : affichage. `agents.csv`, `arbres.csv` et les tableaux gardent l'étiquette nue (`fam`) ; seuls les messages « non chiffré » et « non estimé » montrent l'identifiant préfixé, ce qui reste lisible. Le seul découpage sur « : » (`derapages`) porte sur `type`, pas sur le modèle. Bout en bout via `main` : sortie correcte.
+- Vérifié : les deux tests `alias_inconnu` échouent sur `24b0416` et passent sur `ba1143e`. L'étiquette `relecteur-opus-glm` contient bien deux familles, donc le test vise le repli qu'il nomme.
+- Nit, low, reviewer : dans `resume.md`, la table « Part du GWP » liste l'alias non résolu à « 0 %, 0.0-0.0 gCO2e » au lieu de l'exclure. Le chiffre est juste et l'appel figure dans « Impact non estimé ». Non corrigé.
+
+Tests : vibe, antigravity, codex, bilan_tokens, bilan_detail, bilan_opencode, derapage, impact, impact_opencode, mesure_codex et mesure_opencode, soit 365 verts.
+
+Décision : aucun constat Important ; correctif de la passe 2 complet, PR prête à fusionner.
