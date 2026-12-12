@@ -138,8 +138,8 @@ def test_appliquer(tmp_path, capsys):
     chemins = tomllib.loads((plugin / "chemins.toml").read_text(encoding="utf-8"))
     assert chemins["depot"] == str(RACINE)
 
-    # Miroir des cinq agents dans le dossier utilisateur (build Desktop du jour :
-    # les agents de plugin ne s'enregistrent pas au spawn, spec 0.28.0 story 2).
+    # Miroir des cinq agents dans le dossier utilisateur : seul mode de livraison, Vibe 3.2.3
+    # refuse les agents de plugin au chargement (spec 0.28.0, story 2 rectifiée, PR #67).
     for nom in iv.AGENTS:
         cible = tmp_path / "agents" / f"{nom}.toml"
         source = iv.SOURCE_AGENTS / f"{nom}.toml"  # vibe-agents/ à la racine du dépôt

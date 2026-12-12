@@ -116,6 +116,17 @@ Sessions : 8 passes de chaîne par duel (4 stories × 2 candidates), 32 au total
 
 Fourchette : 8 à 16 $ selon la part d'entrée relue en cache. **Plafond proposé : 28 $** (reprises et sessions plus longues que l'hypothèse, marge ~70 %). Au-delà, retour à Anaël avant de continuer.
 
+## Duel optionnel 5 — le second avis corrige (hypothèse, hors devis)
+
+Piste relevée par Vibe le 2026-12-13 sur la PR #67 (story de 3 fichiers au plus) : le second avis (flash) avait trouvé seul les deux défauts réels pour moins cher que la revue, le reviewer servant surtout à corriger. Hypothèse : sur ce format de story, faire porter les corrections au second avis et garder le grand modèle pour l'arbitrage final seulement.
+
+- **Variante** : `second-avis` sur `cost-kit-avis` avec outils d'édition, qui corrige ses constats medium ou plus, puis `reviewer` (`cost-kit-review`) en lecture seule, qui arbitre : accepte, rejette ou signale. L'agent de la variante n'existe que pour le banc (TOML posé dans un `VIBE_HOME` temporaire), jamais livré par le kit.
+- **Titulaire** : la chaîne courante (second avis en lecture seule, reviewer qui corrige).
+- **Corpus** : les stories du corpus à 3 fichiers source au plus ; mêmes oracles et même contre-revue indépendante que le duel 2.
+- **Écart de la variante** : un défaut medium ou plus de plus laissé présent (fiches ou contre-revue), ou un correctif qui ne traite qu'une partie du constat. Le coût ne départage qu'à qualité égale, comme ailleurs.
+- **Risques suivis** : correctif minimal qui oublie des cas (constaté sur les modèles légers en développement, `bancs/README.md`) ; perte de l'indépendance de la relecture, si l'arbitre ne relit plus les correctifs d'un œil neuf.
+- **Coût** : environ 4 $ (8 passes et 8 contre-revues, ordre de grandeur des duels ci-dessus), **hors devis et hors plafond de 28 $** ; lancé seulement sur accord d'Anaël, après les quatre duels. Avant de le lancer, relever par `mesurer-couts` l'écart réel entre second avis et revue sur une story déjà jouée : s'il ne dépasse pas quelques centimes, le duel ne vaut pas son coût.
+
 ## Résultats
 
 « indications, pas preuves » (4 stories, un seul auteur de corpus, **un essai par cellule**, pas d'intervalle de confiance). La grille n'est pas reclassée sur ce banc (règle des 3 essais par cellule de `bancs/README.md`) : cette section consigne des indications, la décision de reclassement est reportée au banc complet.

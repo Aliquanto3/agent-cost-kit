@@ -9,7 +9,7 @@ source: "Vibe : skill de référence vibe:vibe relu le 2026-12-10 (subagents TOM
 
 La mesure Vibe existe depuis la 0.25.0 (`mesurer_couts.py --vibe`, prix DeepSeek/GLM, ImpactIA) ; ce qui manque est le cœur comportemental du kit : ses quatre agents, la grille modèle/effort par rôle, l'installation des réglages, et les skills de pilotage. Cette spec porte les deux, pour Vibe Desktop et le CLI, avec le même dépôt.
 
-Surface : `vibe/` (nouveau plugin natif : `plugin.json`, `ai.mistral.vibe/agents/*.toml`, `ai.mistral.vibe/hooks.toml`, `skills/`), `scripts/installer_vibe.py` (nouveau), `skills/cost-kit-install/SKILL.md`, `scripts/mesurer_couts.py`, `plugins/couts-session/donnees/tarifs.json` (et `tarifs.ts` régénéré), `modeles/VIBE.global.md` (nouveau), `modeles/run-autonome.md`, `bancs/` (protocole Vibe), `docs/installation.md`, `docs/banc-vibe.md` (nouveau), `README.md`, `CHANGELOG.md`, `tests/`.
+Surface : `vibe/` (nouveau plugin natif : `plugin.json`, `ai.mistral.vibe/hooks.toml`, `skills/`), `vibe-agents/*.toml` (agents livrés par le miroir `~/.vibe/agents/`, hors du plugin depuis la PR #67), `scripts/installer_vibe.py` (nouveau), `skills/cost-kit-install/SKILL.md`, `scripts/mesurer_couts.py`, `plugins/couts-session/donnees/tarifs.json` (et `tarifs.ts` régénéré), `modeles/VIBE.global.md` (nouveau), `modeles/run-autonome.md`, `bancs/` (protocole Vibe), `docs/installation.md`, `docs/banc-vibe.md` (nouveau), `README.md`, `CHANGELOG.md`, `tests/`.
 
 ## Objectif
 
