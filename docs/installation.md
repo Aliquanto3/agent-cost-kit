@@ -35,11 +35,11 @@ uv run --no-project python scripts/installer_vibe.py --appliquer   # écrit, apr
 
 `--appliquer` pose, avec une sauvegarde `.avant-cost-kit-AAAAMMJJ` de chaque fichier modifié :
 
-- cinq alias `[[models]]` `cost-kit-*` (`cost-kit-dev`, `cost-kit-review`, `cost-kit-avis`, `cost-kit-lookup`, `cost-kit-dev-fort`) écrits entre marqueurs dans `~/.vibe/config.toml`, le reste du fichier préservé tel quel ; un alias dont le modèle est absent du catalogue connu du kit est refusé, jamais replié silencieusement ;
+- cinq alias `[[models]]` `cost-kit-*` (`cost-kit-dev`, `cost-kit-review`, `cost-kit-avis`, `cost-kit-lookup`, `cost-kit-dev-fort`) écrits entre marqueurs dans `~/.vibe/config.toml`, le reste du fichier préservé tel quel (les entrées du kit sont reconnues à leur alias et replacées entre marqueurs quand Vibe a réécrit le fichier et effacé les siens) ; un alias dont le modèle est absent du catalogue connu du kit est refusé, jamais replié silencieusement ;
 - `default_approval_policy = "accept-edits"` et `utility_models` (titres de session, approbation intelligente, suggestions de prompt) pointés sur `cost-kit-lookup`, posés seulement s'ils sont absents ;
 - le bloc de consignes de coût (`modeles/VIBE.global.md`) entre marqueurs dans `~/.vibe/AGENTS.md`, le contenu personnel hors marqueurs conservé ;
 - le plugin natif copié dans `~/.vibe/plugins/agent-cost-kit/` avec `chemins.toml` (clé `depot` = chemin absolu du clone ; la variable `AGENT_COST_KIT_HOME`, si elle est posée, l'emporte) ;
-- le miroir des cinq TOML d'agents dans `~/.vibe/agents/` (la build Vibe Desktop du 2026-12-10 n'enregistre pas les agents de plugin au spawn).
+- le miroir des cinq TOML d'agents dans `~/.vibe/agents/`, seul mode de livraison des agents : Vibe 3.2.3 refuse les agents de plugin au chargement (le plugin ne contient plus que manifeste, hooks et skills).
 
 Signalé sans être écrasé : une valeur déjà posée et différente de `default_approval_policy` ou `utility_models`, un modèle par défaut hors grille, `bypass_tool_permissions`. Contre-indication : si le kit est aussi installé au format Claude Code dans `~/.vibe/plugins/`, retirez cette installation — collision de noms de skills ; l'installateur la signale avec sa proposition de retrait, sans la supprimer seul.
 
