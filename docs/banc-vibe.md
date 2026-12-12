@@ -124,29 +124,60 @@ La cellule 1 (duel 1, titulaire, `usine-6-11`) a été jouée en entier : chaîn
 |---|---|---|---|---|---|---|---|
 | orchestrateur (deepseek-v4-1-flash-1017) | 6 | 29 k | 168 k | 3 k | 3 k | 0,005 $ | 0,005 $ |
 | `dev-story` (mistral-large-4-0 / medium) | 126 | 101 k | 8,9 M | 248 k | 97 k | 1,001 $ | 1,001 $ |
-| `second-avis` (zai-glm-5-3-flash / high) | 76 | 48 k | 2,0 M | 360 k | 44 k | 0,975 $ | **0,106 $** |
+| `second-avis` (zai-glm-5-3-flash / high) | 76 | 48 k | 2,0 M | 360 k | 44 k | 0,975 $ | **0,135 $** |
 | `reviewer` (mistral-large-4-0 / high) | 100 | 63 k | 4,3 M | 151 k | 60 k | 0,534 $ | 0,534 $ |
 | `lookup` (zai-glm-5-3-flash / low) | 4 | 4 k | 5 k | 13 k | 1 k | 0,022 $ | **0,002 $** |
-| contre-revue (deepseek-v4-1-flash-1017 / high) | 46 | 69 k | 1,7 M | — | 83 k | 0,138 $ | 0,138 $ |
-| **Cellule** | 358 | | | | | **2,68 $** | **1,79 $** |
+| contre-revue après développement (deepseek-v4-1-flash-1017 / high) | 38 | 56 k | 0,8 M | — | 54 k | 0,117 $ | 0,117 $ |
+| contre-revue après revue (deepseek-v4-1-flash-1017 / high) | 46 | 69 k | 1,7 M | — | 83 k | 0,138 $ | 0,138 $ |
+| **Cellule** | 396 | | | | | **2,79 $** | **1,93 $** |
 
-La colonne « corrigé » répare un défaut du kit relevé par cette mesure : `zai-glm-5-3-flash` n'a pas d'entrée dans `prix.modeles` de `plugins/couts-session/donnees/tarifs.json`, alors que ce document et la spec citent 0,15 $ / 0,50 $ ; `famille()` retombe sur la famille `glm` et facture le flash au tarif de `zai-glm-5-3` (1,40 / 4,40 / 0,14, soit ×9 sur l'entrée). Le devis ci-dessus employait les bons prix, la mesure non. C'est exactement l'avertissement de `bancs/README.md` (« une génération n'a pas le tarif de la précédente ») : à corriger dans le kit (une entrée de `tarifs.json` puis régénération), hors de cette PR de résultats.
+La colonne « corrigé » répare un défaut du kit relevé par cette mesure : `zai-glm-5-3-flash` n'a pas d'entrée dans `prix.modeles` de `plugins/couts-session/donnees/tarifs.json`, alors que ce document et la spec citent 0,15 $ / 0,50 $ ; `famille()` retombe sur la famille `glm` et facture le flash au tarif de `zai-glm-5-3` (1,40 / 4,40 / 0,14, soit ×9 sur l'entrée). Le devis ci-dessus employait les bons prix, la mesure non. C'est exactement l'avertissement de `bancs/README.md` (« une génération n'a pas le tarif de la précédente ») : à corriger dans le kit (une entrée de `tarifs.json` puis régénération), hors de cette PR de résultats. La correction applique 0,15 $ / 0,50 $ et **0,03 $ pour la lecture du cache** (valeur de la gamme `flash`, cf. `gemini-3.5-flash-lite` dans `tarifs.json`), non 0,015 $ comme l'estimait la première rédaction.
 
 L'écart avec le devis ne vient donc pas du prix mais du **volume relu** : le devis supposait 200 k tokens d'entrée pour `dev-story`, la cellule en a consommé 9,2 M (8,9 M de lectures de cache sur 126 appels, pic de contexte 101 k). À 0,07 $/M la lecture de cache reste bon marché, mais 126 appels la font peser ; il en va de même pour `reviewer` (4,3 M).
 
-Projection pour le banc tel que figé (32 passes, 64 contre-revues), même profil de tokens par rôle, prix de chaque candidate :
+### Coût réel des cellules jouées (2026-12-12)
 
-| Duel | Coût par story, titulaire | Coût par story, candidate | Duel (4 stories) |
+Une seule cellule est allée au bout. Trois autres ont été lancées en parallèle (3 au plus, consigne d'Anaël) puis **interrompues à 13:15** : l'arrêt de la file a tué les chaînes en cours (SIGINT, `rc = 2` / `3221225786`, `outcome: infrastructure_failure`), le `reviewer` n'avait pas encore écrit sa section `## Revue` dans les trois cas. Leur coût est donc partiel, et elles ne comptent pas comme cellules du banc.
+
+| Cellule | État | Chaîne mesurée | Chaîne corrigée | Contre-revues | Total corrigé |
+|---|---|---|---|---|---|
+| d1 titulaire, `usine-6-11` | complète (67 min, oracle vert) | 2,54 $ | 1,68 $ | 0,26 $ | **1,93 $** |
+| d1 candidate, `usine-6-11` | interrompue à 32 min (revue non écrite) | 2,88 $ | 2,78 $ | — | 2,78 $ |
+| d2 titulaire, `usine-6-11` | interrompue à 32 min | 1,67 $ | 1,19 $ | — | 1,19 $ |
+| d2 candidate, `usine-6-11` | interrompue à 32 min | 1,12 $ | 0,82 $ | — | 0,82 $ |
+
+Coût réel par rôle, mesuré (et non plus supposé) :
+
+| Rôle | Modèle | Appels | Lectures de cache | Coût |
+|---|---|---|---|---|
+| `dev-story` | mistral-large-4-0 / medium | 126 – 134 | 8,5 à 8,9 M | 0,95 à 1,00 $ |
+| `dev-story` | zai-glm-5-3 / high | 168 | 10,7 M | **2,60 $** |
+| `second-avis` | zai-glm-5-3-flash / high | 76 | 2,0 M | 0,135 $ |
+| `reviewer` | mistral-large-4-0 / high | 100 | 4,3 M | 0,534 $ |
+| `lookup` | zai-glm-5-3-flash / low | 4 | 5 k | 0,002 $ |
+| contre-revue | deepseek-v4-1-flash-1017 / high | 38 à 46 | 0,8 à 1,7 M | 0,117 à 0,138 $ |
+
+Le développement sur `zai-glm-5-3` coûte 2,6 fois le titulaire pour 30 % d'appels de plus : à lire comme une indication sur le coût, pas comme un jugement de qualité (la cellule n'a pas été au bout).
+
+### Total dépensé et projections (2026-12-12)
+
+| Poste | Coût |
+|---|---|
+| Cellule 1 complète | 1,93 $ |
+| Trois cellules interrompues (partiel, non réutilisable) | 4,79 $ |
+| Sonde d'approbation (2 essais courts, non mesurables par `mesurer-couts`, estimés sur les tokens) | ≈ 0,02 $ |
+| Premier essai de cellule, bloqué puis supprimé avant mesure | ≈ 0,6 $ (non mesuré) |
+| Orchestration (session Vibe de ce banc, mesurée par `mesurer-couts --session`) | 0,94 $ à l'instant du point |
+| **Total engagé** | **≈ 8,3 $** |
+
+Deux projections, avec les coûts par rôle mesurés ci-dessus et 0,26 $ de contre-revues par cellule :
+
+| Option | Cellules | Coût des cellules | Total attendu, engagé compris |
 |---|---|---|---|
-| 1 dev-story | 1,65 $ | 2,67 $ | 17,3 $ |
-| 2 reviewer | 1,65 $ | 2,20 $ | 15,4 $ |
-| 3 second-avis | 1,65 $ | 1,72 $ | 13,5 $ |
-| 4 lookup | 1,65 $ | 1,65 $ | 13,2 $ |
-| **Passes** | | | **59,3 $** |
-| Contre-revues (64 × 0,14 $) | | | 8,8 $ |
-| **Total projeté** | | | **≈ 68 $** (fourchette 60 à 75 $) |
+| (a) une story par duel (`usine-6-11`) | 8 (1 faite, 3 à rejouer, 4 à lancer) | 17,6 $ | **≈ 24 $** |
+| (b) deux stories par duel | 16 (1 faite, 3 à rejouer, 12 à lancer) | 35,0 $ | **≈ 42 $** |
 
-Soit environ 70 % au-dessus du plafond de 40 $ : le banc est arrêté après la cellule 1 et la suite demande un arbitrage d'Anaël. Durée observée : 67 min par cellule, donc de l'ordre de 12 h à 3 cellules en parallèle.
+L'option (b) dépasse le plafond de 40 $ d'environ 2 $, une fois l'orchestration comptée ; l'option (a) tient avec une marge d'environ 16 $. Les 4,79 $ des cellules interrompues sont perdus dans les deux cas : une cellule interrompue avant la revue ne mesure ni les constats du `reviewer` ni les fiches laissées après revue.
 
 ## Duel optionnel 5 — le second avis corrige (hypothèse, hors devis)
 
@@ -171,8 +202,22 @@ Constat, hors déroulé : le protocole supposait le CLI `vibe` absent du PATH. I
 
 4. **Sessions filles repricées avant mesure.** Vibe 3.2.3 n'écrit pas de `meta.json` pour les sessions filles — aucun nom de modèle n'y figure, ni dans le journal, ni dans `listing-summary.json` — et `mesurer_couts.py --vibe` **sort en erreur** au lieu de sauter la session : la mesure est impossible telle quelle (défaut du kit à corriger séparément). Réparation appliquée, et elle seule : un `meta.json` minimal par session fille (`config.active_model` = modèle de l'alias de l'agent dans le `VIBE_HOME` de la cellule, `start_time` = `createdAt` de `listing-summary.json`). L'agent est reconnu par une phrase de ses instructions présente dans ses fichiers, à défaut par l'ordre de spawn (`dev-story`, `second-avis`, `reviewer`, `lookup`). Les alias de la racine (contre-revue) sont résolus en nom de modèle pour que `tarifs.json` les reconnaisse. Aucun chiffre de token n'est touché : seuls le nom du modèle et l'heure de début sont reconstitués, à partir du `config.toml` de la cellule.
 
+### Défauts de mesure constatés dans le kit, non corrigés ici
+
+Relevés par ce banc, consignés sans correctif (ils relèvent d'une PR séparée, et `tarifs.json` est modifié par une autre branche en cours) :
+
+- **`zai-glm-5-3-flash` facturé au tarif de `zai-glm-5-3`.** Aucune entrée `zai-glm-5-3-flash` dans `prix.modeles` (seule existe `zai-glm-5-3-flash-vibe-free`, à 0 $) : `famille()` retombe sur `glm` et applique 1,40 / 4,40 / 0,14 au lieu de 0,15 / 0,50 / 0,03. Sur la cellule 1, cela gonfle la chaîne de 1,68 $ à 2,54 $ mesurés, et le banc entier d'un facteur voisin de 1,5 sur les cellules qui font tourner le second avis et `lookup`. Le chiffre « mesuré » de `mesurer-couts` doit donc être lu avec cette réserve tant que l'entrée manque.
+- **Sous-agent sans modèle (`''`) : le premier passage de mesure échoue.** Les sessions filles de Vibe n'ont pas de `meta.json`, donc pas de `config.active_model` ; `appels_vibe()` appelle `sys.exit` sur un tarif inconnu au lieu d'ignorer la session, ce qui interrompt toute la mesure — y compris celle des sessions correctement renseignées. Constaté sur la cellule 1 et sur la sonde. Comportement souhaitable : ignorer la session avec un avertissement, ou lire le modèle ailleurs dans le journal.
+
 ## Résultats
 
-« indications, pas preuves » (4 stories, un seul auteur de corpus, **un essai par cellule**, pas d'intervalle de confiance). La grille n'est pas reclassée sur ce banc (règle des 3 essais par cellule de `bancs/README.md`) : cette section consigne des indications, la décision de reclassement est reportée au banc complet.
+« indications, pas preuves » (une seule story ici, un seul auteur de corpus, **un essai par cellule**, pas d'intervalle de confiance). La grille n'est pas reclassée sur ce banc (règle des 3 essais par cellule de `bancs/README.md`) : cette section consigne des indications, la décision de reclassement est reportée au banc complet.
 
-Aucun run joué : CLI `vibe` absent du PATH, décision de budget réservée à Anaël. Cette section reste sans tableau de scores tant qu'aucun run n'a été joué.
+État au 2026-12-12 : **une cellule complète** — duel 1 (`dev-story`), titulaire, story `usine-6-11`. Trois autres cellules interrompues avant la revue (voir « Coût réel des cellules jouées »), donc aucun duel n'a encore de comparaison titulaire/candidate achevée. Ce qui est déjà observable sur la seule cellule complète :
+
+- oracle vert (suite complète, `2 841 passed, 1 skipped, 39 deselected`, 306 s ; le contrôle rapide n'existe pas dans ce dépôt) ; une passe de revue, donc aucune reprise ;
+- contre-revue indépendante : `f01` toujours présente, `f03` toujours présente, `f02` absente **avant** la revue comme après — la fiche `f02` ne mesure donc rien sur cette cellule, conformément à la règle « une fiche déjà absente du développement relu ne mesure rien » ;
+- 2 défauts medium certains trouvés en contre-revue et absents de la section `## Revue` du `reviewer` : troncature muette (les 50 paires rendues sur 11 494 mesurées) et paires inter-Entités prises pour des doublons ; le `reviewer` avait pourtant classé la passe « aucun constat Important », en citant comme preuve le run qui montre le symptôme ;
+- réponse du `lookup` exacte sur la question posée (fichier unique de ré-export, sans appel réel).
+
+Rien de tout cela ne départage encore une candidate : les tableaux de scores par duel viendront quand les cellules seront jouées. La suite est une décision d'Anaël (option (a) à ≈ 24 $, option (b) à ≈ 42 $).
