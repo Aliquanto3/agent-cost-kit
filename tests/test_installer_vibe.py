@@ -134,15 +134,15 @@ def test_appliquer(tmp_path, capsys):
     # Plugin copié + chemins.toml (clé depot = clone du kit).
     plugin = tmp_path / "plugins" / "agent-cost-kit"
     assert (plugin / "plugin.json").is_file()
-    assert (plugin / "ai.mistral.vibe" / "agents" / "dev-story-fort.toml").is_file()
+    assert not (plugin / "ai.mistral.vibe" / "agents").exists()  # défaut A : plus d'agents dans le plugin
     chemins = tomllib.loads((plugin / "chemins.toml").read_text(encoding="utf-8"))
     assert chemins["depot"] == str(RACINE)
 
-    # Miroir des cinq agents dans le dossier utilisateur (build Desktop du jour :
-    # les agents de plugin ne s'enregistrent pas au spawn, spec 0.28.0 story 2).
+    # Miroir des cinq agents dans le dossier utilisateur : seul mode de livraison, Vibe 3.2.3
+    # refuse les agents de plugin au chargement (spec 0.28.0, story 2 rectifiée, PR #67).
     for nom in iv.AGENTS:
         cible = tmp_path / "agents" / f"{nom}.toml"
-        source = RACINE / "vibe" / "ai.mistral.vibe" / "agents" / f"{nom}.toml"
+        source = iv.SOURCE_AGENTS / f"{nom}.toml"  # vibe-agents/ à la racine du dépôt
         assert cible.read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
 
 
@@ -239,8 +239,10 @@ def test_modele_absent_refuse(tmp_path, capsys, monkeypatch):
 
 
 def test_alias_kit_defini_hors_bloc_refuse(tmp_path, capsys):
+    # Repères présents : une entrée du kit hors du bloc reste un refus (hors du bloc du kit).
     (tmp_path / "config.toml").write_text(
         CONFIG_PERSONNEL
+        + f"\n{iv.DEBUT_MODELES}\n{iv.FIN_MODELES}\n"
         + '[[models]]\nname = "zai-glm-5-3"\nprovider = "mistral"\nalias = "cost-kit-dev"\n',
         encoding="utf-8",
     )
@@ -291,7 +293,7 @@ def test_miroir_agent_modifie_sauvegarde(tmp_path, capsys):
     (agents / "lookup.toml").write_text("ancienne version du fichier\n", encoding="utf-8")
     retour = _main(tmp_path, capsys, appliquer=True)
     assert "miroiter" in retour
-    source = RACINE / "vibe" / "ai.mistral.vibe" / "agents" / "lookup.toml"
+    source = iv.SOURCE_AGENTS / "lookup.toml"
     assert (agents / "lookup.toml").read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
     suffixe = f".avant-cost-kit-{date.today():%Y%m%d}"
     assert (agents / f"lookup.toml{suffixe}").read_text(encoding="utf-8") == "ancienne version du fichier\n"
@@ -404,3 +406,193 @@ def test_copie_plugin_ignore_les_artefacts_python(tmp_path, capsys):
     (plugin / "hooks" / "__pycache__" / "controle_rapide.cpython-314.pyc").write_bytes(b"temoin")
     assert iv.etat_plugin(tmp_path)[0] == "a jour"
     assert "Rien à faire" in _main(tmp_path, capsys)
+
+
+# --- Correctif repères perdus (config réécrite par Vibe) : entrée du kit hors repères, reconnue et replacée.
+
+ENTREE_KIT = '[[models]]\nname = "{modele}"\nprovider = "mistral"\nalias = "{alias}"\nthinking = "{effort}"\n\n'
+PERSO_AVANT = 'theme = "mistral-dark"\n\n[[models]]\nname = "zai-glm-5-3"\nprovider = "mistral"\nalias = "cost-kit-perso"\nthinking = "low"\n\n'
+MILIEU = '[tools.bash]\nallowlist = ["ls", "cat"]\n\n'
+PERSO_APRES = '[[models]]\nname = "zai-glm-5-3-flash"\nprovider = "mistral"\nalias = "mon-modele"\nthinking = "low"\n'
+HORS_KIT_ATTENDU = tomllib.loads(PERSO_AVANT + MILIEU + PERSO_APRES)
+
+
+def _entree_kit(alias, modele, effort):
+    return ENTREE_KIT.format(modele=modele, alias=alias, effort=effort)
+
+
+def _config_sans_reperes(thinking_review="high"):
+    """Les cinq alias du kit sans repères, au milieu de réglages perso et d'un [[models]] perso de chaque côté."""
+    return (
+        PERSO_AVANT
+        + _entree_kit("cost-kit-dev", "mistral-large-4-0", "medium")
+        + _entree_kit("cost-kit-review", "mistral-large-4-0", thinking_review)
+        + MILIEU
+        + _entree_kit("cost-kit-avis", "zai-glm-5-3-flash", "high")
+        + _entree_kit("cost-kit-lookup", "zai-glm-5-3-flash", "low")
+        + _entree_kit("cost-kit-dev-fort", "mistral-large-4-0", "high")
+        + PERSO_APRES
+    )
+
+
+def test_sans_reperes_alias_du_kit_reconnus_et_replaces(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text(_config_sans_reperes(), encoding="utf-8")
+    retour = _main(tmp_path, capsys, appliquer=True)
+    assert "repères du kit absents" in retour
+    texte = (tmp_path / "config.toml").read_text(encoding="utf-8")
+    assert texte.count(iv.DEBUT_MODELES) == 1 and texte.count(iv.FIN_MODELES) == 1
+    bloc = texte.split(iv.DEBUT_MODELES)[1].split(iv.FIN_MODELES)[0]
+    donnees = tomllib.loads(texte)
+    comptes: dict[str, int] = {}
+    for e in donnees["models"]:
+        comptes[e["alias"]] = comptes.get(e["alias"], 0) + 1
+    for alias in ALIAS_ATTENDUS:
+        assert comptes[alias] == 1, f"{alias} présent {comptes.get(alias)} fois"
+        assert f'alias = "{alias}"' in bloc
+    trouves = {e["alias"]: (e["name"], e["thinking"]) for e in donnees["models"] if e["alias"] in ALIAS_ATTENDUS}
+    assert trouves == ALIAS_ATTENDUS
+    # Tout le reste du fichier est préservé : le TOML hors bloc est identical à celui d'avant,
+    # auquel s'ajoutent seulement les clés que le kit pose quand elles sont absentes.
+    hors = tomllib.loads(iv.sans_bloc_modeles(texte))
+    attendu = {
+        **HORS_KIT_ATTENDU,
+        "default_approval_policy": "accept-edits",
+        "utility_models": {"title": "cost-kit-lookup", "smart_approve": "cost-kit-lookup", "prompt_suggestion": "cost-kit-lookup"},
+    }
+    assert hors == attendu
+    assert {e["alias"] for e in hors["models"]} == {"cost-kit-perso", "mon-modele"}
+
+
+def test_sans_reperes_seconde_execution_rien_a_faire(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text(_config_sans_reperes(), encoding="utf-8")
+    _main(tmp_path, capsys, appliquer=True)
+    apres = (tmp_path / "config.toml").read_bytes()
+    retour = _main(tmp_path, capsys, appliquer=True)
+    assert "Rien à faire." in retour
+    assert (tmp_path / "config.toml").read_bytes() == apres
+
+
+def test_sans_reperes_apercu_entree_modifiee_a_la_main(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text(_config_sans_reperes(thinking_review="low"), encoding="utf-8")
+    avant = (tmp_path / "config.toml").read_bytes()
+    retour = _main(tmp_path, capsys)  # aperçu : rien d'écrit
+    assert "Aperçu seulement" in retour
+    assert "~ cost-kit-review" in retour
+    assert (tmp_path / "config.toml").read_bytes() == avant
+
+
+def test_un_seul_repere_refuse(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text(CONFIG_PERSONNEL + f"\n{iv.DEBUT_MODELES}\n", encoding="utf-8")
+    avant = (tmp_path / "config.toml").read_bytes()
+    code = iv.main(["--vibe-dir", str(tmp_path), "--appliquer"])
+    retour = capsys.readouterr().out
+    assert code == 1
+    assert "Erreur" in retour and "Rien n'est écrit" in retour
+    assert (tmp_path / "config.toml").read_bytes() == avant
+
+
+def test_alias_grille_defini_deux_fois_refuse(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text(
+        CONFIG_PERSONNEL
+        + _entree_kit("cost-kit-dev", "mistral-large-4-0", "medium")
+        + _entree_kit("cost-kit-dev", "zai-glm-5-3-flash", "low"),
+        encoding="utf-8",
+    )
+    avant = (tmp_path / "config.toml").read_bytes()
+    code = iv.main(["--vibe-dir", str(tmp_path), "--appliquer"])
+    retour = capsys.readouterr().out
+    assert code == 1
+    assert "deux fois" in retour and "Rien n'est écrit" in retour
+    assert (tmp_path / "config.toml").read_bytes() == avant
+
+
+def test_alias_perso_hors_grille_jamais_touche(tmp_path, capsys):
+    (tmp_path / "config.toml").write_text(_config_sans_reperes(), encoding="utf-8")
+    _main(tmp_path, capsys, appliquer=True)
+    donnees = _config(tmp_path)
+    perso = next(e for e in donnees["models"] if e["alias"] == "cost-kit-perso")
+    assert (perso["name"], perso["thinking"]) == ("zai-glm-5-3", "low")
+    texte = (tmp_path / "config.toml").read_text(encoding="utf-8")
+    avant_bloc = texte.split(iv.DEBUT_MODELES)[0]
+    assert 'alias = "cost-kit-perso"' in avant_bloc  # hors du bloc du kit, intact
+
+
+def test_plugin_installe_sans_agents_le_miroir_est_la_seule_copie(tmp_path, capsys):
+    """Défaut A (constat du 2026-12-12, Vibe 3.2.3) : le plugin natif ne livre plus aucun agent
+    (son format est refusé au chargement), le miroir ~/.vibe/agents/ est la seule copie livrée."""
+    (tmp_path / "config.toml").write_text(CONFIG_PERSONNEL, encoding="utf-8")
+    _main(tmp_path, capsys, appliquer=True)
+    plugin = tmp_path / "plugins" / "agent-cost-kit"
+    assert not (plugin / "ai.mistral.vibe" / "agents").exists()
+    assert (plugin / "ai.mistral.vibe" / "hooks.toml").is_file()  # les hooks restent dans le plugin
+    for nom in iv.AGENTS:
+        source = iv.SOURCE_AGENTS / f"{nom}.toml"
+        cible = tmp_path / "agents" / f"{nom}.toml"
+        assert cible.read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
+
+
+def test_plugin_ancien_les_agents_du_plugin_disparaissent_au_passage(tmp_path, capsys):
+    """Défaut A : installation d'avant le correctif (agents dans ai.mistral.vibe/agents/ du plugin
+    installé) -> état « à copier », et après --appliquer le plugin est recopié (rmtree + copytree) :
+    ses anciens agents ont disparu, hooks.toml reste."""
+    (tmp_path / "config.toml").write_text(CONFIG_PERSONNEL, encoding="utf-8")
+    vieux = tmp_path / "plugins" / "agent-cost-kit"
+    (vieux / "ai.mistral.vibe" / "agents").mkdir(parents=True)
+    (vieux / "plugin.json").write_text('{"name": "agent-cost-kit"}', encoding="utf-8")
+    (vieux / "ai.mistral.vibe" / "hooks.toml").write_text("# hooks\n", encoding="utf-8")
+    (vieux / "ai.mistral.vibe" / "agents" / "dev-story.toml").write_text("ancien agent du plugin\n", encoding="utf-8")
+    retour = _main(tmp_path, capsys)  # aperçu : le plugin périmé est annoncé « à copier »
+    assert "à copier" in retour
+    _main(tmp_path, capsys, appliquer=True)
+    assert not (vieux / "ai.mistral.vibe" / "agents").exists()
+    assert (vieux / "ai.mistral.vibe" / "hooks.toml").is_file()
+    assert (vieux / "plugin.json").is_file()
+
+
+def test_sans_reperes_commentaires_avant_entete_suivant_conserves(tmp_path, capsys):
+    """Régression : les lignes de commentaire (et vides) situées entre la dernière clé d'une entrée
+    du kit et l'en-tête de table suivant ne partent pas avec le segment retiré."""
+    config = (
+        _entree_kit("cost-kit-dev", "mistral-large-4-0", "medium")
+        + "# commentaire perso\n"
+        + '[[models]]\nname = "zai-glm-5-3"\nprovider = "mistral"\nalias = "cost-kit-perso"\nthinking = "low"\n'
+        + "\n"
+        + _entree_kit("cost-kit-review", "mistral-large-4-0", "high")
+        + "# reglages bash perso\n"
+        + MILIEU
+    )
+    (tmp_path / "config.toml").write_text(config, encoding="utf-8")
+    retour = _main(tmp_path, capsys, appliquer=True)
+    assert "repères du kit absents" in retour
+    texte = (tmp_path / "config.toml").read_text(encoding="utf-8")
+    # les deux commentaires sont encore là, hors du bloc du kit, au-dessus de leur en-tête
+    avant_bloc = texte.split(iv.DEBUT_MODELES)[0]
+    assert "# commentaire perso" in avant_bloc
+    assert 'alias = "cost-kit-perso"' in avant_bloc
+    assert "# reglages bash perso" in avant_bloc
+    assert "[tools.bash]" in avant_bloc
+    assert tomllib.loads(texte)["models"]  # le TOML réécrit se relit
+
+
+def test_sans_reperes_fichier_lf_ne_contient_aucun_cr(tmp_path, capsys):
+    """Fins de ligne : un config.toml en LF est réécrit en LF (aucun CR ajouté), bloc du kit compris."""
+    (tmp_path / "config.toml").write_bytes(_config_sans_reperes().encode())
+    _main(tmp_path, capsys, appliquer=True)
+    apres = (tmp_path / "config.toml").read_bytes()
+    assert apres.count(b"\r") == 0
+    assert apres.count(b"\n") > 0
+    bloc = apres.split(iv.DEBUT_MODELES.encode())[1].split(iv.FIN_MODELES.encode())[0]
+    assert bloc.count(b"\n") > 0 and bloc.count(b"\r") == 0
+
+
+def test_sans_reperes_fichier_crlf_reste_integralement_crlf(tmp_path, capsys):
+    """Fins de ligne : un config.toml en CRLF est réécrit intégralement en CRLF, bloc du kit compris."""
+    (tmp_path / "config.toml").write_bytes(_config_sans_reperes().replace("\n", "\r\n").encode())
+    _main(tmp_path, capsys, appliquer=True)
+    apres = (tmp_path / "config.toml").read_bytes()
+    assert apres.count(b"\n") > 0
+    assert apres.count(b"\r\n") == apres.count(b"\n")  # que des CRLF
+    assert apres.count(b"\r") == apres.count(b"\r\n")  # aucun CR isolé
+    bloc = apres.split(iv.DEBUT_MODELES.encode())[1].split(iv.FIN_MODELES.encode())[0]
+    assert bloc.count(b"\n") > 0 and bloc.count(b"\r\n") == bloc.count(b"\n")  # bloc du kit en CRLF aussi
+    assert tomllib.loads(apres.decode("utf-8"))["models"]  # le TOML réécrit se relit

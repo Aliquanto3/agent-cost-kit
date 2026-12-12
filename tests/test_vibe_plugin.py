@@ -1,4 +1,4 @@
-"""0.28.0 : plugin natif Vibe (plugin.json, OUTILS.md, cinq agents TOML)."""
+"""0.28.0 : plugin natif Vibe (plugin.json, OUTILS.md, hooks) et les cinq agents TOML de vibe-agents/."""
 import json
 import tomllib
 from pathlib import Path
@@ -63,7 +63,7 @@ def _corps_md(nom):
 
 
 def _toml(nom):
-    return tomllib.loads(_lire(f"vibe/ai.mistral.vibe/agents/{nom}.toml"))
+    return tomllib.loads(_lire(f"vibe-agents/{nom}.toml"))
 
 
 def _attendu(ligne, nom):
@@ -133,9 +133,17 @@ def test_divergences_presentes(nom):
 
 def test_dev_story_fort_meme_corps():
     """dev-story-fort : même corps que dev-story, seuls description et alias diffèrent (spec 0.28.0)."""
-    fort = _lire("vibe/ai.mistral.vibe/agents/dev-story-fort.toml")
-    simple = _lire("vibe/ai.mistral.vibe/agents/dev-story.toml")
+    fort = _lire("vibe-agents/dev-story-fort.toml")
+    simple = _lire("vibe-agents/dev-story.toml")
     assert _toml("dev-story-fort")["instructions"] == _toml("dev-story")["instructions"]
     assert 'active_model = "cost-kit-dev-fort"' in fort
     assert 'active_model = "cost-kit-dev"' in simple
     assert "transverse" in _toml("dev-story-fort")["description"]
+
+
+def test_aucun_agent_toml_dans_le_plugin_vibe():
+    """Défaut A (constat du 2026-12-12, Vibe 3.2.3) : les agents ne sont plus livrés dans le plugin
+    natif ; vibe/ ne doit plus contenir de dossier ai.mistral.vibe/agents/ du tout (les TOML vivent
+    dans vibe-agents/ à la racine du dépôt, livrés par le miroir ~/.vibe/agents/)."""
+    dossier = RACINE / "vibe" / "ai.mistral.vibe" / "agents"
+    assert not dossier.exists()
