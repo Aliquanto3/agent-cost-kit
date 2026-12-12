@@ -200,8 +200,11 @@ def collecter_bruts_vibe(racine_vibe: Path) -> list[dict]:
 def collecter_bruts_antigravity(racine_ag: Path) -> list[dict]:
     """Appels des conversations Antigravity sous ``racine_ag`` (une entrée par étape modèle)."""
     bruts: list[dict] = []
-    for session, _ident, _chemin, _meta, liste in mc.agents_antigravity(racine_ag):
-        bruts.extend(completer_pour_detail(a, session) for a in liste)
+    for session, ident, _chemin, meta, liste in mc.agents_antigravity(racine_ag):
+        agent_type = None if ident == "MAIN" else (meta.get("agentType") or "SUB")
+        for a in liste:
+            a.setdefault("agent_type", agent_type)
+            bruts.append(completer_pour_detail(a, session))
     bruts.sort(key=lambda a: mc.instant(a["ts"]))
     vus: dict[str, dict] = {}
     for a in bruts:

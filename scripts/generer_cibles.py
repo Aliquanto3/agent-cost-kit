@@ -1,0 +1,610 @@
+"""Générateur multi-cible (Claude Code -> Antigravity) pour agent-cost-kit.
+
+La racine du dépôt reste la source canonique (format Claude Code, rétrocompatible).
+Ce script génère de façon déterministe le plugin natif Antigravity sous ``plugins/antigravity/``
+à partir des agents, commandes, skills, tarifs et règles du dépôt.
+
+Usage :
+    uv run --no-project python scripts/generer_cibles.py                    # génère plugins/antigravity/
+    uv run --no-project python scripts/generer_cibles.py --verifier         # échoue si un fichier généré diverge (CI)
+    uv run --no-project python scripts/generer_cibles.py --installer-local  # copie vers ~/.gemini/config/plugins/agent-cost-kit/
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+CIBLE_AG = RACINE / "plugins" / "antigravity"
+TARIFS_SRC = RACINE / "plugins" / "couts-session" / "donnees" / "tarifs.json"
+PLUGIN_CLAUDE = RACINE / ".claude-plugin" / "plugin.json"
+
+# Contrat des agents Antigravity : outils natifs explicites, anti-imbrication physique
+# (aucun outil invoke_subagent / define_subagent / run_workflow / swarm).
+AGENTS_AG: dict[str, dict] = {
+    "dev-story": {
+        "description": (
+            "Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. "
+            "Lancer avec Model='flash' pour le code courant, ou Model='inherit' pour les stories transverses ou à risque."
+        ),
+        "tools": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
+    },
+    "second-avis": {
+        "description": (
+            "Relecture adversariale en lecture seule d'un diff de story (Model='flash'). "
+            "À lancer après dev-story et avant reviewer, à qui l'on transmet sa liste. Ne corrige rien."
+        ),
+        "tools": ["read_file", "run_command"],
+    },
+    "reviewer": {
+        "description": (
+            "Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. "
+            "Lancer avec Model='inherit' (jamais 'pro', qui bascule sur Hydrogen xhigh) après dev-story et second-avis."
+        ),
+        "tools": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
+    },
+    "lookup": {
+        "description": (
+            "Recherche ou lecture en lecture seule (définition d'un symbole, résumé d'un log, extraction d'un document). "
+            "Lancer avec Model='flash_lite' pour économiser le contexte ; jamais pour coder ou trancher une décision."
+        ),
+        "tools": ["read_file", "run_command"],
+    },
+}
+
+REMPLACEMENTS_CORPS_AGENT = (
+    ("`.claude/cost-kit/controle_rapide.py`", "`.agents/cost-kit/controle_rapide.py` (ou `.claude/cost-kit/controle_rapide.py`)"),
+    ("(`CLAUDE.md` ou `AGENTS.md`)", "(`AGENTS.md` ou `CLAUDE.md`)"),
+    ("Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.",
+     "N'invoque aucun sous-agent ni workflow : applique les méthodes demandées directement ou signale-le dans ton rapport."),
+    (" : au-delà, le prix de Haiku est multiplié par 5.", " pour garder le contexte et le coût maîtrisés."),
+)
+
+REMPLACEMENTS_SKILL = (
+    ("/agent-cost-kit:audit-derive", "le skill `audit-derive`"),
+    ("/agent-cost-kit:orienter", "le skill `orienter`"),
+    ("`agent-cost-kit:lookup` (Haiku)", "`lookup` (`Model=\"flash_lite\"`)"),
+    ("`dev-story` (Sonnet) → `second-avis` (Haiku) → `reviewer` (Opus)",
+     "`dev-story` (`flash`) → `second-avis` (`flash`) → `reviewer` (`inherit`)"),
+    ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé)",
+     "`dev-story` (`flash` ; `inherit` seulement pour un contrat transverse critique ou un risque élevé)"),
+    ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`modeles/REVIEW.md` (ou `$PLUGIN_ROOT/modeles/REVIEW.md`)"),
+    ("`.claude/cost-kit/`", "`.agents/cost-kit/` ou `.claude/cost-kit/`"),
+    ("sinon `Glob` et `Grep`", "sinon `run_command` / `read_file`"),
+    ("avec `Grep` et `Glob`", "avec `run_command` (`git grep`) et `read_file`"),
+    ("(hors Claude Code)", ""),
+    ("À invoquer avec /agent-cost-kit:orienter.", "Point d'entrée voie légère sur Antigravity."),
+    ("ou avec /agent-cost-kit:audit-derive.", ""),
+)
+
+
+def _separer_frontmatter(texte: str) -> tuple[dict[str, str], str]:
+    texte = texte.replace("\r\n", "\n")
+    if not texte.startswith("---\n"):
+        return {}, texte
+    entete, corps = texte[4:].split("\n---\n", 1)
+    champs = dict(re.findall(r"^([\w-]+):\s*(.+)$", entete, re.M))
+    return champs, corps.strip() + "\n"
+
+
+def _appliquer(texte: str, paires: tuple[tuple[str, str], ...]) -> str:
+    for ancien, nouveau in paires:
+        texte = texte.replace(ancien, nouveau)
+    return texte
+
+
+def _generer_plugin_json() -> str:
+    claude = json.loads(PLUGIN_CLAUDE.read_text(encoding="utf-8"))
+    manifest = {
+        "name": "agent-cost-kit",
+        "displayName": "Agent Cost Kit",
+        "version": claude["version"],
+        "description": (
+            "Développement par agents à coût maîtrisé sur Antigravity : 4 sous-agents sans imbrication "
+            "(dev-story, second-avis, reviewer, lookup), voie légère (REVIEW.md, orienter, audit-derive), "
+            "workflow de story sans surcoût d'orchestration et mesure locale des coûts."
+        ),
+        "author": claude.get("author", {"name": "Anaël Yahi"}),
+        "repository": "https://github.com/Aliquanto3/agent-cost-kit",
+        "suggestedPrompts": [
+            "Oriente-moi sur ce dépôt (voie légère, fiche courte ou audit de dérive)",
+            "Mesure le coût réel de mes sessions Antigravity sur ce projet",
+            "Lance le workflow complet dev-story -> second-avis -> reviewer sur la story courante",
+        ],
+    }
+    return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+
+
+def _generer_agent(nom: str) -> str:
+    src = (RACINE / "agents" / f"{nom}.md").read_text(encoding="utf-8")
+    _, corps = _separer_frontmatter(src)
+    corps = _appliquer(corps, REMPLACEMENTS_CORPS_AGENT)
+    conf = AGENTS_AG[nom]
+    outils = "\n".join(f"  - {t}" for t in conf["tools"])
+    return (
+        "---\n"
+        f"name: {nom}\n"
+        f"description: {conf['description']}\n"
+        "subagent: true\n"
+        "mainAgent: false\n"
+        "tools:\n"
+        f"{outils}\n"
+        "---\n\n"
+        f"{corps}"
+    )
+
+
+def _generer_skill_adapte(nom: str) -> str:
+    src = (RACINE / "skills" / nom / "SKILL.md").read_text(encoding="utf-8")
+    champs, corps = _separer_frontmatter(src)
+    desc = _appliquer(champs["description"].strip().strip('"'), REMPLACEMENTS_SKILL).strip()
+    corps = _appliquer(corps, REMPLACEMENTS_SKILL)
+    return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
+
+
+def _generer_skill_depuis_commande(nom: str, script: str, extra_args: str) -> str:
+    src = (RACINE / "commands" / f"{nom}.md").read_text(encoding="utf-8")
+    champs, corps = _separer_frontmatter(src)
+    desc = champs["description"].strip().strip('"').replace("Claude Code", "Antigravity et Claude Code")
+    corps = corps.replace("${CLAUDE_PLUGIN_ROOT}/scripts/", "$PLUGIN_ROOT/scripts/")
+    corps = corps.replace(f"scripts/{script} --projet . $ARGUMENTS", f"scripts/{script} {extra_args}".strip())
+    corps = corps.replace(f"scripts/{script} . $ARGUMENTS", f"scripts/{script} {extra_args}".strip())
+    corps = corps.replace("$ARGUMENTS", "")
+    corps = corps.replace("dans l'interface de Claude Code", "dans l'interface")
+    return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
+
+
+def _generer_skill_story_workflow() -> str:
+    return (
+        "---\n"
+        "name: story-workflow\n"
+        "description: >-\n"
+        "  Enchaîne une story complète (dev-story -> second-avis -> reviewer) via run_workflow en Python "
+        "(0 token d'orchestration LLM, un seul réveil de la session principale). À utiliser dès qu'une story "
+        "est cadrée et prête à être développée dans un worktree hors dépôt.\n"
+        "---\n\n"
+        "# Enchaînement de story via `run_workflow`\n\n"
+        "Exécute la chaîne complète `dev-story` → `second-avis` → `reviewer` sans faire grossir le contexte de la session principale.\n\n"
+        "## Prérequis\n\n"
+        "1. Crée (ou vérifie) un worktree Git **hors du dépôt** (ex. `../wt-<story>`) sur une branche dédiée : "
+        "sous Windows, un dossier `_worktrees/` non suivi à l'intérieur du dépôt casse les modes `workspace=\"branch\"` et `\"share\"`.\n"
+        "2. Vérifie que `REVIEW.md` existe si le projet est brownfield.\n\n"
+        "## Lancement\n\n"
+        "Appelle `run_workflow` avec `ScriptPath` pointant sur `workflows/story_chain.py` du plugin et `Args` :\n\n"
+        "```json\n"
+        "{\n"
+        "  \"story\": \"Objectif, contraintes, critères Given/When/Then et fichiers concernés\",\n"
+        "  \"worktree\": \"C:/chemin/absolu/vers/wt-story\",\n"
+        "  \"base_branch\": \"master\",\n"
+        "  \"dev_model\": \"flash\",\n"
+        "  \"second_avis_model\": \"flash\",\n"
+        "  \"reviewer_model\": \"inherit\",\n"
+        "  \"max_passes\": 2\n"
+        "}\n"
+        "```\n\n"
+        "- Garde `reviewer_model` à `\"inherit\"` (jamais `\"pro\"`, qui bascule sur Hydrogen `xhigh`).\n"
+        "- Passe `dev_model` à `\"inherit\"` uniquement pour une story transverse multi-couches ou à risque.\n"
+        "- Intègre ensuite la branche validée dans la session principale après avoir vérifié le rapport retourné.\n"
+    )
+
+
+def _generer_rules_agents_md() -> str:
+    return (
+        "# Agent Cost Kit — règles Antigravity (voie légère + maîtrise des coûts)\n\n"
+        "## Voie légère et contre-revue\n"
+        "- **Lire `REVIEW.md` en priorité** : si `REVIEW.md` existe à la racine du dépôt, le lire avant toute analyse, spec ou revue de code et vérifier chacun de ses points.\n"
+        "- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `second-avis` -> `reviewer` ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.\n"
+        "- **Contre-revue froide** : vérifier les points d'accroche partagés, la concurrence/verrous, les tests exclus de la boucle rapide (`@pytest.mark.slow`, E2E) et l'hygiène des tests (pas de mocks de modules internes, pas d'oracle qui recalcule la formule du code). Séparer `Important`, `Nit` et `Pre-existing` avec preuves (`chemin:ligne`).\n\n"
+        "## Routage des modèles, paliers et coûts (Antigravity)\n"
+        "- **Paliers vérifiés** : `lookup` -> `Model=\"flash_lite\"` ; `second-avis` -> `Model=\"flash\"` ; `dev-story` -> `Model=\"flash\"` (ou `\"inherit\"` si transverse/à risque) ; `reviewer` -> **`Model=\"inherit\"`**.\n"
+        "- **Ne pas utiliser `Model=\"pro\"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion.\n"
+        "- **Ne pas changer de modèle en cours de session** : un changement de modèle invalide 100 % du cache de la conversation.\n"
+        "- **Pas d'imbrication** : un sous-agent ne lance jamais de sous-agent (verrouillé par ses `tools:`).\n"
+        "- **Orchestration de story et parallélisme** : préférer `run_workflow` (skill `story-workflow`) à des `invoke_subagent` échelonnés qui réveillent et relisent tout le contexte parent à chaque retour.\n"
+        "- **Worktrees sous Windows** : toujours créer les worktrees Git **hors du dépôt** (un dossier `_worktrees/` non suivi dans le dépôt casse `workspace=\"branch\"` et `\"share\"`).\n"
+        "- **Contexte court** : lire des extraits ciblés, déléguer les recherches/résumés de logs à `lookup`, sorties de tests courtes (`pytest -q --tb=short`), couper la session entre cadrage et implémentation.\n"
+        "- **Mesure** : utiliser le skill `mesurer-couts` (`mesurer_couts.py --antigravity --projet .`) pour suivre le coût réel par arbre, rôle et niveau d'effort.\n"
+    )
+
+
+def _generer_hooks_json() -> str:
+    handler = {
+        "type": "command",
+        "command": "uv run --no-project python hooks/cout_live.py",
+        "timeout": 5,
+    }
+    hooks = {
+        "agent-cost-kit-live": {
+            "PreInvocation": [handler],
+            "PostInvocation": [handler],
+        }
+    }
+    return json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
+
+
+def _generer_hook_cout_live() -> str:
+    return '''"""Hook PostInvocation Antigravity : affiche le coût live de la session sans envoyer de tokens au modèle.
+
+Lit ``transcriptPath`` fourni sur stdin, calcule le coût estimé à partir de ``donnees/tarifs.json``
+embarqué dans le plugin, et renvoie un bloc ``metadata.user_markdown`` (``systemMessage: ""``).
+Échoue toujours ouvert (JSON vide) en cas d'erreur afin de ne jamais bloquer un tour.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+VIDE = "{}"
+TARIFS_PATH = Path(__file__).resolve().parent.parent / "donnees" / "tarifs.json"
+EFFORT_RE = re.compile(r"-(low|medium|high|xhigh|max)$", re.IGNORECASE)
+
+
+def _charger_prix() -> tuple[dict, dict]:
+    try:
+        data = json.loads(TARIFS_PATH.read_text(encoding="utf-8"))
+        return data["prix"]["modeles"], data["prix"]["familles"]
+    except Exception:
+        return {}, {}
+
+
+def _tarif(modele: str, modeles: dict, familles: dict) -> dict | None:
+    candidats = [k for k in modeles if modele.startswith(k) and not modele[len(k) : len(k) + 1].isdigit()]
+    if candidats:
+        return modeles[max(candidats, key=len)]
+    bas = modele.lower()
+    for fam, t in familles.items():
+        if fam in bas:
+            return t
+    return None
+
+
+def _calculer(chemin: Path, modeles: dict, familles: dict) -> dict | None:
+    if not chemin.is_file():
+        return None
+    appels = 0
+    pic = 0
+    cout = 0.0
+    non_chiffre = False
+    dernier_modele = ""
+    for ligne in chemin.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        if not ligne.strip():
+            continue
+        try:
+            obj = json.loads(ligne)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("type") not in ("PLANNER_RESPONSE", "CHECKPOINT"):
+            continue
+        entree = int(obj.get("input_tokens") or 0)
+        lu = int(obj.get("cache_read_tokens") or 0)
+        sortie = int(obj.get("output_tokens") or 0)
+        if entree + lu + sortie <= 0:
+            continue
+        appels += 1
+        pic = max(pic, entree + lu)
+        modele = str(obj.get("model") or dernier_modele or "")
+        if modele:
+            dernier_modele = modele
+        t = _tarif(modele, modeles, familles) if modele else None
+        if t is None:
+            non_chiffre = True
+        else:
+            cout += (entree * t["entree"] + lu * t["lecture"] + sortie * t["sortie"]) / 1_000_000
+    if appels == 0:
+        return None
+    m_eff = EFFORT_RE.search(dernier_modele)
+    effort = m_eff.group(1).lower() if m_eff else None
+    return {
+        "appels": appels,
+        "pic": pic,
+        "cout": cout,
+        "non_chiffre": non_chiffre,
+        "modele": dernier_modele,
+        "effort": effort,
+    }
+
+
+def main() -> int:
+    try:
+        return _main()
+    except Exception:
+        sys.stdout.write(VIDE)
+        return 0
+
+
+def _main() -> int:
+    try:
+        brut = sys.stdin.read()
+        payload = json.loads(brut) if brut.strip() else {}
+    except Exception:
+        sys.stdout.write(VIDE)
+        return 0
+
+    conv_id = payload.get("conversationId") or ""
+    root_id = payload.get("rootConversationId") or ""
+    # Afficher uniquement sur la conversation principale (pas sur chaque sous-agent).
+    if root_id and conv_id and root_id != conv_id:
+        sys.stdout.write(VIDE)
+        return 0
+    # Sur PreInvocation, uniquement au début du tour (invocationNum == 0).
+    if payload.get("hookEventName") == "PreInvocation" and int(payload.get("invocationNum") or 0) != 0:
+        sys.stdout.write(VIDE)
+        return 0
+
+    transcript = Path(payload.get("transcriptPath") or "")
+    if not transcript.is_file() and transcript.name == "transcript_full.jsonl":
+        alt = transcript.with_name("transcript.jsonl")
+        if alt.is_file():
+            transcript = alt
+
+    modeles, familles = _charger_prix()
+    stats = _calculer(transcript, modeles, familles)
+    if not stats:
+        sys.stdout.write(VIDE)
+        return 0
+
+    # Anti-doublon par nombre d'appels dans le répertoire scratch de la conversation.
+    art_dir = payload.get("artifactDirectoryPath")
+    etat_path = Path(art_dir) / "scratch" / ".cost_kit_live.json" if art_dir else None
+    if etat_path is not None:
+        try:
+            precedent = json.loads(etat_path.read_text(encoding="utf-8")) if etat_path.is_file() else {}
+            if precedent.get("appels") == stats["appels"]:
+                sys.stdout.write(VIDE)
+                return 0
+            etat_path.parent.mkdir(parents=True, exist_ok=True)
+            etat_path.write_text(json.dumps({"appels": stats["appels"]}), encoding="utf-8")
+        except Exception:
+            pass
+
+    prix_txt = f"{stats['cout']:.2f} $" + ("+" if stats["non_chiffre"] else "")
+    modele_txt = stats["modele"] or "?"
+    ligne = f"`cost-kit` · {stats['appels']} appels · pic {stats['pic'] / 1000:.0f} k · {prix_txt} · `{modele_txt}`"
+    out = {
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": "",
+                    "metadata": {"user_markdown": ligne},
+                }
+            }
+        ]
+    }
+    # ensure_ascii=True : garantit un JSON ASCII/UTF-8 valide quel que soit l'encodage console Windows (cp1252/cp850).
+    sys.stdout.write(json.dumps(out, ensure_ascii=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+
+def _generer_workflow_story_chain() -> str:
+    return '''"""Workflow Antigravity (run_workflow) : chaîne complète dev-story -> second-avis -> reviewer.
+
+Orchestration en Python pur (0 token LLM de coordination, un seul réveil du parent).
+Args attendus :
+  - story (str, requis) : objectif, contraintes, critères d'acceptation
+  - worktree (str, requis) : chemin absolu d'un worktree Git HORS dépôt
+  - base_branch (str, optionnel, défaut "master") : branche de base du diff
+  - dev_model (str, optionnel, défaut "flash") : palier de dev-story ("flash" ou "inherit")
+  - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis
+  - reviewer_model (str, optionnel, défaut "inherit") : palier de reviewer (jamais "pro")
+  - max_passes (int, optionnel, défaut 2, max 3) : passes max de reviewer
+"""
+
+story = args["story"]
+worktree = args["worktree"]
+base_branch = args.get("base_branch", "master")
+dev_model = args.get("dev_model", "flash")
+second_avis_model = args.get("second_avis_model", "flash")
+reviewer_model = args.get("reviewer_model", "inherit")
+max_passes = min(int(args.get("max_passes", 2)), 3)
+
+schema_dev = {
+    "type": "object",
+    "properties": {
+        "statut": {"type": "string", "enum": ["ok", "bloque"]},
+        "sha": {"type": "string"},
+        "tests": {"type": "string"},
+        "reports": {"type": "string"},
+        "fichiers": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["statut", "sha", "tests", "fichiers"],
+}
+
+schema_avis = {
+    "type": "object",
+    "properties": {
+        "base_retard": {"type": "string"},
+        "constats": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["constats"],
+}
+
+schema_revue = {
+    "type": "object",
+    "properties": {
+        "important_corriges": {"type": "integer"},
+        "important_restants": {"type": "integer"},
+        "sha_final": {"type": "string"},
+        "resume": {"type": "string"},
+    },
+    "required": ["important_corriges", "important_restants", "sha_final", "resume"],
+}
+
+phase("1. Développement (dev-story)")
+dev = await agent(
+    f"Worktree absolu : {worktree}\\nBranche de base : {base_branch}\\n\\nStory :\\n{story}",
+    schema=schema_dev,
+    role="dev-story",
+    type_name="dev-story",
+    workspace="inherit",
+    model=dev_model,
+)
+log("dev-story:", dev)
+
+if dev["statut"] != "ok":
+    log("Arrêt : dev-story bloqué.")
+else:
+    phase("2. Second avis (lecture seule)")
+    avis = await agent(
+        f"Worktree : {worktree}\\nDiff à relire : git diff {base_branch}..HEAD (commit {dev['sha']}).\\n"
+        f"Story :\\n{story}",
+        schema=schema_avis,
+        role="second-avis",
+        type_name="second-avis",
+        workspace="inherit",
+        model=second_avis_model,
+    )
+    log("second-avis:", avis)
+
+    phase("3. Revue et corrections (reviewer)")
+    liste_avis = "\\n".join(f"- {c}" for c in avis.get("constats") or []) or "(aucun constat)"
+    revue = None
+    for passe in range(1, max_passes + 1):
+        revue = await agent(
+            f"Passe {passe}/{max_passes}. Worktree : {worktree}. Branche de base : {base_branch}.\\n"
+            f"Story :\\n{story}\\n\\nConstats du second avis :\\n{liste_avis}",
+            schema=schema_revue,
+            role=f"reviewer passe {passe}",
+            type_name="reviewer",
+            workspace="inherit",
+            model=reviewer_model,
+        )
+        log(f"reviewer passe {passe}:", revue)
+        # Nouvelle passe seulement après correction d'un Important et s'il en reste.
+        if revue["important_corriges"] == 0 or revue["important_restants"] == 0:
+            break
+    restants = revue["important_restants"] if revue else 0
+    if restants:
+        log(
+            f"Chaîne terminée avec {restants} constat(s) Important restant(s) : arbitrage requis, "
+            "ne pas intégrer la branche. SHA final :",
+            revue["sha_final"],
+        )
+    else:
+        log("Chaîne terminée, aucun Important restant. SHA final :", revue["sha_final"] if revue else dev["sha"])
+'''
+
+
+def fichiers_antigravity() -> dict[str, str]:
+    """Retourne le dictionnaire {chemin_relatif_posix: contenu_utf8} complet de ``plugins/antigravity/``."""
+    sortie: dict[str, str] = {
+        "plugin.json": _generer_plugin_json(),
+        # hooks.json non activé dans Antigravity 2.0 : metadata.user_markdown est ignoré en fail-open ;
+        # cout_live.py reste disponible pour statusLine (CLI agy) ou usage ponctuel.
+        "hooks/cout_live.py": _generer_hook_cout_live(),
+        "rules/AGENTS.md": _generer_rules_agents_md(),
+        "donnees/tarifs.json": TARIFS_SRC.read_text(encoding="utf-8").replace("\r\n", "\n"),
+        "modeles/REVIEW.md": (RACINE / "modeles" / "REVIEW.md").read_text(encoding="utf-8").replace("\r\n", "\n"),
+        "workflows/story_chain.py": _generer_workflow_story_chain(),
+        "skills/story-workflow/SKILL.md": _generer_skill_story_workflow(),
+        "skills/mesurer-couts/SKILL.md": _generer_skill_depuis_commande(
+            "mesurer-couts", "mesurer_couts.py", "--antigravity --projet ."
+        ),
+        "skills/avancement-run/SKILL.md": _generer_skill_depuis_commande("avancement-run", "avancement_run.py", "."),
+    }
+    for nom in AGENTS_AG:
+        sortie[f"agents/{nom}.md"] = _generer_agent(nom)
+    for nom in ("orienter", "audit-derive"):
+        sortie[f"skills/{nom}/SKILL.md"] = _generer_skill_adapte(nom)
+    for script in ("mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py"):
+        sortie[f"scripts/{script}"] = (RACINE / "scripts" / script).read_text(encoding="utf-8").replace("\r\n", "\n")
+    return sortie
+
+
+def generer(cible: Path = CIBLE_AG) -> list[str]:
+    attendus = fichiers_antigravity()
+    ecrits: list[str] = []
+    for rel, contenu in sorted(attendus.items()):
+        dest = cible / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        actuel = dest.read_text(encoding="utf-8").replace("\r\n", "\n") if dest.is_file() else None
+        if actuel != contenu:
+            dest.write_text(contenu, encoding="utf-8", newline="\n")
+            ecrits.append(rel)
+    # Retire d'éventuels fichiers orphelins dans la cible générée.
+    if cible.is_dir():
+        for p in sorted(cible.rglob("*")):
+            if p.is_file() and "__pycache__" not in p.parts:
+                rel = p.relative_to(cible).as_posix()
+                if rel not in attendus:
+                    p.unlink()
+                    ecrits.append(f"-{rel}")
+    return ecrits
+
+
+def verifier(cible: Path = CIBLE_AG) -> list[str]:
+    attendus = fichiers_antigravity()
+    ecarts: list[str] = []
+    for rel, contenu in sorted(attendus.items()):
+        dest = cible / rel
+        if not dest.is_file():
+            ecarts.append(f"absent : {rel}")
+            continue
+        actuel = dest.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if actuel != contenu:
+            ecarts.append(f"différent : {rel}")
+    if cible.is_dir():
+        for p in sorted(cible.rglob("*")):
+            if p.is_file() and "__pycache__" not in p.parts:
+                rel = p.relative_to(cible).as_posix()
+                if rel not in attendus:
+                    ecarts.append(f"inattendu : {rel}")
+    return ecarts
+
+
+def installer_local(dest: Path, cible: Path = CIBLE_AG) -> None:
+    generer(cible)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(cible, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    for flux in (sys.stdout, sys.stderr):
+        if hasattr(flux, "reconfigure"):
+            flux.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description="Génère ou vérifie le plugin Antigravity depuis la source canonique.")
+    ap.add_argument("--verifier", action="store_true", help="vérifie la synchronisation sans rien écrire (CI)")
+    ap.add_argument(
+        "--installer-local",
+        nargs="?",
+        const=str(Path.home() / ".gemini" / "config" / "plugins" / "agent-cost-kit"),
+        default=None,
+        metavar="DOSSIER",
+        help="installe le plugin généré dans ~/.gemini/config/plugins/agent-cost-kit (ou DOSSIER)",
+    )
+    args = ap.parse_args(argv)
+    if args.verifier:
+        ecarts = verifier()
+        if ecarts:
+            print("Cible Antigravity désynchronisée (relancer scripts/generer_cibles.py) :", file=sys.stderr)
+            for e in ecarts:
+                print(f"  - {e}", file=sys.stderr)
+            return 1
+        print(f"Cible Antigravity conforme ({len(fichiers_antigravity())} fichiers).")
+        return 0
+    if args.installer_local:
+        dest = Path(args.installer_local).expanduser()
+        installer_local(dest)
+        print(f"Plugin Antigravity installé : {dest}")
+        return 0
+    ecrits = generer()
+    print(f"Génération Antigravity terminée ({len(ecrits)} fichier(s) mis à jour dans {CIBLE_AG}).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

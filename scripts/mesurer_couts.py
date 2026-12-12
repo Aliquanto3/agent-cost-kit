@@ -56,11 +56,13 @@ import json
 import math
 import os
 import re
+import sqlite3
 import statistics
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 import mesure_codex as mcx
 import mesure_opencode as mo
@@ -69,7 +71,10 @@ UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python
 
 # Prix et coefficients EcoLogits : une seule table, plugins/couts-session/donnees/tarifs.json
 # (partagée avec le mod couts-session). Ce script la lit, il n'a plus de constantes de prix.
-TARIFS_JSON = Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "tarifs.json"
+_RACINE_SCRIPT = Path(__file__).resolve().parent.parent
+TARIFS_JSON = _RACINE_SCRIPT / "plugins" / "couts-session" / "donnees" / "tarifs.json"
+if not TARIFS_JSON.is_file() and (_RACINE_SCRIPT / "donnees" / "tarifs.json").is_file():
+    TARIFS_JSON = _RACINE_SCRIPT / "donnees" / "tarifs.json"
 try:
     _TARIFS = json.loads(TARIFS_JSON.read_text(encoding="utf-8"))
 except (OSError, ValueError) as erreur:
@@ -987,6 +992,149 @@ def _entier_non_negatif(valeur) -> int:
     return entier
 
 
+ANTIGRAVITY_EFFORT = re.compile(r"-(low|medium|high|xhigh|max)$", re.IGNORECASE)
+ANTIGRAVITY_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+ANTIGRAVITY_SENDER = re.compile(rf"\bsender=({ANTIGRAVITY_UUID})\b", re.IGNORECASE)
+ANTIGRAVITY_CREATED = re.compile(r"Created the following subagent:\s*(\{.*?\})", re.DOTALL)
+ANTIGRAVITY_WF_AGENT = re.compile(rf"\[agent:([^\]]+)\]\s+([^:\n]+?):\s+(?:done|error)\s+\(({ANTIGRAVITY_UUID})\)", re.IGNORECASE)
+
+
+def extraire_effort_antigravity(modele: str) -> str | None:
+    """Extrait le niveau d'effort suffixé dans un identifiant de modèle Antigravity (ex. ``-xhigh`` -> ``xhigh``)."""
+    m = ANTIGRAVITY_EFFORT.search(modele)
+    return m.group(1).lower() if m else None
+
+
+def _chemin_depuis_uri(uri: str) -> Path | None:
+    """Convertit un URI ``file:///...`` (Windows ou POSIX) en ``Path``, ou ``None`` si invalide."""
+    if not isinstance(uri, str) or not uri.startswith("file://"):
+        return None
+    brut = unquote(urlparse(uri).path)
+    if len(brut) >= 3 and brut[0] == "/" and brut[2] == ":":
+        brut = brut[1:]
+    return Path(brut) if brut else None
+
+
+def _norm_chemin(chemin: Path) -> str:
+    try:
+        resolu = str(chemin.resolve())
+    except OSError:
+        resolu = str(chemin)
+    return resolu.replace("\\", "/").rstrip("/").lower()
+
+
+def _arg_str(args: dict, cle: str) -> str | None:
+    val = args.get(cle)
+    if not isinstance(val, str):
+        return None
+    val = val.strip()
+    if len(val) >= 2 and val[0] == val[-1] == '"':
+        try:
+            dec = json.loads(val)
+            if isinstance(dec, str):
+                val = dec
+        except ValueError:
+            pass
+    return val or None
+
+
+def _cle_prompt(texte: str | None) -> str:
+    """Clé de rapprochement d'un prompt ``invoke_subagent`` et du message initial du sous-agent."""
+    return " ".join((texte or "").split())
+
+
+def _rattacher_par_prompt(enfants: dict[str, dict], invocations: list[dict], messages: dict[str, str | None]) -> None:
+    """Corrige les méta (TypeName, Role, Model) des enfants en rapprochant chaque prompt lancé du
+    message initial reçu par l'enfant (``sender=<parent> ... content=<prompt>``).
+
+    L'association par ordre (FIFO) se décale dès qu'un ``invoke_subagent`` n'a pas d'événement
+    « Created » (échec) ; le prompt, lui, est recopié tel quel dans le premier message de l'enfant.
+    Sans message initial ou sans prompt correspondant, l'association par ordre est conservée.
+    """
+    libres = [inv for inv in invocations if _cle_prompt(inv.get("prompt"))]
+    for cid, einfo in enfants.items():
+        message = _cle_prompt(messages.get(cid))
+        if not message:
+            continue
+        for inv in libres:
+            if message.startswith(_cle_prompt(inv["prompt"])[:200]):
+                einfo["type"], einfo["role"], einfo["model_tier"] = inv["type"], inv["role"], inv["model_tier"]
+                libres.remove(inv)
+                break
+
+
+def _lire_liens_antigravity(chemin: Path) -> dict:
+    """Extrait d'un ``transcript.jsonl`` le parent ``sender=``, les enfants lancés et les workspaces."""
+    info: dict = {"sender_parent": None, "enfants": {}, "workspaces": set(), "invocations": [], "message_initial": None}
+    try:
+        lignes = chemin.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return info
+    en_attente: list[dict] = []
+    for ligne in lignes:
+        if not ligne.strip():
+            continue
+        try:
+            obj = json.loads(ligne)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        typ = obj.get("type")
+        contenu = obj.get("content")
+        if typ == "PLANNER_RESPONSE":
+            for tc in obj.get("tool_calls") or []:
+                if isinstance(tc, dict) and tc.get("name") == "invoke_subagent":
+                    args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+                    appel = {
+                        "type": _arg_str(args, "TypeName"),
+                        "role": _arg_str(args, "Role"),
+                        "model_tier": _arg_str(args, "Model"),
+                        "prompt": _arg_str(args, "Prompt"),
+                    }
+                    en_attente.append(appel)
+                    info["invocations"].append(appel)
+        elif typ == "GENERIC" and isinstance(contenu, str) and "Created the following subagent:" in contenu:
+            m = ANTIGRAVITY_CREATED.search(contenu)
+            if m:
+                try:
+                    bloc = json.loads(m.group(1))
+                except ValueError:
+                    bloc = None
+                if isinstance(bloc, dict) and isinstance(bloc.get("conversationId"), str):
+                    cid = bloc["conversationId"]
+                    appel_meta = en_attente.pop(0) if en_attente else {}
+                    ws_enfant = set()
+                    for uri in bloc.get("workspaceUris") or []:
+                        p = _chemin_depuis_uri(uri)
+                        if p is not None:
+                            norm = _norm_chemin(p)
+                            ws_enfant.add(norm)
+                            info["workspaces"].add(norm)
+                    info["enfants"][cid] = {
+                        "type": appel_meta.get("type"),
+                        "role": appel_meta.get("role"),
+                        "model_tier": appel_meta.get("model_tier"),
+                        "workspaces": ws_enfant,
+                    }
+        elif typ == "SYSTEM_MESSAGE" and isinstance(contenu, str):
+            if info["sender_parent"] is None and obj.get("step_index") == 0:
+                ms = ANTIGRAVITY_SENDER.search(contenu)
+                if ms:
+                    info["sender_parent"] = ms.group(1)
+                    _, sep, reste = contenu.partition(" content=")
+                    if sep:
+                        info["message_initial"] = reste
+            for mw in ANTIGRAVITY_WF_AGENT.finditer(contenu):
+                tname, role, cid = mw.group(1).strip(), mw.group(2).strip(), mw.group(3)
+                existant = info["enfants"].setdefault(cid, {"type": None, "role": None, "model_tier": None, "workspaces": set()})
+                if not existant["type"]:
+                    existant["type"] = tname
+                if not existant["role"]:
+                    existant["role"] = role
+    return info
+
+
 def appels_antigravity(dossier_conv: Path) -> list[dict]:
     """Appels d'une conversation Antigravity : ``<conv>/.system_generated/logs/transcript.jsonl``.
 
@@ -1056,6 +1204,7 @@ def appels_antigravity(dossier_conv: Path) -> list[dict]:
                 "id": f"antigravity-{dossier_conv.name}-{step}",
                 "fam": famille_modele(modele),
                 "modele": modele,
+                "effort": extraire_effort_antigravity(modele),
                 "geo": None,
                 "source": "antigravity",
                 "ts": str(obj["created_at"]),
@@ -1070,21 +1219,126 @@ def appels_antigravity(dossier_conv: Path) -> list[dict]:
     return sorted(resultat, key=lambda a: instant(a["ts"]))
 
 
-def agents_antigravity(racine: Path, sessions: list[str] | None = None):
+def _workspaces_resumes_antigravity(racine: Path) -> dict[str, set[str]]:
+    """Workspaces de chaque conversation, lus dans ``conversation_summaries.db`` (voisin de ``brain``).
+
+    C'est la seule source qui couvre une conversation principale sans sous-agent : sa transcription
+    ne déclare pas de workspace. Base absente, illisible ou d'un autre schéma : dictionnaire vide.
+    """
+    base = racine.parent / "conversation_summaries.db"
+    if not base.is_file():
+        return {}
+    resultat: dict[str, set[str]] = defaultdict(set)
+    try:
+        connexion = sqlite3.connect(f"{base.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            lignes = connexion.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries").fetchall()
+        finally:
+            connexion.close()
+    except sqlite3.Error:
+        return {}
+    for cid, brut in lignes:
+        if not isinstance(cid, str) or not isinstance(brut, str):
+            continue
+        try:
+            uris = json.loads(brut)
+        except ValueError:
+            uris = [brut]
+        for uri in uris if isinstance(uris, list) else []:
+            chemin = _chemin_depuis_uri(uri)
+            if chemin is not None:
+                resultat[cid].add(_norm_chemin(chemin))
+    return dict(resultat)
+
+
+def agents_antigravity(racine: Path, sessions: list[str] | None = None, projet: Path | None = None):
     """Conversations Antigravity sous ``racine`` (défaut ``~/.gemini/antigravity/brain``).
 
-    Chaque conversation (principale ou sous-agent) ayant un ``transcript.jsonl`` produit une ligne
-    « MAIN », sans recopier de contenu de transcription dans la description.
+    Reconstruit l'arbre parent -> sous-agents (``invoke_subagent``, ``run_workflow`` et ``sender=``)
+    et rattache les workspaces déclarés pour permettre le filtrage ``--projet``.
     """
-    for dossier in sorted(p for p in racine.iterdir() if p.is_dir()):
-        session = dossier.name
-        if sessions and not any(session.startswith(s) for s in sessions):
-            continue
-        liste = appels_antigravity(dossier)
-        if not liste:
-            continue
+    dossiers = sorted(p for p in racine.iterdir() if p.is_dir())
+    convs: dict[str, tuple[Path, list[dict]]] = {}
+    liens_par_conv: dict[str, dict] = {}
+    for dossier in dossiers:
         chemin = dossier / ".system_generated" / "logs" / "transcript.jsonl"
-        yield session, "MAIN", chemin, {"agentType": "MAIN", "description": f"session {session[:8]} (Antigravity)", "spawnDepth": 0}, liste
+        if not chemin.is_file():
+            continue
+        liens_par_conv[dossier.name] = _lire_liens_antigravity(chemin)
+        liste = appels_antigravity(dossier)
+        if liste:
+            convs[dossier.name] = (chemin, liste)
+
+    parent_de: dict[str, str] = {}
+    meta_enfant: dict[str, dict] = {}
+    ws_par_conv: dict[str, set[str]] = defaultdict(set)
+    messages_initiaux = {cid: liens["message_initial"] for cid, liens in liens_par_conv.items()}
+    for cid, ws in _workspaces_resumes_antigravity(racine).items():
+        ws_par_conv[cid].update(ws)
+    for cid, liens in liens_par_conv.items():
+        ws_par_conv[cid].update(liens["workspaces"])
+        _rattacher_par_prompt(liens["enfants"], liens["invocations"], messages_initiaux)
+        for enfant_id, einfo in liens["enfants"].items():
+            if enfant_id != cid:
+                parent_de[enfant_id] = cid
+                meta_enfant[enfant_id] = einfo
+                ws_par_conv[enfant_id].update(einfo["workspaces"])
+    for cid, liens in liens_par_conv.items():
+        sp = liens["sender_parent"]
+        if sp and sp != cid and cid not in parent_de and sp in liens_par_conv:
+            parent_de[cid] = sp
+
+    def racine_et_profondeur(cid: str) -> tuple[str, int]:
+        courant, prof, vus = cid, 0, {cid}
+        while courant in parent_de and prof < 10:
+            p = parent_de[courant]
+            if p in vus:
+                break
+            vus.add(p)
+            courant, prof = p, prof + 1
+        return courant, prof
+
+    ws_par_racine: dict[str, set[str]] = defaultdict(set)
+    for cid in liens_par_conv:
+        r, _ = racine_et_profondeur(cid)
+        ws_par_racine[r].update(ws_par_conv[cid])
+
+    cible_projet = _norm_chemin(projet) if projet is not None else None
+    sans_workspace: set[str] = set()
+    for cid, (chemin, liste) in convs.items():
+        root, prof = racine_et_profondeur(cid)
+        if sessions and not any(root.startswith(s) or cid.startswith(s) for s in sessions):
+            continue
+        if cible_projet is not None and cible_projet not in ws_par_racine[root]:
+            if not ws_par_racine[root]:
+                sans_workspace.add(root)
+            continue
+        if prof == 0:
+            yield root, "MAIN", chemin, {
+                "agentType": "MAIN",
+                "description": f"session {cid[:8]} (Antigravity)",
+                "spawnDepth": 0,
+            }, liste
+        else:
+            p = parent_de[cid]
+            _, prof_p = racine_et_profondeur(p)
+            einfo = meta_enfant.get(cid, {})
+            tname = einfo.get("type") or "SUB"
+            role = einfo.get("role")
+            desc = f"{role} (Antigravity)" if role else f"agent {cid[:8]} (Antigravity)"
+            yield root, cid, chemin, {
+                "agentType": tname,
+                "parentAgentId": p if prof_p >= 1 else None,
+                "spawnDepth": prof,
+                "description": desc,
+            }, liste
+    if sans_workspace:
+        print(
+            f"Antigravity : {len(sans_workspace)} conversation(s) sans workspace connu "
+            "(ni conversation_summaries.db, ni sous-agent déclaré), exclue(s) par --projet : "
+            "relancer sans --projet pour les compter.",
+            file=sys.stderr,
+        )
 
 
 def mediane(valeurs):
@@ -1397,7 +1651,7 @@ def main() -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     analyseur = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    analyseur.add_argument("--projet", type=Path, default=Path.cwd(), help="dossier du dépôt (défaut : dossier courant)")
+    analyseur.add_argument("--projet", type=Path, default=None, help="dossier du dépôt (défaut : dossier courant)")
     analyseur.add_argument("--racine", type=Path, default=Path.home() / ".claude" / "projects")
     analyseur.add_argument("--session", nargs="*", help="préfixes des sessions à retenir (défaut : toutes)")
     analyseur.add_argument("--filtre", help="motif (regex, insensible à la casse) sur la description des agents")
@@ -1443,6 +1697,8 @@ def main() -> int:
         "de l'abonnement), impact indisponible",
     )
     options = analyseur.parse_args()
+    projet_explicite = options.projet is not None
+    options.projet = options.projet or Path.cwd()
     if options.codex is not None:
         if options.vibe is not None or options.antigravity is not None or options.opencode is not None:
             analyseur.error("--codex se lance seul (pas avec --vibe, --antigravity ni --opencode)")
@@ -1483,7 +1739,9 @@ def main() -> int:
             if liste:
                 retenus.append((session, ident, chemin, meta, liste))
     if options.antigravity is not None:
-        for session, ident, chemin, meta, liste in agents_antigravity(options.antigravity, options.session):
+        for session, ident, chemin, meta, liste in agents_antigravity(
+            options.antigravity, options.session, projet=options.projet if projet_explicite else None
+        ):
             if motif and not motif.search(str(meta.get("description", ""))):
                 continue
             if liste:
@@ -1524,6 +1782,7 @@ def main() -> int:
                 "description": description[:60],
                 "jour": liste[0]["ts"][:10],
                 "modele": "+".join(familles),
+                "effort": "+".join(sorted({a["effort"] for a in liste if a.get("effort")})),
                 "appels": len(liste),
                 "duree_min": round((instant(liste[-1]["ts"]) - instant(liste[0]["ts"])).total_seconds() / 60, 1),
                 "premier_ctx": ctxs[0],

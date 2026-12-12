@@ -1,0 +1,16 @@
+# Agent Cost Kit — règles Antigravity (voie légère + maîtrise des coûts)
+
+## Voie légère et contre-revue
+- **Lire `REVIEW.md` en priorité** : si `REVIEW.md` existe à la racine du dépôt, le lire avant toute analyse, spec ou revue de code et vérifier chacun de ses points.
+- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `second-avis` -> `reviewer` ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.
+- **Contre-revue froide** : vérifier les points d'accroche partagés, la concurrence/verrous, les tests exclus de la boucle rapide (`@pytest.mark.slow`, E2E) et l'hygiène des tests (pas de mocks de modules internes, pas d'oracle qui recalcule la formule du code). Séparer `Important`, `Nit` et `Pre-existing` avec preuves (`chemin:ligne`).
+
+## Routage des modèles, paliers et coûts (Antigravity)
+- **Paliers vérifiés** : `lookup` -> `Model="flash_lite"` ; `second-avis` -> `Model="flash"` ; `dev-story` -> `Model="flash"` (ou `"inherit"` si transverse/à risque) ; `reviewer` -> **`Model="inherit"`**.
+- **Ne pas utiliser `Model="pro"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion.
+- **Ne pas changer de modèle en cours de session** : un changement de modèle invalide 100 % du cache de la conversation.
+- **Pas d'imbrication** : un sous-agent ne lance jamais de sous-agent (verrouillé par ses `tools:`).
+- **Orchestration de story et parallélisme** : préférer `run_workflow` (skill `story-workflow`) à des `invoke_subagent` échelonnés qui réveillent et relisent tout le contexte parent à chaque retour.
+- **Worktrees sous Windows** : toujours créer les worktrees Git **hors du dépôt** (un dossier `_worktrees/` non suivi dans le dépôt casse `workspace="branch"` et `"share"`).
+- **Contexte court** : lire des extraits ciblés, déléguer les recherches/résumés de logs à `lookup`, sorties de tests courtes (`pytest -q --tb=short`), couper la session entre cadrage et implémentation.
+- **Mesure** : utiliser le skill `mesurer-couts` (`mesurer_couts.py --antigravity --projet .`) pour suivre le coût réel par arbre, rôle et niveau d'effort.

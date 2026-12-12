@@ -1,0 +1,245 @@
+"""Tests de la cible Antigravity générée par scripts/generer_cibles.py : schéma, agents, hook live, autonomie."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+RACINE = Path(__file__).resolve().parent.parent
+CIBLE = RACINE / "plugins" / "antigravity"
+sys.path.insert(0, str(RACINE / "scripts"))
+import generer_cibles as gc
+
+CLES_PLUGIN_AUTORISEES = {
+    "name",
+    "displayName",
+    "version",
+    "description",
+    "author",
+    "homepage",
+    "repository",
+    "logo",
+    "suggestedPrompts",
+    "disabled",
+}
+OUTILS_IMBRICATION = {"invoke_subagent", "define_subagent", "run_workflow", "swarm"}
+
+
+def test_cible_antigravity_synchronisee():
+    assert gc.verifier(CIBLE) == []
+
+
+def test_manifest_plugin_json_strict():
+    claude = json.loads((RACINE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    ag = json.loads((CIBLE / "plugin.json").read_text(encoding="utf-8"))
+    assert set(ag) <= CLES_PLUGIN_AUTORISEES
+    assert ag["name"] == "agent-cost-kit"
+    assert ag["version"] == claude["version"]
+    assert 1 <= len(ag["suggestedPrompts"]) <= 3
+    assert all(isinstance(p, str) and p.strip() for p in ag["suggestedPrompts"])
+
+
+@pytest.mark.parametrize("nom,lecture_seule", [
+    ("dev-story", False),
+    ("reviewer", False),
+    ("second-avis", True),
+    ("lookup", True),
+])
+def test_agents_antigravity_frontmatter_et_anti_imbrication(nom, lecture_seule):
+    texte = (CIBLE / "agents" / f"{nom}.md").read_text(encoding="utf-8")
+    assert texte.startswith("---\n")
+    entete, corps = texte[4:].split("\n---\n", 1)
+    assert f"name: {nom}" in entete
+    assert "subagent: true" in entete
+    assert "mainAgent: false" in entete
+    assert not re.search(r"^(model|effort):", entete, re.M)
+    outils = set(re.findall(r"^\s*-\s+([\w-]+)\s*$", entete, re.M))
+    assert outils, f"tools absent pour {nom}"
+    assert outils.isdisjoint(OUTILS_IMBRICATION)
+    if lecture_seule:
+        assert "edit_file" not in outils and "write_file" not in outils
+    else:
+        assert {"read_file", "edit_file", "write_file", "run_command"} <= outils
+    if nom in ("dev-story", "reviewer", "second-avis"):
+        assert "REVIEW.md" in corps
+
+
+def test_rules_agents_md_plafond_et_voie_legere():
+    brut = (CIBLE / "rules" / "AGENTS.md").read_bytes()
+    assert len(brut) < 24_000
+    texte = brut.decode("utf-8")
+    assert not texte.startswith("---\n")
+    for attendu in ("REVIEW.md", "@pytest.mark.slow", "Important", "flash_lite", 'Model="inherit"', 'Model="pro"', "run_workflow"):
+        assert attendu in texte
+
+
+def test_skills_antigravity_frontmatter_et_proprete():
+    dossiers = sorted(p for p in (CIBLE / "skills").iterdir() if p.is_dir())
+    assert {d.name for d in dossiers} == {"orienter", "audit-derive", "mesurer-couts", "avancement-run", "story-workflow"}
+    for d in dossiers:
+        texte = (d / "SKILL.md").read_text(encoding="utf-8")
+        assert texte.startswith("---\n")
+        entete, corps = texte[4:].split("\n---\n", 1)
+        assert f"name: {d.name}" in entete
+        assert "description:" in entete
+        assert "${CLAUDE_PLUGIN_ROOT}" not in texte
+        assert "$ARGUMENTS" not in texte
+        assert corps.strip()
+
+
+def test_hooks_desactive_et_execution_cout_live(tmp_path):
+    assert not (CIBLE / "hooks.json").exists()
+
+    transcript = tmp_path / "transcript_full.jsonl"
+    transcript.write_text(
+        json.dumps({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "model": "gemini-3.5-flash-lite",
+            "input_tokens": 1_000_000,
+            "cache_read_tokens": 2_000_000,
+            "output_tokens": 100_000,
+        }) + "\n",
+        encoding="utf-8",
+    )
+    art_dir = tmp_path / "artifacts"
+    hook = CIBLE / "hooks" / "cout_live.py"
+    payload = {
+        "hookEventName": "PostInvocation",
+        "conversationId": "root-1",
+        "rootConversationId": "root-1",
+        "transcriptPath": str(transcript),
+        "artifactDirectoryPath": str(art_dir),
+    }
+
+    # 1er passage : injecte user_markdown (0 token modèle) en JSON ASCII strict, coût exact 0.61 $.
+    r1 = subprocess.run([sys.executable, str(hook)], input=json.dumps(payload), capture_output=True, text=True, check=True)
+    assert r1.stdout.isascii()
+    out1 = json.loads(r1.stdout)
+    assert set(out1) == {"injectSteps"}
+    assert len(out1["injectSteps"]) == 1
+    msg = out1["injectSteps"][0]["systemMessage"]
+    assert msg["systemMessage"] == ""
+    md = msg["metadata"]["user_markdown"]
+    assert "0.61 $" in md and "1 appels" in md and "gemini-3.5-flash-lite" in md
+
+    # 2e passage sans nouvel appel : anti-doublon -> rien injecté.
+    r2 = subprocess.run([sys.executable, str(hook)], input=json.dumps(payload), capture_output=True, text=True, check=True)
+    assert json.loads(r2.stdout) == {}
+
+    # PreInvocation en milieu de tour (invocationNum > 0) : silence.
+    pre_mid = {**payload, "hookEventName": "PreInvocation", "invocationNum": 2}
+    r_mid = subprocess.run([sys.executable, str(hook)], input=json.dumps(pre_mid), capture_output=True, text=True, check=True)
+    assert json.loads(r_mid.stdout) == {}
+
+    # Sous-agent (rootConversationId != conversationId) : silence.
+    sub_payload = {**payload, "conversationId": "child-1"}
+    r3 = subprocess.run([sys.executable, str(hook)], input=json.dumps(sub_payload), capture_output=True, text=True, check=True)
+    assert json.loads(r3.stdout) == {}
+
+    # Stdin invalide : échoue ouvert sans erreur.
+    r4 = subprocess.run([sys.executable, str(hook)], input="{invalide", capture_output=True, text=True, check=True)
+    assert json.loads(r4.stdout) == {}
+
+
+def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
+    dest = tmp_path / "agent-cost-kit"
+    gc.installer_local(dest, CIBLE)
+    assert (dest / "plugin.json").is_file()
+    assert (dest / "donnees" / "tarifs.json").is_file()
+
+    # Le script embarqué fonctionne hors dépôt en utilisant son propre donnees/tarifs.json.
+    brain = tmp_path / "brain"
+    logs = brain / "conv-1" / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "transcript.jsonl").write_text(
+        json.dumps({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-10T10:00:00Z",
+            "model": "gemini-4-neon-medium",
+            "input_tokens": 1000,
+            "cache_read_tokens": 0,
+            "output_tokens": 100,
+        }) + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(dest / "scripts" / "mesurer_couts.py"),
+            "--racine",
+            str(tmp_path / "claude-absent"),
+            "--antigravity",
+            str(brain),
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Total :" in res.stdout and (out / "resume.md").is_file()
+
+
+def _jouer_story_chain(reponses: dict[str, list[dict]]) -> list[str]:
+    """Exécute workflows/story_chain.py avec des doublures des primitives run_workflow d'Antigravity."""
+    import asyncio
+    import textwrap
+
+    source = (CIBLE / "workflows" / "story_chain.py").read_text(encoding="utf-8")
+    journal: list[str] = []
+
+    async def agent(prompt, *, schema, role, type_name, workspace, model):
+        return reponses[type_name].pop(0)
+
+    espace = {
+        "args": {"story": "S", "worktree": "W", "max_passes": 3},
+        "agent": agent,
+        "phase": lambda *a: None,
+        "log": lambda *a: journal.append(" ".join(str(x) for x in a)),
+    }
+    exec("async def _wf():\n" + textwrap.indent(source, "    "), espace)  # noqa: S102 - script généré du dépôt
+    asyncio.run(espace["_wf"]())
+    return journal
+
+
+def test_story_chain_signale_les_important_restants():
+    dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
+    avis = {"constats": ["c1"]}
+    # Passe 1 corrige un Important, en reste un ; passe 2 ne corrige rien : arrêt, arbitrage requis.
+    journal = _jouer_story_chain({
+        "dev-story": [dev],
+        "second-avis": [avis],
+        "reviewer": [
+            {"important_corriges": 1, "important_restants": 1, "sha_final": "s1", "resume": ""},
+            {"important_corriges": 0, "important_restants": 1, "sha_final": "s2", "resume": ""},
+        ],
+    })
+    assert "1 constat(s) Important restant(s)" in journal[-1] and journal[-1].endswith("s2")
+    journal_ok = _jouer_story_chain({
+        "dev-story": [dev],
+        "second-avis": [avis],
+        "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+    })
+    assert "aucun Important restant" in journal_ok[-1]
+
+
+def test_cout_live_echoue_ouvert_sur_compteur_non_entier(tmp_path):
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(
+        json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-4-neon-medium", "input_tokens": "1 200"}) + "\n",
+        encoding="utf-8",
+    )
+    payload = {"hookEventName": "PostInvocation", "transcriptPath": str(transcript)}
+    r = subprocess.run(
+        [sys.executable, str(CIBLE / "hooks" / "cout_live.py")],
+        input=json.dumps(payload), capture_output=True, text=True, check=True,
+    )
+    assert json.loads(r.stdout) == {}
