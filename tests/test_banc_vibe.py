@@ -9,6 +9,7 @@ MARQUEUR = "indications, pas preuves"
 MODELES = ["mistral-large-4-0", "zai-glm-5-3", "zai-glm-5-3-flash", "deepseek-v4-1-flash-1017"]
 ROLES = ["dev-story", "reviewer", "second-avis", "lookup"]
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+LIGNE_CELLULE = re.compile(r"^\|\s*(\d)\s*\|\s*(titulaire|candidate)\s*\|")
 
 
 def lire() -> str:
@@ -49,12 +50,15 @@ def test_oracles_dates_et_avant_resultats():
         "la section des oracles doit précéder la section Résultats"
 
 
-def test_resultats_vides_sans_tableau_de_scores():
+def test_resultats_porte_le_marqueur_et_une_ligne_par_cellule():
     resultats = section(lire(), r"Résultats")
-    assert MARQUEUR in resultats
-    assert re.search(r"(?i)aucun run", resultats), "la mention « aucun run joué » manque dans Résultats"
-    lignes_tableau = [l for l in resultats.splitlines() if l.lstrip().startswith("|")]
-    assert not lignes_tableau, f"tableau de scores présent dans Résultats avant tout run : {lignes_tableau}"
+    assert MARQUEUR in resultats, "Résultats doit porter le marqueur « indications, pas preuves »"
+    lignes = [l for l in resultats.splitlines() if LIGNE_CELLULE.match(l)]
+    assert lignes, "aucune ligne de cellule jouée (| duel | titulaire|candidate | …) dans Résultats"
+    couples = [LIGNE_CELLULE.match(l).groups() for l in lignes]
+    assert len(set(couples)) == len(couples), f"deux lignes pour la même cellule : {couples}"
+    for ligne in lignes:
+        assert re.search(r"\|\s*(vert|rouge)\s*\|", ligne), f"oracle absent de la ligne : {ligne[:60]}"
 
 
 def test_critere_duel2_appuye_sur_fiches_et_contre_revue_independante():

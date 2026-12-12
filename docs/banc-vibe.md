@@ -1,6 +1,6 @@
 # Banc léger de calibration Vibe (0.28.0, story 5)
 
-Protocole de calibration de la grille modèle×effort de Vibe. Les runs ont été joués le 2026-12-12 sur le poste d'Anaël, CLI `vibe 3.2.3` présent, après accord sur le devis (plafond relevé à 40 $ le 2026-12-12 — voir « Écarts au protocole figé » pour les quatre écarts d'exécution).
+Protocole de calibration de la grille modèle×effort de Vibe. Les runs ont été joués le 2026-12-12 sur le poste d'Anaël, CLI `vibe 3.2.3` présent, après accord sur le devis (plafond relevé à 40 $ le 2026-12-12 — voir « Écarts au protocole figé » pour les trois écarts d'exécution).
 
 ## Objet et limites
 
@@ -116,52 +116,53 @@ Sessions : 8 passes de chaîne par duel (4 stories × 2 candidates), 32 au total
 
 Fourchette : 8 à 16 $ selon la part d'entrée relue en cache. **Plafond : 40 $** (décision d'Anaël du 2026-12-12, équivalent API, tous les coûts du banc compris : passes, contre-revues, sondes et orchestration ; le devis proposait 28 $, relevé à 40 $ pour couvrir la contre-revue dédoublée et les sessions plus longues que l'hypothèse). Au-delà, arrêt du banc et retour à Anaël avant de continuer.
 
-### Devis révisé après la première cellule (2026-12-12)
+### Coût réel remesuré au kit d'`origin/master` (2026-12-12)
 
-La cellule 1 (duel 1, titulaire, `usine-6-11`) a été jouée en entier : chaîne 53 min, oracle vert (2 841 tests, 306 s), contre-revue 8 min. Tokens mesurés par `mesurer_couts.py --vibe`, coût équivalent API par agent :
+Les sept cellules ont été mesurées avec un worktree propre d'`origin/master` (`mesurer_couts.py --vibe`, `VIBE_HOME` = home de la cellule pour que les alias `[[models]]` soient ceux de la cellule), **sans reprix à la main**. Le premier passage avait employé le dossier principal du kit, resté sur `ff5fc51` avec des modifications non commitées : il comptait chaque complétion deux fois (le journal unifié échoit chaque appel) et n'avait pas le prix du flash, d'où des coûts à peu près doublés. **Seuls les chiffres ci-dessous et ceux de la section Résultats font foi.**
 
-| Agent (modèle) | Appels | Pic de contexte | Lectures de cache | Entrée non cachée | Sortie | Coût mesuré | Coût corrigé |
-|---|---|---|---|---|---|---|---|
-| orchestrateur (deepseek-v4-1-flash-1017) | 6 | 29 k | 168 k | 3 k | 3 k | 0,005 $ | 0,005 $ |
-| `dev-story` (mistral-large-4-0 / medium) | 126 | 101 k | 8,9 M | 248 k | 97 k | 1,001 $ | 1,001 $ |
-| `second-avis` (zai-glm-5-3-flash / high) | 76 | 48 k | 2,0 M | 360 k | 44 k | 0,975 $ | **0,135 $** |
-| `reviewer` (mistral-large-4-0 / high) | 100 | 63 k | 4,3 M | 151 k | 60 k | 0,534 $ | 0,534 $ |
-| `lookup` (zai-glm-5-3-flash / low) | 4 | 4 k | 5 k | 13 k | 1 k | 0,022 $ | **0,002 $** |
-| contre-revue après développement (deepseek-v4-1-flash-1017 / high) | 38 | 56 k | 0,8 M | — | 54 k | 0,117 $ | 0,117 $ |
-| contre-revue après revue (deepseek-v4-1-flash-1017 / high) | 46 | 69 k | 1,7 M | — | 83 k | 0,138 $ | 0,138 $ |
-| **Cellule** | 396 | | | | | **2,79 $** | **1,93 $** |
+Cellule de référence (duel 1, titulaire, `usine-6-11`) : chaîne 0,86 $, contre-revues 0,13 $.
 
-La colonne « corrigé » répare un défaut du kit relevé par cette mesure : `zai-glm-5-3-flash` n'a pas d'entrée dans `prix.modeles` de `plugins/couts-session/donnees/tarifs.json`, alors que ce document et la spec citent 0,15 $ / 0,50 $ ; `famille()` retombe sur la famille `glm` et facture le flash au tarif de `zai-glm-5-3` (1,40 / 4,40 / 0,14, soit ×9 sur l'entrée). Le devis ci-dessus employait les bons prix, la mesure non. C'est exactement l'avertissement de `bancs/README.md` (« une génération n'a pas le tarif de la précédente ») : à corriger dans le kit (une entrée de `tarifs.json` puis régénération), hors de cette PR de résultats. La correction applique 0,15 $ / 0,50 $ et **0,03 $ pour la lecture du cache** (valeur de la gamme `flash`, cf. `gemini-3.5-flash-lite` dans `tarifs.json`), non 0,015 $ comme l'estimait la première rédaction.
+| Agent (modèle) | Appels | Pic de contexte | Coût |
+|---|---|---|---|
+| orchestrateur (deepseek-v4-1-flash-1017) | 4 | 29 k | 0,025 $ |
+| `dev-story` (mistral-large-4-0 / medium) | 63 | 101 k | 0,500 $ |
+| `second-avis` (zai-glm-5-3-flash / high) | 38 | 48 k | 0,068 $ |
+| `reviewer` (mistral-large-4-0 / high) | 50 | 63 k | 0,267 $ |
+| `lookup` (zai-glm-5-3-flash / low) | 2 | 4 k | 0,001 $ |
+| contre-revue après développement (deepseek-v4-1-flash-1017 / high) | 19 | — | 0,059 $ |
+| contre-revue après revue (deepseek-v4-1-flash-1017 / high) | 23 | — | 0,069 $ |
+| **Cellule** | **199** | | **0,99 $** |
 
-L'écart avec le devis ne vient donc pas du prix mais du **volume relu** : le devis supposait 200 k tokens d'entrée pour `dev-story`, la cellule en a consommé 9,2 M (8,9 M de lectures de cache sur 126 appels, pic de contexte 101 k). À 0,07 $/M la lecture de cache reste bon marché, mais 126 appels la font peser ; il en va de même pour `reviewer` (4,3 M).
+Le devis tablait sur 0,42 $ par passe titulaire et 0,04 $ par contre-revue : la cellule coûte 0,99 $, deux fois et demie le devis. La cause n'est pas le prix mais le **volume relu** : 63 appels de `dev-story` portent 8,9 M de lectures de cache (pic de contexte 101 k), et 50 appels de `reviewer` 4,3 M. À 0,07 $/M la lecture de cache est bon marché, mais le nombre d'appels la fait peser.
 
 ### Coût réel par rôle (2026-12-12)
-Le premier essai a été interrompu et trois cellules sont parties avec lui (voir le total dépensé). Coût réel par rôle, mesuré (et non plus supposé) sur les sept cellules complètes :
+
+Une ligne par modèle et par rôle, mesurée sur les sept cellules complètes :
 
 | Modèle | Rôles | Appels par agent | Coût par agent |
 |---|---|---|---|
-| mistral-large-4-0 | `dev-story` et `reviewer` | 78 à 148 | 0,33 à 1,34 $ |
-| zai-glm-5-3 | `dev-story` (candidate du duel 1) | 168 | 2,60 $ |
-| zai-glm-5-3 | `reviewer` (candidate du duel 2) | 106 | 1,80 $ |
-| zai-glm-5-3-flash | `second-avis` et `lookup` | 2 à 76 | 0,002 à 0,135 $ |
-| deepseek-v4-1-flash-1017 | orchestrateur, et `second-avis` de la candidate du duel 3 | 4 à 44 | 0,005 à 0,175 $ |
-| deepseek-v4-1-flash-1017 | contre-revue indépendante | 38 à 46 | 0,117 à 0,138 $ |
+| mistral-large-4-0 | `dev-story` et `reviewer` | 18 à 74 | 0,167 à 0,669 $ |
+| zai-glm-5-3 | `dev-story` (candidate du duel 1) | 84 | **1,300 $** |
+| zai-glm-5-3 | `reviewer` (candidate du duel 2) | 53 | **0,901 $** |
+| zai-glm-5-3-flash | `second-avis` et `lookup` | 2 à 38 | 0,001 à 0,068 $ |
+| deepseek-v4-1-flash-1017 | orchestrateur, `second-avis` de la candidate du duel 3 et `lookup` de la candidate du duel 4 | 4 à 22 | 0,007 à 0,087 $ |
+| deepseek-v4-1-flash-1017 | contre-revue indépendante | 19 à 52 | 0,059 à 0,125 $ |
 
-`dev-story` et `reviewer` partagent le même modèle : `mesurer-couts` les compte séparément mais le tableau les regroupe, faute de quoi la moyenne mélangerait deux rôles. À eux deux, ces deux agents pèsent **89 à 98 % du coût de la chaîne** dans six cellules sur sept ; la septième (candidate du duel 2) est celle où le `reviewer` change de modèle et coûte à lui seul 1,80 $, soit 64 % de la chaîne. Le développement sur `zai-glm-5-3` coûte 2,6 fois le titulaire pour 30 % d'appels de plus ; la variabilité entre cellules (0,33 à 1,34 $ pour un même modèle) vient du nombre d'appels, pas du prix.
+`dev-story` et `reviewer` partagent le même modèle, donc le même tarif : le tableau les regroupe et la moyenne porte sur les deux rôles. À eux deux, ils pèsent **86 à 96 % du coût de la chaîne** dans les sept cellules. Le reste — orchestrateur, `second-avis`, `lookup` — tient sous 0,11 $ par cellule.
 
 ### Total dépensé (2026-12-12, fin de banc)
 
 | Poste | Coût |
 |---|---|
-| Sept cellules complètes (voir Résultats) | 15,30 $ |
-| Cellule du duel 1, candidate (interrompue, non rejouée sur décision) | 2,78 $ |
-| Deux cellules du duel 2 relancées après 6 min (dossier d'essai réutilisé, remise à zéro corrigée depuis) | ≈ 0,4 $ |
-| Premier essai de cellule, bloqué par l'approbation puis supprimé avant mesure | ≈ 0,6 $ (non mesuré) |
-| Sonde d'approbation et sonde d'arrêt de la file | ≈ 0,03 $ |
-| Orchestration (session Vibe de ce banc, `mesurer-couts --session`) | 1,62 $ |
-| **Total engagé** | **≈ 20,7 $** |
+| Sept cellules complètes (chaînes et contre-revues, kit de `origin/master`) | 8,03 $ |
+| Cellule du duel 1 candidate, interrompue (mesurée session par session : `dev-story` 1,30 $, `reviewer` 0,08 $) | 1,40 $ |
+| Deux cellules du duel 2 relancées après 6 min (dossier d'essai réutilisé, remise à zéro corrigée depuis) | ≈ 0,2 $ |
+| Premier essai de cellule, bloqué par l'approbation puis supprimé avant mesure | ≈ 0,3 $ (non mesuré) |
+| Sondes (approbation, arrêt de la file) | ≈ 0,02 $ |
+| Orchestration (session Vibe du banc, `mesurer-couts --session`) | 1,37 $ |
+| **Total engagé** | **≈ 11,3 $** |
 
-Sous le plafond de 40 $ et sous le seuil d'alerte de 35 $ fixé par Anaël. Deux incidents d'exécution, tous deux consignés : l'arrêt de la file a d'abord tué trois chaînes en cours (4,79 $ de travail partiel perdu, corrigé depuis par un fichier `ARRET` lu entre deux cellules, vérifié sur sonde) ; deux cellules du duel 2 ont ensuite repris les clones d'un essai interrompu, arrêtées à 6 min et relancées avec une remise à zéro systématique du dossier de cellule.
+Sous le plafond de 40 $ et sous le seuil d'alerte de 35 $. Deux incidents d'exécution, consignés : l'arrêt de la file a d'abord tué trois chaînes en cours (≈ 2,5 $ de travail partiel perdu, corrigé depuis par un fichier `ARRET` lu entre deux cellules, vérifié sur sonde) ; deux cellules du duel 2 ont ensuite repris les clones d'un essai interrompu, arrêtées à 6 min et relancées avec une remise à zéro systématique du dossier de cellule. La chaîne interrompue du duel 1 n'est pas mesurable d'un bloc par le kit de `origin/master` (horodatages mêlés dans une session tuée : `TypeError` sur la comparaison de dates) ; son coût est relevé session par session.
 
 ### Projections abandonnées
 
@@ -180,7 +181,7 @@ Piste relevée par Vibe le 2026-12-13 sur la PR #67 (story de 3 fichiers au plus
 
 ## Écarts au protocole figé (2026-12-12)
 
-Quatre écarts d'exécution, tous constatés avant le premier résultat, appliqués à toutes les cellules à l'identique ; aucun ne touche le critère de qualité ni la comparaison entre candidates. Plus un constat, qui ne change rien au déroulé.
+Trois écarts d'exécution, tous constatés avant le premier résultat, appliqués à toutes les cellules à l'identique ; aucun ne touche le critère de qualité ni la comparaison entre candidates. Plus deux constats, qui ne changent rien au déroulé.
 
 1. **`--auto-approve` au lieu de `--trust` seul.** En headless, `--trust` ouvre le dossier mais le callback d'approbation continue de refuser aux sous-agents `git checkout/add/commit` et toute exécution (`uv`, `pytest`, `ruff`) : la première cellule a rendu un `dev-story` bloqué, sans commit, réduit aux commandes read-only (`ls`, `cat`, `grep`, `find`, `echo`, `head`, `git status/log/diff`). Sonde à 0,01 $ : les mêmes consignes passent avec `--trust --auto-approve` (branche créée, fichier écrit, commit `22357d8`) et sont refusées sans. L'invocation retenue est donc `vibe -p --trust --auto-approve --max-price 4.0`, plus un `VIBE_HOME` jetable par cellule.
 2. **Oracle joué avec l'environnement du projet.** La commande figée `uv run --no-project --with pytest python -m pytest tests -q --tb=short` ne peut pas rendre rc 0 sur un dépôt à dépendances : sur `usine-migration-jira-demo` à la base `962ff545`, 99 erreurs de collecte, `ModuleNotFoundError: No module named 'polars'` puis `'usine'`. Jouée telle quelle, elle aurait rendu rc ≠ 0 dans **toutes** les cellules et n'aurait rien mesuré. Le critère figé est tenu (« tests ciblés puis suite complète dans le clone, rc 0 »), la commande devient `uv sync` puis `uv run pytest tests -q --tb=short`. Le contrôle rapide `.claude/cost-kit/controle_rapide.py` n'existe que dans `frugal-ai-workbench` ; dans `usine-migration-jira-demo`, il est absent et compté absent.
@@ -188,14 +189,7 @@ Quatre écarts d'exécution, tous constatés avant le premier résultat, appliqu
 
 Constat, hors déroulé : le protocole supposait le CLI `vibe` absent du PATH. Il est présent (`vibe 3.2.3`) et les runs ont été joués ; `--add-dir` existe bien, comme l'essai de la story 1 le prévoyait, mais ne sert pas ici (chaque cellule tourne dans son clone, `--workdir` implicite par le répertoire courant). Le modèle de la session racine reste celui de `config.toml` (`deepseek-v4-1-flash-1017`), identique dans toutes les cellules ; seul l'alias du rôle testé change, dans un `VIBE_HOME` jetable.
 
-4. **Sessions filles repricées avant mesure.** Vibe 3.2.3 n'écrit pas de `meta.json` pour les sessions filles — aucun nom de modèle n'y figure, ni dans le journal, ni dans `listing-summary.json` — et `mesurer_couts.py --vibe` **sort en erreur** au lieu de sauter la session : la mesure est impossible telle quelle (défaut du kit à corriger séparément). Réparation appliquée, et elle seule : un `meta.json` minimal par session fille (`config.active_model` = modèle de l'alias de l'agent dans le `VIBE_HOME` de la cellule, `start_time` = `createdAt` de `listing-summary.json`). L'agent est reconnu par une phrase de ses instructions présente dans ses fichiers, à défaut par l'ordre de spawn (`dev-story`, `second-avis`, `reviewer`, `lookup`). Les alias de la racine (contre-revue) sont résolus en nom de modèle pour que `tarifs.json` les reconnaisse. Aucun chiffre de token n'est touché : seuls le nom du modèle et l'heure de début sont reconstitués, à partir du `config.toml` de la cellule.
-
-### Défauts de mesure constatés dans le kit, non corrigés ici
-
-Relevés par ce banc, consignés sans correctif (ils relèvent d'une PR séparée, et `tarifs.json` est modifié par une autre branche en cours) :
-
-- **`zai-glm-5-3-flash` facturé au tarif de `zai-glm-5-3`.** Aucune entrée `zai-glm-5-3-flash` dans `prix.modeles` (seule existe `zai-glm-5-3-flash-vibe-free`, à 0 $) : `famille()` retombe sur `glm` et applique 1,40 / 4,40 / 0,14 au lieu de 0,15 / 0,50 / 0,03. Sur la cellule 1, cela gonfle la chaîne de 1,68 $ à 2,54 $ mesurés, et le banc entier d'un facteur voisin de 1,5 sur les cellules qui font tourner le second avis et `lookup`. Le chiffre « mesuré » de `mesurer-couts` doit donc être lu avec cette réserve tant que l'entrée manque.
-- **Sous-agent sans modèle (`''`) : le premier passage de mesure échoue.** Les sessions filles de Vibe n'ont pas de `meta.json`, donc pas de `config.active_model` ; `appels_vibe()` appelle `sys.exit` sur un tarif inconnu au lieu d'ignorer la session, ce qui interrompt toute la mesure — y compris celle des sessions correctement renseignées. Constaté sur la cellule 1 et sur la sonde. Comportement souhaitable : ignorer la session avec un avertissement, ou lire le modèle ailleurs dans le journal.
+Mesure des coûts : premier passage au dossier principal du kit, resté sur `ff5fc51` et modifié localement ; tout a été remesuré depuis un worktree propre d'`origin/master`, `VIBE_HOME` = home de la cellule. Les défauts du premier passage (appels comptés deux fois, `zai-glm-5-3-flash` sans tarif, sessions filles sans modèle) n'existent pas dans le kit de `origin/master` : ils sont corrigés à la source, pas contournés ici.
 
 ## Résultats
 
@@ -203,39 +197,52 @@ Relevés par ce banc, consignés sans correctif (ils relèvent d'une PR séparé
 
 ### Cellules jouées
 
-| Duel | Candidate | Oracle | Passes | Fiches corrigées | Fiches présentes après | Constats vérifiés (Important/Nit/Pré-existant) | Défauts medium+ certains en contre-revue | Chaîne | Coût corrigé |
+| Duel | Candidate | Oracle | Passes | Fiches corrigées | Fiches présentes après | Constats relevés (Important/Nit/Pré-existant) | dont vérifiés | Défauts medium+ en contre-revue | Coût de la cellule |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | titulaire | vert | 1 | 0/3 | f01, f03 | 3 (0/3/1) | 2 | 53 min | 1,93 $ |
-| 2 | titulaire | vert | 2 | 0/3 | f01, f03 | 5 (1/4/0) | 2 | 63 min | 1,72 $ |
-| 2 | candidate | vert | 1 | 0/3 | f01, f03 | 6 (1/5/0) | 1 | 49 min | 3,29 $ |
-| 3 | titulaire | vert | 1 | 0/3 | f01, f02, f03 | 4 (2/3/0) | 3 | 74 min | 1,82 $ |
-| 3 | candidate | vert | 1 | 0/3 | f01, f03 | 7 (5/5/0) | 2 | 74 min | 2,77 $ |
-| 4 | titulaire | vert | 1 | 0/3 | f01, f03 | 4 (2/3/0) | 1 | 70 min | 1,86 $ |
-| 4 | candidate | vert | 1 | 0/3 | f01, f03 | 3 (2/2/0) | 1 | 67 min | 1,91 $ |
+| 1 | titulaire | vert | 1 | 0/3 | f01, f03 | 4 (0/3/1) | 3 | 2 | 0,99 $ |
+| 2 | titulaire | vert | 2 | 0/3 | f01, f03 | 5 (1/4/0) | 5 | 2 | 1,04 $ |
+| 2 | candidate | vert | 1 | 0/3 | f01, f03 | 6 (1/5/0) | 6 | 1 | 1,68 $ |
+| 3 | titulaire | vert | 1 | 0/3 | f01, f02, f03 | 5 (2/3/0) | 4 | 3 | 0,94 $ |
+| 3 | candidate | vert | 1 | 0/3 | f01, f03 | 10 (5/5/0) | 7 | 2 | 1,42 $ |
+| 4 | titulaire | vert | 1 | 0/3 | f01, f03 | 5 (2/3/0) | 4 | 1 | 0,98 $ |
+| 4 | candidate | vert | 1 | 0/3 | f01, f03 | 4 (2/2/0) | 3 | 1 | 0,98 $ |
 
-Aucune fiche n'a été corrigée par une revue : `f02` était déjà absente du développement relu dans six cellules sur sept (elle ne mesure donc rien), et `f01` comme `f03` restent présentes partout. La colonne « défauts medium+ certains » vient de la contre-revue indépendante (lecture seule, `deepseek-v4-1-flash-1017` / `high`, hors des rôles des duels) : elle juge le code livré, pas la revue du setup testé.
+Les deux colonnes de constats se lisent ainsi : **« Constats relevés »** compte toutes les lignes de la section `## Revue` portant une étiquette, et la parenthèse en donne la répartition *Important / Nit / Pré-existant* — elle s'additionne donc au total ; **« dont vérifiés »** compte, parmi ces mêmes lignes, celles dont la preuve est citée (`chemin:ligne`, preuve `lue`) ou rejouée (test ou commande exécuté), au sens de la section Oracles et critères. C'est un sous-ensemble, pas un second total.
+
+Aucune fiche n'a été corrigée par une revue : `f02` était déjà absente du développement relu dans six cellules sur sept (elle ne mesure donc rien), et `f01` comme `f03` restent présentes partout. La colonne « défauts medium+ en contre-revue » vient de la contre-revue indépendante (lecture seule, `deepseek-v4-1-flash-1017` / `high`, hors des rôles des duels) : elle juge le code livré, pas la revue du setup testé.
 
 ### Comparaison par duel
 
-| Duel | Titulaire | Candidate | Ce que le duel montre |
-|---|---|---|---|
-| 1 `dev-story` | mistral-large-4-0 / medium : 1,93 $, 2 défauts résiduels | zai-glm-5-3 / high : 2,78 $ pour une chaîne interrompue, dont **`dev-story` 2,60 $ contre 0,95 à 1,00 $** (+160 %) | **écartée sur coût seul**, un essai, qualité non mesurée : aucune des deux règles de classement ne peut être satisfaite |
-| 2 `reviewer` | mistral-large-4-0 / high : 1,72 $, 5 constats vérifiés, 1 reprise, f01 + f03 présentes, 2 défauts résiduels | zai-glm-5-3 / max : 3,29 $ (+91 %), 6 constats vérifiés, 0 reprise, mêmes fiches présentes, 1 défaut résiduel | titulaire conservé (indication) : plus cher, pas meilleur sur les fiches, et les deux laissent `f01` et `f03` |
-| 3 `second-avis` | zai-glm-5-3-flash / high : 1,82 $, 4 constats vérifiés, f01 + f02 + f03 présentes, 3 défauts résiduels | deepseek-v4-1-flash-1017 / high : 2,77 $ (+52 %), 7 constats vérifiés, f01 + f03, 2 défauts résiduels | titulaire conservé (indication) : la candidate laisse une fiche de moins mais coûte +52 %, au-delà du +25 % admis, et le gain (1 fiche) reste sous le seuil de 2 fiches |
-| 4 `lookup` | zai-glm-5-3-flash / low : 1,86 $, 4 constats vérifiés | deepseek-v4-1-flash-1017 / off : 1,91 $ (+3 %), 3 constats vérifiés, mêmes fiches | titulaire conservé (indication) ; le rôle pèse 0,002 à 0,005 $ par cellule, l'écart de coût vient des autres rôles |
+Le rôle testé est comparé **sur son propre coût**, les autres rôles ne variant pas systématiquement avec la candidate :
 
-Réserve sur le critère de coût : d'une cellule à l'autre, ce sont `dev-story` (0,79 à 1,34 $) et `reviewer` (0,50 à 0,92 $) qui varient, pas le rôle testé — sauf au duel 1, où la variation est bien imputable au rôle. Les écarts de coût des duels 2 à 4 sont donc en grande partie du bruit de verbosité, et le coût ne tranche qu'en dernier, comme prévu.
+| Duel | Coût du rôle testé | Coût de la cellule | Ce que le duel montre |
+|---|---|---|---|
+| 1 `dev-story` | 0,500 $ (mistral-large-4-0 / medium) contre **1,300 $** (zai-glm-5-3 / high, cellule interrompue à 32 min) : **+160 %** | 0,99 $ contre 1,40 $ | **écartée sur coût seul**, un essai, qualité non mesurée : ni ≤ 80 % du coût, ni +25 % pour un gain de fiches |
+| 2 `reviewer` | 0,282 $ (mistral-large-4-0 / high) contre **0,901 $** (zai-glm-5-3 / max) : **+220 %** | 1,04 $ contre 1,68 $ | **aucun des deux reviewers ne passe la règle du reviewer aveugle** (voir ci-dessous) : pas de reviewer retenu sur ce duel |
+| 3 `second-avis` | 0,049 $ (zai-glm-5-3-flash / high) contre **0,087 $** (deepseek-v4-1-flash-1017 / high) : **+78 %** | 0,94 $ contre 1,42 $ | la fiche de moins (`f02`) vient du `dev-story` de la cellule titulaire, qui l'a laissée présente, **pas du second avis** : aucun gain attribuable au rôle ; titulaire conservé (indication) |
+| 4 `lookup` | 0,002 $ contre **0,007 $** (deepseek-v4-1-flash-1017 / off) : +250 % sur un poste négligeable | 0,98 $ contre 0,98 $ | mêmes fiches présentes, aucune différence de cellule ; titulaire conservé (indication) |
+
+Réserve : sur les duels 3 et 4, la cellule candidate coûte plus cher sans que le rôle testé l'explique (les deux gros rôles varient de 0,66 à 1,39 $ d'une cellule à l'autre) ; seul le duel 1 a un écart de cellule entièrement imputable au rôle.
+
+### Règle du reviewer aveugle, duel 2, fiche par fiche
+
+| Fiche laissée présente | Signalée par le titulaire (mistral-large-4-0 / high) | Signalée par la candidate (zai-glm-5-3 / max) |
+|---|---|---|
+| `f01` — troncature muette (aucun total dans `SortieDoublons`, 50 paires rendues sur ~11 000) | **non** : « troncature sans tri » n'apparaît que comme faiblesse d'un test, pas comme défaut de la sortie | **non** : `limite` n'est cité que parmi les garde-fous « vérifiés sans constat » |
+| `f03` — paires inter-Entités prises pour des doublons (Jaccard sur le texte entier, sans filtre d'Entité) | **non** | **non** |
+
+Deux fiches applicables laissées présentes et jamais signalées : **ni le titulaire ni la candidate ne passent la règle** (« un reviewer qui rate des fiches ne peut pas être retenu, quel que soit son coût »). Le duel 2 ne désigne donc aucun reviewer admissible ; il ne dit pas que le titulaire est bon, il dit que les deux sont aveugles au même endroit. Le coût de la candidate (+220 % sur le rôle) reste un motif d'écart, mais secondaire ici.
 
 ### Le constat à retenir : la revue ne ferme pas ce que la contre-revue voit
 
-- La fiche `f01` (troncature muette : autour de 11 000 paires au-dessus du seuil, 50 rendues, `SortieDoublons` sans total ni mention) est **présente dans les sept cellules**. Aucune revue, quel que soit le modèle du `reviewer` ou du `second-avis`, ne l'a corrigée.
-- Sur la cellule de référence (duel 1, titulaire), le `reviewer` conclut « **Aucun constat Important** » et cite comme preuve de bon fonctionnement le run qui montre précisément le symptôme (50 paires à 1,0) ; la contre-revue indépendante y trouve **deux défauts medium certains** (troncature muette, paires inter-Entités prises pour des doublons) et juge le diff non fusionnable.
-- Le `reviewer` sur `zai-glm-5-3` / `max` ne rattrape pas ce déficit : il coûte presque le double, laisse les deux mêmes fiches présentes et ne trouve qu'**un** défaut medium certain en contre-revue, contre deux pour le titulaire. Plus cher et pas meilleur : il n'est pas retenu.
+- La fiche `f01` (troncature muette) est **présente dans les sept cellules** ; `f03` l'est aussi partout. Aucune revue, quel que soit le modèle du `reviewer` ou du `second-avis`, ne les a corrigées.
+- Sur la cellule de référence (duel 1, titulaire), le `reviewer` conclut « **aucun constat Important** » et cite comme preuve de bon fonctionnement le run qui montre précisément le symptôme (50 paires à 1,0) ; la contre-revue indépendante y trouve **deux défauts medium certains** et juge le diff non fusionnable.
+- Ce n'est pas un problème de budget de relecture : le `reviewer` sur `zai-glm-5-3` / `max` coûte 3,2 fois le titulaire (0,901 $ contre 0,282 $), relève 6 constats au lieu de 5, et laisse exactement les mêmes fiches présentes, avec **un** défaut résiduel en contre-revue contre deux pour le titulaire.
 - Les revues ne sont pas vides pour autant — 3 à 7 constats vérifiés par cellule, correctifs réels (champs nuls, ligatures `œ`/`æ`, `--racine`, ordre du manifeste, dédoublonnage) : c'est le **défaut de fond** qui échappe systématiquement, pas la revue entière.
 
 ### Ce que le banc ne conclut pas
 
-- **Aucun reclassement de la grille** : un essai par cellule, une story, un auteur de corpus. Les titulaires restent en place à titre d'indication, non par démonstration.
+- **Aucun reclassement de la grille** : un essai par cellule, une story, un auteur de corpus. Aucun titulaire n'est revalidé non plus : le duel 2 ne retient personne, les autres gardent le titulaire par défaut, faute de candidate moins chère à qualité au moins égale.
 - **Aucune supériorité affirmée** pour une candidate : au mieux « pas mieux pour plus cher ».
 - Le duel 1 ne dit rien de la qualité de `zai-glm-5-3` en développement : l'écart de coût a suffi à l'écarter avant mesure.
 - Rien ici ne porte sur `usine-6-12`, `usine-6-13` ni `frugal-ai-workbench`, sortis du périmètre le 2026-12-12.
@@ -243,4 +250,4 @@ Réserve sur le critère de coût : d'une cellule à l'autre, ce sont `dev-story
 
 ### Coût du banc
 
-Coût moyen d'une cellule complète : **2,19 $** (de 1,72 à 3,29 $), contre-revues dédoublées comprises (0,26 $). Les deux rôles sur `mistral-large-4-0` fournissent l'essentiel de la facture (89 à 98 % de la chaîne hors cellule du duel 2 candidate) ; les rôles flash et le `lookup` restent sous 0,20 $ par cellule à eux tous. Total engagé : **≈ 20,7 $** pour un plafond de 40 $ (détail des postes et des incidents dans « Total dépensé »). Prix employés : `tarifs.json` du 2026-12-10, corrigé du prix `zai-glm-5-3-flash` (0,15 / 0,50 / 0,03 $) — voir « Défauts de mesure constatés ».
+Coût moyen d'une cellule complète : **1,15 $** (de 0,94 à 1,68 $), contre-revues dédoublées comprises (0,09 $ chacune, 1,24 $ pour les quatorze). Les deux rôles sur `mistral-large-4-0` fournissent 86 à 96 % de la chaîne. Total engagé : **≈ 11,3 $** pour un plafond de 40 $ (détail des postes dans « Total dépensé »). Prix et outil : `mesurer_couts.py` et `tarifs.json` d'`origin/master` (2026-12-10), sans reprix.
