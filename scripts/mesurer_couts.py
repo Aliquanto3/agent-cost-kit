@@ -645,12 +645,14 @@ def _modeles_config_vibe() -> dict[str, dict]:
 
 def _alias_du_config_name(config_name: str) -> str | None:
     """``active_model`` du fichier agent de ``config_name`` : miroir ``~/.vibe/agents/``, plugins
-    installés, puis ``vibe/`` du dépôt du kit. ``None`` : fichier agent introuvable."""
+    installés à l'ancien chemin (installations d'avant le correctif du 2026-12-12, où le plugin
+    livrait encore ``ai.mistral.vibe/agents/``), puis ``vibe-agents/`` du dépôt du kit.
+    ``None`` : fichier agent introuvable."""
     relatif = Path("ai.mistral.vibe") / "agents" / f"{config_name}.toml"
     home = _home_vibe()
     candidats = [home / "agents" / f"{config_name}.toml"]
     candidats += sorted((home / "plugins").glob(f"*/{relatif.as_posix()}"))
-    candidats.append(Path(__file__).resolve().parent.parent / "vibe" / relatif)
+    candidats.append(Path(__file__).resolve().parent.parent / "vibe-agents" / f"{config_name}.toml")
     for chemin in candidats:
         try:
             texte = chemin.read_text(encoding="utf-8")

@@ -1,6 +1,6 @@
 # Outils Claude Code → Vibe (constatés le 2026-12-10, session Vibe Desktop)
 
-Table utilisée par les agents de `ai.mistral.vibe/agents/` (listes d'outils et corps des instructions) et par `tests/test_vibe_plugin.py` (parité avec `agents/*.md`).
+Table utilisée par les agents de `vibe-agents/` (listes d'outils et corps des instructions, livrés par le miroir `~/.vibe/agents/` — le plugin natif ne contient plus d'agents) et par `tests/test_vibe_plugin.py` (parité avec `agents/*.md`).
 
 | Claude Code | Vibe (forme qualifiée) | Remarques |
 |---|---|---|

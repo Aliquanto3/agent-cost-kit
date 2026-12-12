@@ -7,6 +7,8 @@ tel quel). Sans option : aperçu, rien n'est écrit. Avec --appliquer : sauvegar
 
 - cinq alias [[models]] (cost-kit-dev, cost-kit-review, cost-kit-avis,
   cost-kit-lookup, cost-kit-dev-fort) entre marqueurs dans ~/.vibe/config.toml ;
+  quand Vibe a réécrit le fichier et perdu les marqueurs, les entrées [[models]]
+  de la grille sont reconnues comme celles du kit et replacées entre marqueurs ;
   refus d'écrire un alias dont le modèle est absent du catalogue connu du kit
   (MODELES_CONNUS) plutôt qu'un repli silencieux ;
 - default_approval_policy = "accept-edits" et utility_models (titre,
@@ -19,10 +21,10 @@ tel quel). Sans option : aperçu, rien n'est écrit. Avec --appliquer : sauvegar
   la variable AGENT_COST_KIT_HOME posée l'emporte) ; une installation au format
   Claude Code du kit est signalée avec sa proposition de retrait, jamais
   supprimée par le script ;
-- miroite les cinq TOML d'agents dans ~/.vibe/agents/ (sauvegardés, idempotents) :
-  la build Vibe Desktop du 2026-12-10 n'enregistre pas les agents de plugin au
-  spawn (subagent_type_not_found), quand les agents du dossier utilisateur se
-  résolvent à l'ouverture de session ; à retirer quand Vibe corrige ;
+- miroite les cinq TOML d'agents de vibe-agents/ dans ~/.vibe/agents/ (sauvegardés,
+  idempotents) : seul mode de livraison, Vibe 3.2.3 refuse les agents du plugin
+  natif au chargement (format extra="forbid", sans délais de shell ni
+  disabled_skills — constat du 2026-12-12) ; le plugin ne contient plus d'agents ;
 - signale sans les modifier les réglages contraires (modèle par défaut hors
   grille, bypass_tool_permissions, default_approval_policy ou utility_models
   déjà posés à une autre valeur).
@@ -66,31 +68,49 @@ ENTETE_TABLE = re.compile(r"\s*\[\[?\s*[A-Za-z0-9_\-.\"' ]+?\s*\]\]?\s*(#.*)?$")
 MODELE_CONSIGNES = RACINE / "modeles" / "VIBE.global.md"
 NOM_PLUGIN = "agent-cost-kit"
 AGENTS = ["dev-story", "dev-story-fort", "second-avis", "reviewer", "lookup"]
-SOURCE_AGENTS = RACINE / "vibe" / "ai.mistral.vibe" / "agents"
-# La build Vibe Desktop du 2026-12-10 charge le plugin (skills, instantané) mais n'enregistre pas
-# ses agents comme types spawnables (subagent_type_not_found, avant et après redémarrage du
-# serveur d'app), quand les agents de ~/.vibe/agents/ se résolvent à l'ouverture de session :
-# l'installateur y miroite les cinq TOML, sauvegardés et idempotents, pour que la chaîne du kit
-# tourne. À retirer quand une version de Vibe enregistre les agents de plugin au spawn
-# (vérifié par le skill new-model / le banc Vibe du kit).
-MIROIR_AGENTS = True
+SOURCE_AGENTS = RACINE / "vibe-agents"
+# Vibe 3.2.3 refuse les agents du plugin natif au chargement du plugin (constat du 2026-12-12,
+# sources installées du CLI : vibe/core/plugins/_native.py, _PluginAgentDocument ligne 371 et
+# _PluginAgentToolConfig ligne 356, toutes deux extra="forbid" — pas de default_timeout /
+# max_timeout_seconds (délai de 600 s du shell), pas de disabled_skills, description plafonnée à
+# 300 caractères) : seuls les agents de ~/.vibe/agents/ se chargent. Le miroir des cinq TOML de
+# vibe-agents/ (sauvegardés, idempotents) est donc le seul mode de livraison des agents du kit.
+# Retour en arrière quand le format des agents de plugin admettra les délais de shell et
+# disabled_skills.
 UTILITAIRES = {"title": "cost-kit-lookup", "smart_approve": "cost-kit-lookup", "prompt_suggestion": "cost-kit-lookup"}
 POLITIQUE = "accept-edits"
 
 
-def bloc_modeles() -> str:
+def lire_texte(chemin: Path) -> str:
+    """Lit un fichier texte sans traduire les fins de ligne (newline="" : CRLF conservé)."""
+    with open(chemin, encoding="utf-8-sig", newline="") as flux:
+        return flux.read()
+
+
+def ecrire_texte(chemin: Path, contenu: str) -> None:
+    """Écrit un fichier texte sans traduire les fins de ligne (newline="" : LF conservé)."""
+    with open(chemin, "w", encoding="utf-8", newline="") as flux:
+        flux.write(contenu)
+
+
+def fin_de_ligne(texte: str) -> str:
+    """Fin de ligne du fichier cible : CRLF s'il en contient, sinon LF ; les lignes insérées l'utilisent."""
+    return "\r\n" if "\r\n" in texte else "\n"
+
+
+def bloc_modeles(eol: str = "\n") -> str:
     lignes = [
         DEBUT_MODELES,
         "# Alias de rôle du kit, écrits par scripts/installer_vibe.py : une mise à jour du kit remplace ce bloc.",
     ]
     for alias, modele, effort in GRILLE:
         lignes += ["[[models]]", f'name = "{modele}"', 'provider = "mistral"', f'alias = "{alias}"', f'thinking = "{effort}"', ""]
-    return "\n".join(lignes).rstrip() + "\n" + FIN_MODELES
+    return eol.join(lignes).rstrip() + eol + FIN_MODELES
 
 
-def bloc_consignes() -> str:
-    contenu = MODELE_CONSIGNES.read_text(encoding="utf-8-sig").strip()
-    return f"{DEBUT_CONSIGNES}\n{contenu}\n{FIN_CONSIGNES}"
+def bloc_consignes(eol: str = "\n") -> str:
+    contenu = lire_texte(MODELE_CONSIGNES).strip()
+    return eol.join([DEBUT_CONSIGNES, *contenu.splitlines(), FIN_CONSIGNES])
 
 
 def span_portage(texte: str) -> tuple[int, int] | None:
@@ -107,7 +127,7 @@ def span_portage(texte: str) -> tuple[int, int] | None:
     return sum(map(len, lignes[:debut])), sum(map(len, lignes[:fin]))
 
 
-def avec_bloc_consignes(texte: str, bloc: str) -> str:
+def avec_bloc_consignes(texte: str, bloc: str, eol: str = "\n") -> str:
     """Insère le bloc entre ses marqueurs, remplace le portage manuel, sinon l'ajoute à la fin."""
     debuts, fins = texte.count(DEBUT_CONSIGNES), texte.count(FIN_CONSIGNES)
     if debuts or fins:
@@ -120,16 +140,16 @@ def avec_bloc_consignes(texte: str, bloc: str) -> str:
     span = span_portage(texte)
     if span is not None:
         debut, fin = span
-        return texte[:debut] + bloc + ("\n\n" if fin < len(texte) else "\n") + texte[fin:]
-    return (texte.rstrip() + "\n\n" if texte.strip() else "") + bloc + "\n"
+        return texte[:debut] + bloc + (eol + eol if fin < len(texte) else eol) + texte[fin:]
+    return (texte.rstrip() + eol + eol if texte.strip() else "") + bloc + eol
 
 
-def avec_bloc_modeles(texte: str, bloc: str) -> str:
+def avec_bloc_modeles(texte: str, bloc: str, eol: str = "\n") -> str:
     """Place le bloc [[models]] entre ses marqueurs (l'ajouter en fin de fichier reste légal : un
     header rouvre toujours la portée)."""
     debuts, fins = texte.count(DEBUT_MODELES), texte.count(FIN_MODELES)
     if debuts == fins == 0:
-        return (texte.rstrip() + "\n\n" if texte.strip() else "") + bloc + "\n"
+        return (texte.rstrip() + eol + eol if texte.strip() else "") + bloc + eol
     if debuts != 1 or fins != 1 or texte.index(DEBUT_MODELES) > texte.index(FIN_MODELES):
         raise ValueError("marqueurs du kit incohérents (absents, dupliqués ou dans le désordre) : corriger à la main")
     avant, reste = texte.split(DEBUT_MODELES, 1)
@@ -141,6 +161,62 @@ def sans_bloc_modeles(texte: str) -> str:
         return texte
     avant, reste = texte.split(DEBUT_MODELES, 1)
     return avant + reste.split(FIN_MODELES, 1)[1]
+
+
+ENTETE_MODELES = re.compile(r"\s*\[\[\s*models\s*\]\]\s*(#.*)?")
+ALIAS_DANS_SEGMENT = re.compile(r"^\s*alias\s*=\s*[\"']([^\"']+)[\"']", re.MULTILINE)
+
+
+def segments_modeles(texte: str) -> list[tuple[int, int, str | None]]:
+    """Chaque entrée [[models]] va de sa ligne d'en-tête jusqu'à l'en-tête de table suivant
+    ([ ou [[) ou la fin du fichier : liste de (début, fin, alias) en positions d'octets."""
+    lignes = texte.splitlines(keepends=True)
+    offsets = [0]
+    for ligne in lignes:
+        offsets.append(offsets[-1] + len(ligne))
+    entetes = [i for i, ligne in enumerate(lignes) if ENTETE_TABLE.match(ligne)]
+    debut_modeles = [i for i, ligne in enumerate(lignes) if ENTETE_MODELES.fullmatch(ligne.rstrip("\r\n"))]
+    segments = []
+    for i in debut_modeles:
+        suivants = [k for k in entetes if k > i]
+        fin = min(suivants) if suivants else len(lignes)
+        # Les lignes vides et les commentaires situés entre la dernière clé de l'entrée et l'en-tête
+        # suivant (ou la fin du fichier) appartiennent à la suite du fichier : le segment retiré
+        # s'arrête avant elles, elles restent dans le texte.
+        while fin > i + 1 and (not lignes[fin - 1].strip() or lignes[fin - 1].lstrip().startswith("#")):
+            fin -= 1
+        trouve = ALIAS_DANS_SEGMENT.search("".join(lignes[i:fin]))
+        segments.append((offsets[i], offsets[fin], trouve.group(1) if trouve else None))
+    return segments
+
+
+def sans_entrees_modeles_kit(texte: str) -> tuple[str, list[str]]:
+    """Repères absents (config réécrite par Vibe, constat du 2026-12-11) : les entrées [[models]]
+    portant un alias de la GRILLE sont reconnues comme celles du kit ; leurs segments sont retirés
+    du texte (le reste est préservé à l'octet près) et rendus avec les alias retirés. Lève ValueError
+    si une entrée du kit ne se délimite pas proprement (table en ligne, texte découpé illisible)."""
+    alias_grille = {alias for alias, _, _ in GRILLE}
+    a_retirer = [s for s in segments_modeles(texte) if s[2] in alias_grille]
+    definis = {e.get("alias") for e in tomllib.loads(texte).get("models", [])} & alias_grille
+    trouves = {s[2] for s in a_retirer}
+    if definis - trouves:
+        raise ValueError(
+            f"entrée du kit qu'on ne sait pas délimiter ({', '.join(sorted(definis - trouves))}) : "
+            "table en ligne ou segment illisible, à corriger à la main"
+        )
+    morceaux, curseur = [], 0
+    for debut, fin, _ in a_retirer:
+        morceaux.append(texte[curseur:debut])
+        curseur = fin
+    morceaux.append(texte[curseur:])
+    nettoye = "".join(morceaux)
+    try:
+        relu = tomllib.loads(nettoye)
+    except tomllib.TOMLDecodeError as erreur:
+        raise ValueError(f"le texte découpé ne se relit pas en TOML ({erreur}), à corriger à la main") from erreur
+    if {e.get("alias") for e in relu.get("models", [])} & alias_grille:
+        raise ValueError("un alias du kit subsiste après la découpe, à corriger à la main")
+    return nettoye, [s[2] for s in a_retirer]
 
 
 def premier_header(texte: str) -> int | None:
@@ -161,23 +237,23 @@ def a_header_table(texte: str, table: str) -> bool:
     return any(est_entete(ligne, table) for ligne in texte.splitlines())
 
 
-def placer_cle_niveau_un(texte: str, cle: str, valeur: str) -> str:
-    bout = f'{cle} = "{valeur}"\n'
+def placer_cle_niveau_un(texte: str, cle: str, valeur: str, eol: str = "\n") -> str:
+    bout = f'{cle} = "{valeur}"{eol}'
     position = premier_header(texte)
     if position is None:
-        return texte + bout if (not texte or texte.endswith("\n")) else texte + "\n" + bout
+        return texte + bout if (not texte or texte.endswith("\n")) else texte + eol + bout
     return texte[:position] + bout + texte[position:]
 
 
-def placer_cle_table(texte: str, table: str, cle: str, valeur: str) -> str:
+def placer_cle_table(texte: str, table: str, cle: str, valeur: str, eol: str = "\n") -> str:
     """Ajoute une clé à une table [existante] ; crée la table en fin de fichier sinon."""
     lignes = texte.splitlines(keepends=True)
     for i, ligne in enumerate(lignes):
         if est_entete(ligne, table):
             position = sum(map(len, lignes[: i + 1]))
-            return texte[:position] + f'{cle} = "{valeur}"\n' + texte[position:]
-    bloc = f"\n[{table}]\n{cle} = \"{valeur}\"\n"
-    return texte + (bloc if (not texte or texte.endswith("\n")) else "\n" + bloc)
+            return texte[:position] + f'{cle} = "{valeur}"{eol}' + texte[position:]
+    bloc = f"{eol}[{table}]{eol}{cle} = \"{valeur}\"{eol}"
+    return texte + (bloc if (not texte or texte.endswith("\n")) else eol + bloc)
 
 
 def contenu_chemins() -> str:
@@ -303,29 +379,60 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     chemin_config = vibe_dir / "config.toml"
-    texte_config = chemin_config.read_text(encoding="utf-8-sig") if chemin_config.exists() else ""
+    # Lecture/écriture sans traduction des fins de ligne : le reste du fichier est préservé à l'octet
+    # près, fins de ligne comprises ; les lignes insérées prennent la fin de ligne du fichier cible.
+    texte_config = lire_texte(chemin_config) if chemin_config.exists() else ""
+    eol = fin_de_ligne(texte_config)
     try:
         donnees = tomllib.loads(texte_config) if texte_config.strip() else {}
     except tomllib.TOMLDecodeError as erreur:
         print(f"Erreur : {chemin_config} n'est pas un TOML valide ({erreur}). Rien n'est écrit.")
         return 1
-    definis_hors_bloc = tomllib.loads(sans_bloc_modeles(texte_config)) if texte_config.strip() else {}
-    conflits = {e.get("alias") for e in definis_hors_bloc.get("models", [])} & {alias for alias, _, _ in GRILLE}
-    if conflits:
+    alias_grille = {alias for alias, _, _ in GRILLE}
+    if texte_config.count(DEBUT_MODELES) == 1 and texte_config.count(FIN_MODELES) == 1:
+        definis_hors_bloc = tomllib.loads(sans_bloc_modeles(texte_config)) if texte_config.strip() else {}
+        conflits = {e.get("alias") for e in definis_hors_bloc.get("models", [])} & alias_grille
+        if conflits:
+            print(
+                f"Erreur : {', '.join(sorted(conflits))} déjà défini hors du bloc du kit dans {chemin_config} : "
+                "deux entrées [[models]] de même alias rendent le choix ambigu. Le retirer à la main, rien n'est écrit."
+            )
+            return 1
+    comptes: dict[str, int] = {}
+    for entree in donnees.get("models", []):
+        if entree.get("alias") in alias_grille:
+            comptes[entree["alias"]] = comptes.get(entree["alias"], 0) + 1
+    doublons = sorted(alias for alias, nb in comptes.items() if nb > 1)
+    if doublons:
         print(
-            f"Erreur : {', '.join(sorted(conflits))} déjà défini hors du bloc du kit dans {chemin_config} : "
-            "deux entrées [[models]] de même alias rendent le choix ambigu. Le retirer à la main, rien n'est écrit."
+            f"Erreur : {', '.join(doublons)} défini deux fois dans {chemin_config} "
+            "(deux entrées [[models]] de même alias rendent le choix ambigu). Rien n'est écrit."
         )
         return 1
+    reparation = None
+    if not texte_config.count(DEBUT_MODELES) and not texte_config.count(FIN_MODELES) and comptes:
+        # Vibe a réécrit config.toml et perdu les repères : les entrées [[models]] de la GRILLE
+        # sont reconnues comme celles du kit, retirées du texte, puis le bloc est réécrit entre repères.
+        try:
+            texte_config, retires = sans_entrees_modeles_kit(texte_config)
+        except ValueError as erreur:
+            print(f"Erreur : {erreur}. Rien n'est écrit.")
+            return 1
+        reparation = (
+            f"repères du kit absents (config réécrite par Vibe) : {len(retires)} alias du kit replacés entre repères"
+        )
 
     chemin_consignes = vibe_dir / "AGENTS.md"
-    texte_consignes = chemin_consignes.read_text(encoding="utf-8-sig") if chemin_consignes.exists() else ""
+    texte_consignes = lire_texte(chemin_consignes) if chemin_consignes.exists() else ""
+    eol_consignes = fin_de_ligne(texte_consignes)
     changements: list[str] = []
+    if reparation:
+        changements.append(reparation)
     try:
-        nouveau_consignes = avec_bloc_consignes(texte_consignes, bloc_consignes())
+        nouveau_consignes = avec_bloc_consignes(texte_consignes, bloc_consignes(eol_consignes), eol_consignes)
         nouveau_config = texte_config
         if "default_approval_policy" not in donnees:
-            nouveau_config = placer_cle_niveau_un(nouveau_config, "default_approval_policy", POLITIQUE)
+            nouveau_config = placer_cle_niveau_un(nouveau_config, "default_approval_policy", POLITIQUE, eol)
             changements.append(f'default_approval_policy : posé "{POLITIQUE}"')
         utilitaires = donnees.get("utility_models", {})
         for cle, valeur in UTILITAIRES.items():
@@ -335,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
                 # table déjà posée en forme inline : jamais la réécrire
                 changements.append(f"utility_models.{cle} : absent d'une table inline utility_models : à régler à la main")
                 continue
-            nouveau_config = placer_cle_table(nouveau_config, "utility_models", cle, valeur)
+            nouveau_config = placer_cle_table(nouveau_config, "utility_models", cle, valeur, eol)
             changements.append(f"utility_models.{cle} : posé {valeur!r}")
         actuels = {e.get("alias"): e for e in donnees.get("models", [])}
         for alias, modele, effort in GRILLE:
@@ -347,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"[[models]] : ~ {alias} ({entree.get('name')}, thinking {entree.get('thinking')}) "
                     f"-> ({modele}, thinking {effort})"
                 )
-        nouveau_config = avec_bloc_modeles(nouveau_config, bloc_modeles())
+        nouveau_config = avec_bloc_modeles(nouveau_config, bloc_modeles(eol), eol)
     except ValueError as erreur:
         print(f"Erreur : {erreur}. Rien n'est écrit.")
         return 1
@@ -366,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
 
     etat, collisions = etat_plugin(vibe_dir)
     plugin = vibe_dir / "plugins" / NOM_PLUGIN
-    miroir = miroir_agents(vibe_dir) if MIROIR_AGENTS else {}
+    miroir = miroir_agents(vibe_dir)
     agents_a_ecrire = [
         cible for cible, source in miroir.items() if not cible.exists() or cible.read_bytes() != source.read_bytes()
     ]
@@ -401,8 +508,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"({', '.join(sorted(cible.stem for cible in agents_a_ecrire))})"
             )
             print(
-                "  (build Vibe Desktop du jour : les agents de plugin ne s'enregistrent pas au spawn, "
-                "le miroir du dossier utilisateur rend la chaîne utilisable)"
+                "  (Vibe 3.2.3 refuse les agents de plugin au chargement, "
+                "le dossier utilisateur est le seul mode de livraison)"
             )
         else:
             print(f"{dossier_agents} : miroir des {len(miroir)} agents déjà conforme")
@@ -427,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
         if chemin.exists():
             sauvegarder(chemin, suffixe)
         chemin.parent.mkdir(parents=True, exist_ok=True)
-        chemin.write_text(contenu, encoding="utf-8")
+        ecrire_texte(chemin, contenu)
         print(f"Écrit : {chemin}")
     if etat == "a copier":
         source = RACINE / "vibe"
@@ -444,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
             sauvegarder(cible, suffixe)
         cible.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(miroir[cible], cible)
-        print(f"Écrit : {cible} (miroir de l'agent du plugin)")
+        print(f"Écrit : {cible} (agent du kit, miroir du dossier utilisateur)")
     print("Redémarrer Vibe : les alias, consignes et le plugin ne se chargent qu'au démarrage d'une session.")
     print(
         "Vérifier au démarrage qu'aucun avertissement de configuration n'apparaît "
