@@ -72,6 +72,23 @@ def test_appels_vibe_champs_usage(tmp_path):
     assert a["fam"] == "mistral"
 
 
+
+def test_appels_vibe_dates_avec_et_sans_fuseau_melees(tmp_path):
+    """Session interrompue : le journal mêle des dates avec et sans fuseau ; le tri ne doit pas lever TypeError."""
+    usage = {"input_tokens": 100, "cached_input_tokens": 0, "cache_write_tokens": 0, "output_tokens": 10, "reasoning_tokens": 0}
+    records = [
+        {"sequence": 1, "payload": {"action_id": "a1", "ts": "2026-11-23T21:03:00", "result": {"usage": usage}}},
+        {"sequence": 2, "payload": {"action_id": "a2", "ts": "2026-11-23T23:01:00+02:00", "result": {"usage": usage}}},
+        {"sequence": 3, "payload": {"action_id": "a3", "ts": "2026-11-23T21:02:00Z", "result": {"usage": usage}}},
+    ]
+    liste = list(mc.agents_vibe(session_vibe(tmp_path, records=records)))[0][4]
+    assert [a["id"] for a in liste] == ["a2", "a3", "a1"]
+    assert [a["ts"] for a in liste] == [
+        "2026-11-23T21:01:00+00:00",
+        "2026-11-23T21:02:00+00:00",
+        "2026-11-23T21:03:00+00:00",
+    ]
+
 def test_prix_mistral():
     t = mc.prix("mistral-large-4-0")
     assert (t["entree"], t["sortie"], t["lecture"]) == (0.70, 2.10, 0.07)

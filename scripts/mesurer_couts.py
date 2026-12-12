@@ -625,6 +625,9 @@ def appels_vibe(dossier_session: Path) -> list[dict]:
             payload = record.get("payload") or {}
             seq = record.get("sequence", len(resultat))
             ts = _ts_profond(payload) or _ts_profond(record) or debut
+            if ts:  # session interrompue : dates avec et sans fuseau mêlées, tout ramener en UTC avec fuseau
+                moment = instant(ts)
+                ts = (moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)).isoformat()
             sortie_declaree = int(u.get("output_tokens") or 0)
             resultat.append(
                 {
