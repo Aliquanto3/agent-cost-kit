@@ -79,7 +79,7 @@ def noter(out: Path, modeles: list[str]) -> None:
     questions = json.loads((out / "questions.json").read_text(encoding="utf-8"))
 
     def refs(texte: str) -> list[tuple[str, int]]:
-        return [(m.group(1).replace("\\", "/").split("/")[-1], int(m.group(2))) for m in re.finditer(r"([\w./\\-]+\.py):(\d+)", texte)]
+        return [(m.group(1).replace("\\", "/").split("/")[-1], int(m.group(2))) for m in re.finditer(r"([\w./\\-]+\.py)(?::|#L)(\d+)", texte)]
 
     for modele in modeles:
         justes, couts, a_relire = 0, [], []

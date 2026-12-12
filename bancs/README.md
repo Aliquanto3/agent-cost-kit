@@ -84,7 +84,12 @@ claude -p "<question i>" --model m --effort low \
 python bancs/lookup.py noter --out bancs-lookup --modeles haiku sonnet
 ```
 
-Relisez les cas notés faux, car le corrigé peut se tromper. Référence : Haiku et Sonnet à 20 sur 20, pour 0,07 $ contre 1,22 $.
+Relisez les cas notés faux, car le corrigé peut se tromper. Référence Claude Code : Haiku et Sonnet à 20 sur 20, pour 0,07 $ contre 1,22 $.
+
+Référence Antigravity 2.0 du 2026-12-10 (`bancs/banc_lookup_antigravity.py`, 20 questions sur `agent-cost-kit/scripts`, 60 essais, scores vérifiés à la main sur réponses brutes) :
+- `flash_lite` (`gemini-3.5-flash-lite`) : **17/20** pour **0,125 $** (médiane 0,0057 $/question) — 20/20 sur les fichiers, 3 numéros de ligne faux sur 8 définitions ;
+- `flash` (`gemini-4-hydrogen-tiered-high`) : **20/20** pour **0,714 $** (médiane 0,0280 $/question) ;
+- `inherit` (`gemini-4-neon-medium`) : **20/20** pour **1,134 $** (médiane 0,0486 $/question).
 
 ### 8. Écart avec EcoLogits
 

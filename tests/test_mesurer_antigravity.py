@@ -519,3 +519,382 @@ def test_fusion_bilan_ancien_a_zeros_prix_inconnu_reste_null(tmp_path):
     assert m["cout"] is None and m["cout_sans_cache"] is None and m["impact"] is None
     for ligne in consolide["par_machine"]:
         assert ligne["cout"] is None and ligne["impact"] is None
+
+
+def test_tarif_gemini_3_5_flash_lite_et_effort_extrait(tmp_path):
+    t = mc.prix("gemini-3.5-flash-lite")
+    assert (t["entree"], t["lecture"], t["sortie"]) == (0.3, 0.03, 2.5)
+    assert t["ecriture_cache"] == {"5m": 1.0, "1h": 1.0}
+    assert mc.fournisseur("gemini-3.5-flash-lite") == "google"
+
+    assert mc.extraire_effort_antigravity("gemini-4-neon-xhigh") == "xhigh"
+    assert mc.extraire_effort_antigravity("gemini-4-hydrogen-tiered-high") == "high"
+    assert mc.extraire_effort_antigravity("claude-sonnet-5-5-medium") == "medium"
+    assert mc.extraire_effort_antigravity("gemini-4-neon-low") == "low"
+    assert mc.extraire_effort_antigravity("gemini-4-neon-max") == "max"
+    assert mc.extraire_effort_antigravity("gemini-3.5-flash-lite") is None
+    assert mc.extraire_effort_antigravity("gemini-4-carbon") is None
+
+    racine = tmp_path / "brain"
+    conv_antigravity(
+        racine,
+        "conv-fl",
+        [
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-10T10:00:00Z",
+                "model": "gemini-3.5-flash-lite",
+                "input_tokens": 1_000_000,
+                "cache_read_tokens": 2_000_000,
+                "output_tokens": 100_000,
+            }
+        ],
+    )
+    liste = mc.appels_antigravity(racine / "conv-fl")
+    assert liste[0]["effort"] is None
+    c = mc.couts(liste)
+    # 1M * 0.30 + 2M * 0.03 + 0.1M * 2.50 = 0.30 + 0.06 + 0.25 = 0.61 $
+    assert c["cout"] == pytest.approx(0.61, rel=1e-9)
+    assert c["non_chiffres"]["tokens"] == 0
+    # Absent d'EcoLogits : aucun paramètre inventé.
+    assert mc.impact_non_estime(liste, "impactia")["modeles"] == ["gemini-3.5-flash-lite"]
+
+
+def test_arbre_parent_sous_agents_workflow_et_filtre_projet(tmp_path, monkeypatch):
+    import csv
+
+    racine = tmp_path / "brain"
+    projet_a = tmp_path / "depot-a"
+    projet_b = tmp_path / "depot-b"
+    projet_a.mkdir()
+    projet_b.mkdir()
+    uri_a = projet_a.resolve().as_uri()
+    uri_b = projet_b.resolve().as_uri()
+
+    p_id = "11111111-1111-1111-1111-111111111111"
+    c1_id = "22222222-2222-2222-2222-222222222222"
+    c2_id = "33333333-3333-3333-3333-333333333333"
+    gc_id = "44444444-4444-4444-4444-444444444444"
+    other_id = "55555555-5555-5555-5555-555555555555"
+
+    conv_antigravity(
+        racine,
+        p_id,
+        [
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-10T10:00:00Z",
+                "model": "gemini-4-neon-high",
+                "input_tokens": 10_000,
+                "cache_read_tokens": 0,
+                "output_tokens": 200,
+                "tool_calls": [
+                    {
+                        "name": "invoke_subagent",
+                        "args": {"TypeName": '"research"', "Role": '"Probe Lookup"', "Model": '"flash_lite"'},
+                    }
+                ],
+            },
+            {
+                "step_index": 2,
+                "type": "GENERIC",
+                "created_at": "2026-12-10T10:00:01Z",
+                "content": (
+                    "Created the following subagent:\n"
+                    + json.dumps({"conversationId": c1_id, "workspaceUris": [uri_a]})
+                ),
+            },
+            {
+                "step_index": 3,
+                "type": "SYSTEM_MESSAGE",
+                "created_at": "2026-12-10T10:00:05Z",
+                "content": f"- [agent:dev-story] Impl story 1: done ({c2_id}): {{\"ok\":true}}",
+            },
+        ],
+    )
+    conv_antigravity(
+        racine,
+        c1_id,
+        [
+            {
+                "step_index": 0,
+                "type": "SYSTEM_MESSAGE",
+                "created_at": "2026-12-10T10:00:01Z",
+                "content": f"[Message] sender={p_id} content=hello",
+            },
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-10T10:00:02Z",
+                "model": "gemini-3.5-flash-lite",
+                "input_tokens": 7_000,
+                "cache_read_tokens": 0,
+                "output_tokens": 150,
+            },
+        ],
+    )
+    conv_antigravity(
+        racine,
+        c2_id,
+        [
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-10T10:00:03Z",
+                "model": "gemini-4-hydrogen-tiered-high",
+                "input_tokens": 8_000,
+                "cache_read_tokens": 0,
+                "output_tokens": 300,
+            }
+        ],
+    )
+    # Petit-enfant relié uniquement via sender= dans son step 0.
+    conv_antigravity(
+        racine,
+        gc_id,
+        [
+            {
+                "step_index": 0,
+                "type": "SYSTEM_MESSAGE",
+                "created_at": "2026-12-10T10:00:04Z",
+                "content": f"[Message] sender={c1_id} content=nested",
+            },
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-10T10:00:04Z",
+                "model": "claude-sonnet-5-5-medium",
+                "input_tokens": 5_000,
+                "cache_read_tokens": 0,
+                "output_tokens": 100,
+            },
+        ],
+    )
+    # Autre projet : doit être exclu avec --projet projet_a.
+    conv_antigravity(
+        racine,
+        other_id,
+        [
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-10T10:01:00Z",
+                "model": "gemini-4-neon-medium",
+                "input_tokens": 4_000,
+                "cache_read_tokens": 0,
+                "output_tokens": 50,
+            },
+            {
+                "step_index": 2,
+                "type": "GENERIC",
+                "created_at": "2026-12-10T10:01:01Z",
+                "content": "Created the following subagent:\n"
+                + json.dumps({"conversationId": "66666666-6666-6666-6666-666666666666", "workspaceUris": [uri_b]}),
+            },
+        ],
+    )
+
+    # Sans filtre projet : 5 agents (4 dans l'arbre p_id + other_id).
+    tous = list(mc.agents_antigravity(racine))
+    assert len(tous) == 5
+
+    # Avec filtre projet_a : seuls les 4 agents de l'arbre p_id sont retenus.
+    filtres = list(mc.agents_antigravity(racine, projet=projet_a))
+    assert len(filtres) == 4
+    par_ident = {ident: (sess, meta, liste) for sess, ident, _, meta, liste in filtres}
+    assert set(par_ident) == {"MAIN", c1_id, c2_id, gc_id}
+    assert all(sess == p_id for sess, _, _ in par_ident.values())
+    assert par_ident["MAIN"][1]["spawnDepth"] == 0
+    assert par_ident[c1_id][1]["agentType"] == "research"
+    assert par_ident[c1_id][1]["spawnDepth"] == 1
+    assert par_ident[c1_id][1]["parentAgentId"] is None
+    assert par_ident[c1_id][1]["description"] == "Probe Lookup (Antigravity)"
+    assert par_ident[c2_id][1]["agentType"] == "dev-story"
+    assert par_ident[c2_id][1]["spawnDepth"] == 1
+    assert par_ident[gc_id][1]["spawnDepth"] == 2
+    assert par_ident[gc_id][1]["parentAgentId"] == c1_id
+
+    # Vérification CLI : agents.csv (colonne effort) + arbres.csv (regroupement c1 + gc).
+    out = tmp_path / "out-arbre"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "mesurer_couts.py",
+            "--racine",
+            str(tmp_path / "claude-absent"),
+            "--antigravity",
+            str(racine),
+            "--projet",
+            str(projet_a),
+            "--out",
+            str(out),
+        ],
+    )
+    assert mc.main() == 0
+    lignes_agents = list(csv.DictReader((out / "agents.csv").open(encoding="utf-8")))
+    assert len(lignes_agents) == 4
+    efforts = {r["type"]: r["effort"] for r in lignes_agents}
+    assert efforts["MAIN"] == "high"
+    assert efforts["research"] == ""
+    assert efforts["dev-story"] == "high"
+    assert efforts["SUB"] == "medium"
+
+    lignes_arbres = list(csv.DictReader((out / "arbres.csv").open(encoding="utf-8")))
+    arbres_par_racine = {r["racine"]: r for r in lignes_arbres}
+    assert arbres_par_racine[c1_id[-8:]]["agents"] == "2"
+    assert arbres_par_racine[c1_id[-8:]]["profondeur_max"] == "2"
+    assert arbres_par_racine[c2_id[-8:]]["agents"] == "1"
+
+    # Vérification bilan_tokens : agent_type et effort propagés pour --detail.
+    bruts = bt.collecter_bruts_antigravity(racine)
+    par_id = {a["id"]: a for a in bruts}
+    assert par_id[f"antigravity-{p_id}-1"]["agent_type"] is None
+    assert par_id[f"antigravity-{p_id}-1"]["effort"] == "high"
+    assert par_id[f"antigravity-{c1_id}-1"]["agent_type"] == "research"
+    assert par_id[f"antigravity-{c2_id}-1"]["agent_type"] == "dev-story"
+    assert par_id[f"antigravity-{gc_id}-1"]["effort"] == "medium"
+
+
+def _appel_ag(step: int, ts: str, modele: str = "gemini-4-neon-medium") -> dict:
+    return {
+        "step_index": step,
+        "type": "PLANNER_RESPONSE",
+        "created_at": ts,
+        "model": modele,
+        "input_tokens": 1_000,
+        "cache_read_tokens": 0,
+        "output_tokens": 10,
+    }
+
+
+def test_filtre_projet_conversation_seule_via_conversation_summaries(tmp_path, capsys):
+    """Une conversation principale sans sous-agent ne déclare aucun workspace dans sa transcription :
+    --projet la rattache par conversation_summaries.db (voisin de brain), sinon l'exclut en le disant."""
+    import sqlite3
+
+    racine = tmp_path / "antigravity" / "brain"
+    projet_a = tmp_path / "depot-a"
+    projet_b = tmp_path / "depot-b"
+    projet_a.mkdir()
+    projet_b.mkdir()
+    seule_a = "aaaaaaaa-0000-0000-0000-000000000001"
+    seule_b = "bbbbbbbb-0000-0000-0000-000000000002"
+    inconnue = "cccccccc-0000-0000-0000-000000000003"
+    for i, cid in enumerate((seule_a, seule_b, inconnue)):
+        conv_antigravity(racine, cid, [_appel_ag(1, f"2026-12-10T10:0{i}:00Z")])
+    base = sqlite3.connect(tmp_path / "antigravity" / "conversation_summaries.db")
+    base.execute("CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text NOT NULL)")
+    # URI au format d'Antigravity : deux-points du lecteur encodé (file:///c%3A/...) sous Windows.
+    uri_a = projet_a.resolve().as_uri().replace(":/", "%3A/", 1).replace("file%3A/", "file:/", 1)
+    base.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?)",
+        [(seule_a, json.dumps([uri_a])), (seule_b, json.dumps([projet_b.resolve().as_uri()]))],
+    )
+    base.commit()
+    base.close()
+
+    assert len(list(mc.agents_antigravity(racine))) == 3
+    filtres = list(mc.agents_antigravity(racine, projet=projet_a))
+    assert [sess for sess, *_ in filtres] == [seule_a]
+    assert "1 conversation(s) sans workspace connu" in capsys.readouterr().err
+    assert [sess for sess, *_ in mc.agents_antigravity(racine, projet=projet_b)] == [seule_b]
+
+
+def test_filtre_projet_compte_sous_dossiers_et_worktrees(tmp_path):
+    """--projet compte aussi une conversation lancée dans un sous-dossier ou un worktree git du dépôt,
+    mais pas dans un dossier voisin dont le nom commence pareil."""
+    import shutil
+    import sqlite3
+    import subprocess
+
+    if shutil.which("git") is None:
+        pytest.skip("git absent du PATH")
+    depot = tmp_path / "depot"
+    depot.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(depot), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
+    worktree = tmp_path / "ailleurs" / "wt"
+    git("worktree", "add", "-q", "--detach", str(worktree))
+    sous_dossier = depot / "_worktrees" / "banc"
+    sous_dossier.mkdir(parents=True)
+    voisin = tmp_path / "depot-bis"
+    voisin.mkdir()
+
+    racine = tmp_path / "antigravity" / "brain"
+    cids = {
+        "racine": "aaaaaaaa-0000-0000-0000-000000000001",
+        "sous": "bbbbbbbb-0000-0000-0000-000000000002",
+        "wt": "cccccccc-0000-0000-0000-000000000003",
+        "voisin": "dddddddd-0000-0000-0000-000000000004",
+    }
+    for i, cid in enumerate(cids.values()):
+        conv_antigravity(racine, cid, [_appel_ag(1, f"2026-12-10T10:0{i}:00Z")])
+    base = sqlite3.connect(tmp_path / "antigravity" / "conversation_summaries.db")
+    base.execute("CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text NOT NULL)")
+    dossiers = {"racine": depot, "sous": sous_dossier, "wt": worktree, "voisin": voisin}
+    base.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?)",
+        [(cids[k], json.dumps([d.resolve().as_uri()])) for k, d in dossiers.items()],
+    )
+    base.commit()
+    base.close()
+
+    retenues = {sess for sess, *_ in mc.agents_antigravity(racine, projet=depot)}
+    assert retenues == {cids["racine"], cids["sous"], cids["wt"]}
+
+def test_meta_sous_agent_par_prompt_quand_un_lancement_echoue(tmp_path):
+    """Un invoke_subagent sans « Created » (échec) ne décale pas TypeName et Role des enfants suivants :
+    le prompt lancé est rapproché du premier message reçu par l'enfant."""
+    racine = tmp_path / "brain"
+    parent = "11111111-0000-0000-0000-000000000000"
+    enfant = "22222222-0000-0000-0000-000000000000"
+
+    def invoke(type_name: str, role: str, prompt: str) -> dict:
+        return {
+            "name": "invoke_subagent",
+            "args": {"TypeName": json.dumps(type_name), "Role": json.dumps(role), "Prompt": json.dumps(prompt)},
+        }
+
+    conv_antigravity(
+        racine,
+        parent,
+        [
+            {
+                **_appel_ag(1, "2026-12-10T10:00:00Z"),
+                "tool_calls": [
+                    invoke("echoue", "Lancement raté", "Prompt du lancement raté"),
+                    invoke("research", "Bon rôle", "Cherche la ligne de main()\net réponds court."),
+                ],
+            },
+            {
+                "step_index": 2,
+                "type": "GENERIC",
+                "created_at": "2026-12-10T10:00:01Z",
+                "content": "Created the following subagent:\n" + json.dumps({"conversationId": enfant}),
+            },
+        ],
+    )
+    conv_antigravity(
+        racine,
+        enfant,
+        [
+            {
+                "step_index": 0,
+                "type": "SYSTEM_MESSAGE",
+                "created_at": "2026-12-10T10:00:01Z",
+                "content": f"<SYSTEM_MESSAGE>\n[Message] timestamp=x sender={parent} priority=HIGH "
+                "content=Cherche la ligne de main()\net réponds court.\n</SYSTEM_MESSAGE>",
+            },
+            _appel_ag(1, "2026-12-10T10:00:02Z"),
+        ],
+    )
+    par_ident = {ident: meta for _, ident, _, meta, _ in mc.agents_antigravity(racine)}
+    assert par_ident[enfant]["agentType"] == "research"
+    assert par_ident[enfant]["description"] == "Bon rôle (Antigravity)"
