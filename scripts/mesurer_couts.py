@@ -874,9 +874,13 @@ def appels_vibe(dossier_session: Path, modele: str | None = None) -> list[dict]:
             )
     # Appels sans heure propre (action_result sans core_input, schéma dérivé) : dernière heure vue
     # dans le journal, sinon début de session — jamais silenceusement jetés.
+    # Session interrompue : dates avec et sans fuseau mêlées ; tout ramener en UTC avec fuseau avant le tri.
     for appel in resultat.values():
         if not appel["ts"]:
             appel["ts"] = dernier_temps or debut
+        if appel["ts"]:
+            moment = instant(appel["ts"])
+            appel["ts"] = (moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)).isoformat()
     return sorted((a for a in resultat.values() if a["ts"]), key=lambda a: instant(a["ts"]))
 
 
