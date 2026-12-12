@@ -58,6 +58,7 @@ import os
 import re
 import sqlite3
 import statistics
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -1023,6 +1024,27 @@ def _norm_chemin(chemin: Path) -> str:
     return resolu.replace("\\", "/").rstrip("/").lower()
 
 
+def _racines_projet(projet: Path) -> set[str]:
+    """Le dépôt ``projet`` et ses worktrees git (``git worktree list``), normalisés par ``_norm_chemin``."""
+    racines = {_norm_chemin(projet)}
+    try:
+        sortie = subprocess.run(
+            ["git", "-C", str(projet), "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return racines
+    for ligne in sortie.splitlines():
+        if ligne.startswith("worktree "):
+            racines.add(_norm_chemin(Path(ligne[len("worktree "):].strip())))
+    return racines
+
+
+def _dans_projet(workspace: str, racines: set[str]) -> bool:
+    """Vrai si ``workspace`` (normalisé) est une des racines ou un de leurs sous-dossiers."""
+    return any(workspace == r or workspace.startswith(r + "/") for r in racines)
+
+
 def _arg_str(args: dict, cle: str) -> str | None:
     val = args.get(cle)
     if not isinstance(val, str):
@@ -1303,13 +1325,13 @@ def agents_antigravity(racine: Path, sessions: list[str] | None = None, projet: 
         r, _ = racine_et_profondeur(cid)
         ws_par_racine[r].update(ws_par_conv[cid])
 
-    cible_projet = _norm_chemin(projet) if projet is not None else None
+    racines_projet = _racines_projet(projet) if projet is not None else None
     sans_workspace: set[str] = set()
     for cid, (chemin, liste) in convs.items():
         root, prof = racine_et_profondeur(cid)
         if sessions and not any(root.startswith(s) or cid.startswith(s) for s in sessions):
             continue
-        if cible_projet is not None and cible_projet not in ws_par_racine[root]:
+        if racines_projet is not None and not any(_dans_projet(ws, racines_projet) for ws in ws_par_racine[root]):
             if not ws_par_racine[root]:
                 sans_workspace.add(root)
             continue

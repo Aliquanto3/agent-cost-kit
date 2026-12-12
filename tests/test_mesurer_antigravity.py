@@ -803,6 +803,52 @@ def test_filtre_projet_conversation_seule_via_conversation_summaries(tmp_path, c
     assert [sess for sess, *_ in mc.agents_antigravity(racine, projet=projet_b)] == [seule_b]
 
 
+def test_filtre_projet_compte_sous_dossiers_et_worktrees(tmp_path):
+    """--projet compte aussi une conversation lancée dans un sous-dossier ou un worktree git du dépôt,
+    mais pas dans un dossier voisin dont le nom commence pareil."""
+    import shutil
+    import sqlite3
+    import subprocess
+
+    if shutil.which("git") is None:
+        pytest.skip("git absent du PATH")
+    depot = tmp_path / "depot"
+    depot.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(depot), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
+    worktree = tmp_path / "ailleurs" / "wt"
+    git("worktree", "add", "-q", "--detach", str(worktree))
+    sous_dossier = depot / "_worktrees" / "banc"
+    sous_dossier.mkdir(parents=True)
+    voisin = tmp_path / "depot-bis"
+    voisin.mkdir()
+
+    racine = tmp_path / "antigravity" / "brain"
+    cids = {
+        "racine": "aaaaaaaa-0000-0000-0000-000000000001",
+        "sous": "bbbbbbbb-0000-0000-0000-000000000002",
+        "wt": "cccccccc-0000-0000-0000-000000000003",
+        "voisin": "dddddddd-0000-0000-0000-000000000004",
+    }
+    for i, cid in enumerate(cids.values()):
+        conv_antigravity(racine, cid, [_appel_ag(1, f"2026-12-10T10:0{i}:00Z")])
+    base = sqlite3.connect(tmp_path / "antigravity" / "conversation_summaries.db")
+    base.execute("CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text NOT NULL)")
+    dossiers = {"racine": depot, "sous": sous_dossier, "wt": worktree, "voisin": voisin}
+    base.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?)",
+        [(cids[k], json.dumps([d.resolve().as_uri()])) for k, d in dossiers.items()],
+    )
+    base.commit()
+    base.close()
+
+    retenues = {sess for sess, *_ in mc.agents_antigravity(racine, projet=depot)}
+    assert retenues == {cids["racine"], cids["sous"], cids["wt"]}
+
 def test_meta_sous_agent_par_prompt_quand_un_lancement_echoue(tmp_path):
     """Un invoke_subagent sans « Created » (échec) ne décale pas TypeName et Role des enfants suivants :
     le prompt lancé est rapproché du premier message reçu par l'enfant."""
