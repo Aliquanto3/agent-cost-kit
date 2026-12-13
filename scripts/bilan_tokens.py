@@ -30,7 +30,15 @@ Deux modes :
   OpenCode laisse le bilan identique à celui sans l'option ; une base absente ou d'un schéma inconnu arrête un
   bilan OpenCode seul, et est signalée puis écartée d'un bilan mixte.
 - **Fusion** (``--fusionner a.json b.json ...``) : combine plusieurs bilans ``<mois>-<machine>.json``
-  du même mois, un par machine, en un ``<mois>-consolide.json`` + ``.html``.
+  du même mois, un par machine, en un ``<mois>-consolide.json`` + ``.html``. Chaque bilan porte une clé
+  ``sessions`` (identifiant de session → blocs de tokens par modèle, mêmes champs que ``modeles``) : à la
+  fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
+  l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées.
+  Un bilan sans ``sessions`` (bilan antérieur) est fusionné tel quel, avec un avertissement. Chaque bilan porte une clé
+  ``sessions`` (identifiant de session → blocs de tokens par modèle, mêmes champs que ``modeles``) : à la
+  fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
+  l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées.
+  Un bilan sans ``sessions`` (avant cette clé) est fusionné tel quel, avec un avertissement.
 
 Options de période et de portée : ``--du/--au`` (jours UTC inclus, même mois, exclusif avec ``--mois``) ;
 ``--racine`` répétable (un appel par ``message.id`` sur l'ensemble) ; ``--detail`` et ``--config`` ajoutent le champ
@@ -116,8 +124,19 @@ def dans_periode(ts: str, mois: str, du: str | None = None, au: str | None = Non
     return du <= ts[:10] <= au if du and au else ts[:7] == mois
 
 
+def session_de_fichier(chemin: Path) -> str:
+    """Identifiant de session d'un ``*.jsonl`` : le nom du fichier, ou du dossier parent pour un sous-agent."""
+    if chemin.parent.name == "subagents":
+        return chemin.parent.parent.name
+    return chemin.stem
+
+
 def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dict], dict[str, dict]]:
-    """Appels des ``*.jsonl`` de ``projets`` (sous-agents compris), dédoublonnés par ``message.id``, et infos de fichiers."""
+    """Appels des ``*.jsonl`` de ``projets`` (sous-agents compris), dédoublonnés par ``message.id``, et infos de fichiers.
+
+    Chaque appel reçoit une clé ``session`` (identifiant repris tel quel dans la clé ``sessions`` du bilan) :
+    la valeur lue dans le fichier si ``--detail`` la fournit, sinon le nom du fichier (ou du dossier parent d'un sous-agent).
+    """
     bruts: list[dict] = []
     infos: dict[str, dict] = {}
     for projet in sorted(projets):
@@ -126,6 +145,9 @@ def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dic
                 liste, infos[str(chemin)] = bd.lire_fichier(chemin)
             else:
                 liste = mc.appels(chemin)
+            session = session_de_fichier(chemin)
+            for a in liste:
+                a.setdefault("session", session)
             bruts.extend(liste)
     bruts = [a for a in bruts if a["id"] != "<synthetic>"]
     bruts.sort(key=lambda a: mc.instant(a["ts"]))
@@ -258,6 +280,20 @@ def par_modele(appels_retenus: list[dict], mix: str, methode: str = mc.METHODE_D
             bloc["impact_connu"] = False
         resultat.append(bloc)
     return resultat
+
+
+def par_session(appels_retenus: list[dict], mix: str, methode: str = mc.METHODE_DEFAUT) -> dict[str, list[dict]]:
+    """Blocs par modèle (mêmes champs que ``modeles``) pour chaque session, identifiants triés.
+
+    Écrit dans la clé ``sessions`` du JSON : un dossier de transcriptions synchronisé entre deux PC porte les
+    mêmes identifiants de session, ce qui permet à la fusion de ne pas compter deux fois la même session.
+    """
+    groupes: dict[str, list[dict]] = {}
+    for a in appels_retenus:
+        session = a.get("session")
+        if session:
+            groupes.setdefault(str(session), []).append(a)
+    return {sid: par_modele(groupes[sid], mix, methode) for sid in sorted(groupes)}
 
 
 def couverture_modeles(modeles: list[dict]) -> dict | None:
@@ -628,6 +664,7 @@ def commande_collecte(options) -> int:
         "mix": options.mix,
         "methode": options.methode,
         "modeles": modeles,
+        "sessions": par_session(retenus, options.mix, options.methode),
         "prix": table_prix([m["modele"] for m in modeles]),
         **({"couverture": couverture} if couverture else {}),
     }
@@ -711,9 +748,36 @@ def commande_fusion(options) -> int:
         sys.exit(f"Portées différentes : certains bilans couvrent tous les projets, d'autres un dossier ({dossiers}).")
     distincts = sorted({d for d in dossiers if d})
     mois_unique = next(iter(mois))
+    vus: set[str] = set()
+    sessions_par_machine: list[set[str]] = []
+    blocs_par_machine: list[list[dict]] = []
     for b in bilans:
         normaliser_inconnus(b["modeles"])
-    modeles = sommer_blocs([b["modeles"] for b in bilans])
+        sessions = b.get("sessions")
+        if sessions is None:
+            print(f"Avertissement : dédoublonnage impossible pour {b['machine']} (JSON sans clé sessions).", file=sys.stderr)
+            sessions_par_machine.append(set())
+            blocs_par_machine.append(b["modeles"])
+            continue
+        for blocs in sessions.values():
+            normaliser_inconnus(blocs)
+        ids = set(sessions)
+        sessions_par_machine.append(ids)
+        # Une session déjà vue sur une machine précédente n'est comptée que sur la première (ordre des arguments).
+        contribution = [m for sid, blocs in sessions.items() if sid not in vus for m in blocs]
+        vus |= ids
+        # Blocs hors sessions (Codex, OpenCode) : ils passent à côté du dédoublonnage.
+        contribution.extend(m for m in b["modeles"] if m.get("source") in mcx.SOURCES_BLOCS)
+        blocs_par_machine.append(contribution)
+
+    doublons = [sid for sid in vus if sum(sid in s for s in sessions_par_machine) > 1]
+    if doublons:
+        concernees = [b["machine"] for b, s in zip(bilans, sessions_par_machine)
+                     if s and any(s & autre for autre in sessions_par_machine if autre is not s)]
+        n = len(doublons)
+        print(f"{n} session{'s' if n > 1 else ''} en double ({', '.join(concernees)})")
+
+    modeles = sommer_blocs(blocs_par_machine)
     prix = {}
     for b in bilans:
         prix.update(b.get("prix", {}))
