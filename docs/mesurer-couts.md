@@ -22,7 +22,7 @@ Les prix (octobre 2026, vérifiés sur la page de prix officielle) sont dans l'e
 Trois pièges du calcul, que le script corrige :
 - certaines transcriptions ne gardent que l'usage du début d'une réponse ; la sortie est alors réestimée à 2,2 caractères par token, valeur mesurée avec l'endpoint `count_tokens` ;
 - les écritures en cache de 5 minutes et d'une heure n'ont pas le même prix ;
-- une session reprise ou redémarrée recopie les réponses de l'ancienne (mêmes `message.id`) : chacune ne compte qu'une fois, dans sa session d'origine, mais reste le point de départ des pauses de la reprise (une reprise après plus de 5 min compte son expiration). Avec `--session`, `--filtre` ou `--agent`, le dédoublonnage ne porte que sur les transcriptions retenues : une réponse recopiée compte alors dans la session retenue, et les totaux de deux sélections ne s'additionnent pas. La durée et le premier contexte d'une reprise partent de sa première réponse propre.
+- une session reprise ou redémarrée recopie les réponses de l'ancienne (mêmes `message.id`) : chacune n'est comptée qu'une fois, dans sa session d'origine (la première occurrence chronologique, à égalité la session démarrée en premier), mais reste le point de départ des pauses de la reprise (une reprise après plus de 5 min compte son expiration). Avec `--session`, `--filtre` ou `--agent`, le dédoublonnage ne porte que sur les transcriptions retenues, une réponse recopiée compte dans la session retenue ; les totaux de plusieurs sélections ne s'additionnent pas (même avertissement que `resume.md`). La durée et le premier contexte d'une reprise partent de sa première réponse propre.
 
 ## Alerte de dérapage
 

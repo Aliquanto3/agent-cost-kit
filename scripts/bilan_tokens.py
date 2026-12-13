@@ -161,6 +161,12 @@ def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dic
     return list(vus.values()), infos
 
 
+# Champs comparés pour signaler ce que la copie écartée d'une session commune porte en plus.
+CHAMPS_ECART = (("appels", "appel(s)"), ("entree", "token(s) d'entrée"), ("sortie", "token(s) de sortie"),
+                ("ecrit_5m", "token(s) de cache écrit 5 min"), ("ecrit_1h", "token(s) de cache écrit 1 h"),
+                ("lu", "token(s) de cache lu"))
+
+
 def retenir(appels_uniques: list[dict], mois: str, du: str | None = None, au: str | None = None) -> list[dict]:
     """Appels dans le mois ou dans ``du``..``au``, en ordre chronologique."""
     retenus = [a for a in appels_uniques if dans_periode(a["ts"], mois, du, au)]
@@ -779,14 +785,20 @@ def commande_fusion(options) -> int:
             if divergence:
                 print(f"Avertissement : session {sid} déjà comptée sur {premiere_machine[sid]} ; "
                       f"modèles ignorés sur {b['machine']} : {', '.join(divergence)}.", file=sys.stderr)
-            # Mêmes modèles, mais la copie écartée en a plus (session poursuivie sur l'autre PC).
-            perdus = {modele: bloc["appels"] - blocs_vus[sid][modele]["appels"]
-                      for modele, bloc in blocs.items()
-                      if modele in blocs_vus[sid] and bloc["appels"] > blocs_vus[sid][modele]["appels"]}
+            # Mêmes modèles, mais la copie écartée en a plus (session poursuivie sur l'autre PC) : appels ou tokens.
+            perdus = {}
+            for modele, bloc in blocs.items():
+                if modele not in blocs_vus[sid]:
+                    continue
+                gardee = blocs_vus[sid][modele]
+                ecarts = [f"{bloc[champ] - gardee[champ]} {libelle}" for champ, libelle in CHAMPS_ECART
+                          if bloc.get(champ, 0) > gardee.get(champ, 0)]
+                if ecarts:
+                    perdus[modele] = ", ".join(ecarts)
             if perdus:
-                detail = ", ".join(f"{modele} : {n} appel(s)" for modele, n in sorted(perdus.items()))
+                detail = " ; ".join(f"{modele} : {ecart}" for modele, ecart in sorted(perdus.items()))
                 print(f"Avertissement : session {sid} déjà comptée sur {premiere_machine[sid]} ; "
-                      f"appels ignorés sur {b['machine']} ({detail}) — relancer avec les bilans dans "
+                      f"appels ou tokens ignorés sur {b['machine']} ({detail}) — relancer avec les bilans dans "
                       f"l'autre ordre si cette copie est la plus complète.", file=sys.stderr)
         contribution = [m for sid, blocs in sessions.items() if sid not in vus for m in blocs]
         for sid, blocs in sessions.items():
