@@ -12,7 +12,7 @@ une activité (commit ou reflog) de moins de `--age-min-heures`.
 Usage : python scripts/menage_run.py [--depot DOSSIER] [--distant-nom origin] [--branche-defaut main]
         [--age-min-heures 24] [--fetch] [--appliquer] [--distant] [--json] [--liste]
 
-`--liste` : inventaire en lecture seule (un tableau Markdown, une ligne par worktree et par branche locale ;
+`--liste` : inventaire en lecture seule (un tableau Markdown, une ligne par worktree, par branche locale et par branche distante seule ;
 refusé avec `--appliquer`, `--fetch` ou `--distant` ; les branches distantes sans branche
 locale y figurent, type `distante`).
 
@@ -512,7 +512,7 @@ def construire(argv: list[str] | None, git: Git, gh: Gh, vivant: Vivant, mainten
     p.add_argument("--appliquer", action="store_true")
     p.add_argument("--distant", action="store_true", help="avec --appliquer : supprime aussi les branches distantes")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--liste", action="store_true", help="inventaire en lecture seule (refusé avec --appliquer ou --fetch)")
+    p.add_argument("--liste", action="store_true", help="inventaire en lecture seule (refusé avec --appliquer, --fetch ou --distant)")
     o = p.parse_args(argv)
     if o.liste and o.appliquer:
         raise ErreurUsage("--liste est un inventaire en lecture seule : refusé avec --appliquer")

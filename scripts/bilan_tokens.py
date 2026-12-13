@@ -35,7 +35,7 @@ Deux modes :
   fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
   l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées.
   Ce que la copie écartée porte en plus est signalé aussi : modèles absents de la copie retenue, et, à
-  modèles identiques, nombre d'appels en plus (session poursuivie sur l'autre PC).
+  modèles identiques, appels et tokens en plus (session poursuivie sur l'autre PC).
   Un bilan sans ``sessions`` (bilan antérieur) ou avec une clé ``sessions`` vide est fusionné tel quel
   (somme de ``modeles``), avec un avertissement « dédoublonnage impossible ».
 
@@ -791,7 +791,7 @@ def commande_fusion(options) -> int:
                 if modele not in blocs_vus[sid]:
                     continue
                 gardee = blocs_vus[sid][modele]
-                ecarts = [f"{bloc[champ] - gardee[champ]} {libelle}" for champ, libelle in CHAMPS_ECART
+                ecarts = [f"{bloc.get(champ, 0) - gardee.get(champ, 0)} {libelle}" for champ, libelle in CHAMPS_ECART
                           if bloc.get(champ, 0) > gardee.get(champ, 0)]
                 if ecarts:
                     perdus[modele] = ", ".join(ecarts)
