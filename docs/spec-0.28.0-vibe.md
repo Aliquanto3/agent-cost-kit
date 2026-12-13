@@ -466,3 +466,12 @@ Relecture Vibe du diff `origin/master..f807609` (story 1.3, `menage_run.py --lis
 Vérifié sans défaut : tous les cas limites de la sonde (détaché, slash, remote absent, reflog vide, backtick) produisent code 0, un tableau valide et aucune modification ; refus de `--liste --appliquer`/`--liste --fetch` code 2 avant tout appel git écrivant (test à espion) ; parité tableau Markdown / JSON (`--liste --json`) ; verdicts identiques au plan ; sortie sans `--liste` identique à `origin/master` (sonde sur dépôts frais + tests existants verts) ; aucune commande git ou gh écrivante ajoutée, même dans les tests ; `REVIEW.md` relu (stdlib seul, `timezone.utc`, Python 3.10, tests sur dépôts réels sans mock de modules internes, gh doublé à la frontière externe seulement).
 
 Décision : aucun constat Important restant ; aucun commit de code dans cette passe, seule la revue est consignée.
+
+### Story 1.3 — passe 3 de revue (2026-12-13, SHA revu 997816b, session Vibe, sans second avis : delta de 3 lignes)
+
+Relue en session Vibe, `--liste` rejoué sur un dépôt réel (agent-cost-kit, 7 worktrees, 10 branches locales, code 0, aucune modification).
+
+- Nit, low, corrigé : la liste d'options de `vibe/skills/menage-run/SKILL.md` n'avait pas `--liste` — c'est le skill par lequel la commande s'invoque en Desktop.
+- Nit, low, laissés (réels) : les branches distantes ne sont pas listées (`--distant` est pourtant la suppression que le skill exige de montrer avant ; les `feat/pilote-1-*` de ce run, distantes seules, n'apparaissent pas) ; `--liste --distant` accepté en silence ; `pr_de` affiche la première PR trouvée pour la branche, pas la plus récente.
+
+Tests : `tests/test_menage_run.py`, `tests/test_docs_vibe.py`, `tests/test_vibe_skills.py` verts ; `generer_cibles.py --verifier` conforme.
