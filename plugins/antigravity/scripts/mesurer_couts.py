@@ -32,6 +32,7 @@ Usage :
     python mesurer_couts.py                      # projet = dossier courant, toutes les sessions
     python mesurer_couts.py --projet C:/chemin/du/depot --session 3add3916 --out mesures/
     python mesurer_couts.py --filtre "Banc 6.11"  # agents dont la description contient le motif
+    python mesurer_couts.py --agent dev-story      # un seul type d'agent (colonne type d'agents.csv, cumulable avec --filtre)
     python mesurer_couts.py --vibe               # + sessions Mistral Vibe (voir --vibe ci-dessous)
     python mesurer_couts.py --antigravity        # + sessions Antigravity (voir --antigravity ci-dessous)
     python mesurer_couts.py --codex             # sessions Codex du projet (seul ; coût en équivalent tarifs API publics)
@@ -1673,6 +1674,15 @@ def main_codex(options: argparse.Namespace) -> int:
     return 0
 
 
+# Colonnes d'agents.csv, dans l'ordre d'écriture (en-tête y compris quand aucune ligne n'est retenue).
+ENTETES_AGENTS = [
+    "session", "agent", "parent", "profondeur", "type", "description", "jour", "modele", "effort",
+    "appels", "duree_min", "premier_ctx", "pic_ctx", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree",
+    "sortie_estimee", "cout_usd", "part_ecriture", "part_lecture", "part_sortie", "expirations",
+    "cout_reecriture_usd", "cout_autre_ttl_usd", "methode_impact",
+] + [f"{g}_{b}" for g in GRANDEURS for b in ("min", "max")]
+
+
 def main() -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
@@ -1681,6 +1691,11 @@ def main() -> int:
     analyseur.add_argument("--racine", type=Path, default=Path.home() / ".claude" / "projects")
     analyseur.add_argument("--session", nargs="*", help="préfixes des sessions à retenir (défaut : toutes)")
     analyseur.add_argument("--filtre", help="motif (regex, insensible à la casse) sur la description des agents")
+    analyseur.add_argument(
+        "--agent",
+        help="ne retenir que les agents dont le type (colonne `type` d'agents.csv : `agentType` Claude Code, "
+        "`config_name` du spawn Vibe) vaut NOM, insensible à la casse, comparaison exacte ; cumulable avec --filtre",
+    )
     analyseur.add_argument("--out", type=Path, default=Path("mesures-couts"))
     analyseur.add_argument("--mix", choices=sorted(MIX), default=MIX_DEFAUT, help="mix électrique pour l'impact (défaut : USA, choix d'EcoLogits pour Anthropic)")
     analyseur.add_argument("--mix-local", choices=sorted(MIX), default=mo.MIX_LOCAL_DEFAUT,
@@ -1775,23 +1790,11 @@ def main() -> int:
     retenus, doublons = dedoublonner(retenus)
     appels_comptes: list[dict] = []
     non_chiffres_total = {"appels": 0, "entree": 0, "lu": 0, "sortie": 0, "tokens": 0, "modeles": set()}
+    agent_filtre = options.agent.lower() if options.agent else None
     for session, ident, chemin, meta, liste, tous in retenus:
         description = str(meta.get("description", ""))
         c = couts(tous, {a["id"] for a in liste})
-        nc = c["non_chiffres"]
-        if nc["appels"]:
-            for k in ("appels", "entree", "lu", "sortie", "tokens"):
-                non_chiffres_total[k] += nc[k]
-            non_chiffres_total["modeles"].update(nc["modeles"])
-        appels_comptes.extend(liste)
         imp = impact_appels(liste, options.mix, options.methode)
-        identifiants |= {a["modele"] for a in liste}
-        est_main = ident == "MAIN"
-        for fam in {a["fam"] for a in liste}:
-            part = impact_appels([a for a in liste if a["fam"] == fam], options.mix, options.methode)
-            for g in GRANDEURS:
-                for b in ("min", "max"):
-                    par_modele[(est_main, fam)][g][b] += part[g][b]
         # L'appel « journal-élagué » de Vibe cumule les tours perdus : il ne dit rien du contexte
         # d'une requête (pic de 24 M sur une session réelle à 31 k de contexte). Contexte inconnu : 0.
         ctxs = [
@@ -1829,13 +1832,33 @@ def main() -> int:
                 **{f"{g}_{b}": float(f"{imp[g][b]:.4g}") for g in GRANDEURS for b in ("min", "max")},
             }
         )
-    if not lignes:
+        # --agent : la ligne reste dans `lignes` (structure des arbres), mais seuls les agents retenus
+        # alimentent agents.csv, les totaux et resume.md.
+        if agent_filtre is not None and str(lignes[-1]["type"]).lower() != agent_filtre:
+            continue
+        nc = c["non_chiffres"]
+        if nc["appels"]:
+            for k in ("appels", "entree", "lu", "sortie", "tokens"):
+                non_chiffres_total[k] += nc[k]
+            non_chiffres_total["modeles"].update(nc["modeles"])
+        appels_comptes.extend(liste)
+        identifiants |= {a["modele"] for a in liste}
+        est_main = ident == "MAIN"
+        for fam in {a["fam"] for a in liste}:
+            part = impact_appels([a for a in liste if a["fam"] == fam], options.mix, options.methode)
+            for g in GRANDEURS:
+                for b in ("min", "max"):
+                    par_modele[(est_main, fam)][g][b] += part[g][b]
+    lignes_retenues = [l for l in lignes if agent_filtre is None or str(l["type"]).lower() == agent_filtre]
+    if not lignes and agent_filtre is None:
         print("Aucun agent retenu.", file=sys.stderr)
         return 1
+    if agent_filtre is not None and not lignes_retenues:
+        print(f"Aucun agent de type `{options.agent}` retenu.", file=sys.stderr)
     with (options.out / "agents.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(lignes[0]))
+        writer = csv.DictWriter(f, fieldnames=ENTETES_AGENTS)
         writer.writeheader()
-        writer.writerows(lignes)
+        writer.writerows(lignes_retenues)
 
     index = {(l["session"], l["agent"]): l for l in lignes}
     # Parent dont tous les appels sont rattachés à une autre session (dédoublonnage) : on le cherche là.
@@ -1851,7 +1874,8 @@ def main() -> int:
         return l
 
     arbres: dict = defaultdict(list)
-    for l in lignes:
+    # Membres : les seuls agents retenus (--agent) ; la structure (racine) est cherchée dans toutes les lignes.
+    for l in lignes_retenues:
         if l["type"] == "MAIN":
             continue
         r = racine(l)
@@ -1891,21 +1915,21 @@ def main() -> int:
     non_estimes = impact_non_estime(appels_comptes, options.methode)
     non_chiffres = {**non_chiffres_total, "modeles": sorted(non_chiffres_total["modeles"])}
     tokens_total = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] + a["sortie"] for a in appels_comptes)
-    resume(options.out, options.projet, lignes, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
-           bool(options.session or options.filtre), options.methode, non_estimes=non_estimes, non_chiffres=non_chiffres,
-           tokens_total=tokens_total)
+    resume(options.out, options.projet, lignes_retenues, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
+           bool(options.session or options.filtre or options.agent), options.methode, non_estimes=non_estimes, non_chiffres=non_chiffres,
+           tokens_total=tokens_total, agent=options.agent)
     # Tableau par agent sur la sortie standard.
     print(f"{'session':8} {'agent':8} {'modèle':7} {'appels':>6} {'min':>6} {'1er ctx':>8} {'pic':>7} {'exp':>3} {'coût $':>8} {'gCO2e':>11}  description")
-    for l in lignes:
+    for l in lignes_retenues:
         print(
             f"{l['session']:8} {l['agent']:8} {l['modele']:7} {l['appels']:6d} {l['duree_min']:6.1f} "
             f"{l['premier_ctx'] / 1000:6.1f} k {l['pic_ctx'] / 1000:5.0f} k {l['expirations']:3d} {l['cout_usd']:8.3f} {fourchette(l['gwp_gco2e_min'], l['gwp_gco2e_max'], 1):>11}  {l['description']}"
         )
-    gwp_bas, gwp_haut = (sum(l[f"gwp_gco2e_{b}"] for l in lignes) for b in ("min", "max"))
-    nrj_bas, nrj_haut = (sum(l[f"energie_wh_{b}"] for l in lignes) for b in ("min", "max"))
-    eau_bas, eau_haut = (sum(l[f"eau_l_{b}"] for l in lignes) for b in ("min", "max"))
+    gwp_bas, gwp_haut = (sum(l[f"gwp_gco2e_{b}"] for l in lignes_retenues) for b in ("min", "max"))
+    nrj_bas, nrj_haut = (sum(l[f"energie_wh_{b}"] for l in lignes_retenues) for b in ("min", "max"))
+    eau_bas, eau_haut = (sum(l[f"eau_l_{b}"] for l in lignes_retenues) for b in ("min", "max"))
     print(
-        f"\nTotal : {sum(l['cout_usd'] for l in lignes):.2f} $ sur {len(lignes)} agents. "
+        f"\nTotal : {sum(l['cout_usd'] for l in lignes_retenues):.2f} $ sur {len(lignes_retenues)} agents. "
         f"Impact ({NOM_METHODE[options.methode]}, mix {options.mix}) : {fourchette(gwp_bas, gwp_haut, 0)} gCO2e, "
         f"{fourchette(nrj_bas, nrj_haut, 0)} Wh, {fourchette(eau_bas, eau_haut, 1)} L d'eau. Détail : {options.out}/"
     )
@@ -1938,7 +1962,7 @@ MISE_EN_GARDE_ENTREE = {
 def resume(
     dossier: Path, projet: Path, lignes: list[dict], arbres: list[dict], par_modele: dict, mix: str, replis: list[str] | None = None, doublons: int = 0,
     partiel: bool = False, methode: str = METHODE_DEFAUT, *, non_estimes: dict | None = None, non_chiffres: dict | None = None,
-    tokens_total: int = 0,
+    tokens_total: int = 0, agent: str | None = None,
 ) -> None:
     sous = [l for l in lignes if l["type"] != "MAIN"]
     main_ = [l for l in lignes if l["type"] == "MAIN"]
@@ -1951,10 +1975,12 @@ def resume(
         )
     if partiel:
         sortie.append(
-            "Sélection partielle (--session ou --filtre) : le dédoublonnage ne porte que sur les transcriptions "
+            "Sélection partielle (--session, --filtre ou --agent) : le dédoublonnage ne porte que sur les transcriptions "
             "retenues, une réponse recopiée compte dans la session retenue ; les totaux de plusieurs sélections "
             "ne s'additionnent pas."
         )
+    if agent and not lignes:
+        sortie.append(f"Aucun agent de type `{agent}` dans les transcriptions retenues.")
     sortie.append("")
     sortie.append("| Périmètre | Agents | Coût | Écriture | Lecture | Sortie | Expirations | Coût avec l'autre TTL |")
     sortie.append("|---|---|---|---|---|---|---|---|")
@@ -1981,6 +2007,19 @@ def resume(
             f"| {mediane([a['pic_ctx'] for a in gros]) / 1000:.0f} k | {mediane([a['part_racine'] for a in gros]):.0%} "
             f"| {mediane([a['expirations'] for a in gros]):.0f} |"
         )
+    if agent:
+        sortie += ["", f"## Agent `{agent}` par story", ""]
+        if arbres:
+            couts_agent = sorted(a["cout_usd"] for a in arbres)
+            p90_agent = couts_agent[min(len(couts_agent) - 1, int(0.9 * len(couts_agent)))]
+            sortie.append("| Arbres | Coût médian | Coût P90 | Appels médians |")
+            sortie.append("|---|---|---|---|")
+            sortie.append(
+                f"| {len(arbres)} | {mediane(couts_agent):.2f} $ | {p90_agent:.2f} $ "
+                f"| {mediane([a['appels'] for a in arbres]):.0f} |"
+            )
+        else:
+            sortie.append(f"Aucun arbre ne contient d'agent de type `{agent}`.")
     if sous:
         sortie += ["", "## Contexte du premier appel des sous-agents, par jour (médiane)", ""]
         sortie.append("| Jour | Sous-agents | Premier contexte médian | Pic médian |")
