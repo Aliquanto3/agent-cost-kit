@@ -164,3 +164,19 @@ Relecture du commit de la passe 1 et du diff complet `origin/master..HEAD` (bran
 | Nit | low | revue | JSON malformé avec `sessions` qui n'est pas un objet (ex. liste non vide) : `AttributeError` avec traceback au lieu d'un message propre | Non corrigé (low, hors contrat : `charger_bilan` ne valide que le schéma) |
 | info | revue | Complexité : boucle de fusion en O(blocs + machines² × sessions), le nombre de machines étant borné par le garde-fou « machine unique » | Rien à corriger |
 | info | revue | `generer_cibles.py --verifier` OK ; 297 tests ciblés verts (`test_bilan_tokens`, `test_bilan_detail`, `test_bilan_opencode`, `test_impact_opencode`, `test_mesurer_antigravity`, `test_mesurer_codex`, `test_mesurer_vibe`, `test_mesure_codex`) | Vérifié |
+
+### Story 1.2, passe 3 (2026-12-13, SHA revu 66c4361, CI absente : branche non poussée)
+
+Relecture du commit de la passe 2 (66c4361) et du diff complet `origin/master..HEAD` (branche à jour de `master`, aucun rebase nécessaire). Corrections des passes 1 et 2 re-jouées par exécution, plus les cas limites voisins demandés (script jetable exécuté dans le worktree, supprimé ensuite).
+
+Vérifications exécutées : `sessions: {}` → repli sur `modeles` avec « clé sessions vide » ; session commune à modèles divergents → avertissement (« session s1 déjà comptée sur pc1 ; modèles ignorés sur pc2 : claude-opus-5-5 », rejoué) ; `--detail` + message sans `sessionId` → rabattu sur le fichier, rien perdu à la fusion (rejoué aussi avec `sessionId` vide `""` : entrée consolidée 1700 = 1000 + 700) ; deux fichiers avec le même `sessionId` → une seule session, comptée une fois (300) ; 3 machines avec session commune → « 2 sessions en double (a, b, c) », totaux 550 ; session partagée seulement par b et c → « 1 session en double (b, c) », a non citée, totaux 510 ; bilan sans `sessions` + bilan neuf → « dédoublonnage impossible pour pc1 (JSON sans clé sessions) », somme sans dédoublonnage (1000) ; `sessions: null` traité comme absent ; JSON illisible → arrêt propre « illisible » ; `--detail` sans `--fusionner` → `sessions` couvre `modeles` (1111 = 1111) ; session à blocs vides côté 1re machine → 1re machine gagne (0) + avertissement, conforme au contrat ; garde-fous (machine en double, mois, période, mix, méthode, portée) toujours refusés. `generer_cibles.py --verifier` OK ; 280 tests ciblés verts (`test_bilan_tokens`, `test_bilan_detail`, `test_bilan_opencode`, `test_impact_opencode`, `test_mesure_codex`, `test_mesurer_antigravity`, `test_mesurer_vibe`).
+
+| Étiquette | Sévérité | Source | Constat | Suite |
+|---|---|---|---|---|
+| Nit | low | revue (rejoué) | `sessions` qui n'est pas un objet (liste non vide) : `AttributeError` avec traceback au lieu d'un message propre | Laissé (low, hors contrat : `charger_bilan` ne valide que le schéma, `modeles` a le même comportement depuis master) |
+| Nit | low | revue | JSON truqué à la main : blocs de `modeles` hors `sessions` et hors blocs Codex/OpenCode perdus silencieusement à la fusion | Laissé (low : impossible depuis la collecte, `sessions` couvre tous les appels depuis la passe 2 ; test `test_collecte_ecrit_la_cle_sessions` le vérifie) |
+| Nit | low | revue | `par_machine` du consolidé garde les totaux complets de chaque machine (doublons inclus) : la somme des lignes par machine dépasse les totaux consolidés quand il y a des sessions en double | Laissé (présentation : « total par machine » = ce que chaque PC a collecté ; le message de doublons signale l'écart) |
+| info | revue | Complexité : inchangée, O(blocs + machines² × sessions), nombre de machines borné par le garde-fou « machine unique » | Rien à corriger |
+| info | revue | Aucun consommateur du JSON de bilan ne lit la clé `sessions` (grep plugins/skills/scripts/docs) ; clé additive, gabarit HTML et sorties inchangés | Vérifié |
+
+Aucun constat Important (medium/high) réel restant à l'issue de cette passe : pas de correctif de code, commit de consignation seul.
