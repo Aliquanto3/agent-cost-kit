@@ -485,3 +485,14 @@ Relecture du diff `afa0a8a..b295820` (version 0.28.0 dans les deux manifestes, e
 - Nit, low, second avis 7 : date 2026-12-12 antérieure au run. Rejeté : date confirmée par Anaël.
 
 Décision : deux constats Important (medium) corrigés dans la passe ; aucun Important ouvert. Complexité : 0 constat. Tests : ciblés (4 fichiers).
+
+### Story 7b — passe 2 (2026-12-13, SHA revu 93950d8, CI verte)
+
+Relecture des correctifs de la passe 1 seulement (`git diff b295820..93950d8`).
+
+- (a) Aucune phrase de `modeles/run-autonome.md`, `docs/installation.md`, spec, CHANGELOG, README ni des notes de release ne laisse croire que `--max-price` protège sous abonnement : toutes disent qu'il n'agit qu'avec une clé API facturée. Le « Run pilote » (ligne 95, « Aucun run joué ») est l'historique daté, suivi de sa correction.
+- (b) Les deux blocs de lancement posent `--max-price 15 --time-limit 28800` sans `--max-turns` : cohérent avec « `--max-turns` quand on le pose » ; ils restent exécutables (options vérifiées en passe 1 de la story 7a).
+- (c) L'entrée CHANGELOG décrit le comportement du run (PR #72 à #75), sans état « draft » ni « en préparation » : vraie après fusion.
+- (d) Le test refuse « en préparation », « non publiée », « en draft », « aucun run joué » dans l'entrée 0.28.0 ; vérifié, aucune de ces chaînes n'y figure.
+
+Décision : aucun constat, aucun Important ouvert. Complexité : 0 constat. Tests : `tests/test_docs_vibe.py` et `tests/test_v024_skills_et_review.py` (20 passés).
