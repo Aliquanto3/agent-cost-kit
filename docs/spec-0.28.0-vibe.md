@@ -481,6 +481,42 @@ Relue en session Vibe sur le diff `origin/master..2e3f347` (revue humaine, sans 
 
 Tests : `tests/test_mesurer_agent.py` 8 passed ; 295 tests ciblés verts (mesurer agent/vibe/antigravity/codex, impact, dérapage, bilan, docs Vibe, plugin Antigravity) ; `generer_cibles.py --verifier` conforme après régénération de la cible Antigravity.
 
+### Story 1.3 — passe 1 (2026-12-13, SHA revu a62bee5, CI absente : commit local non poussé)
+
+Relecture Vibe du diff `origin/master..a62bee5` (story 1.3, `menage_run.py --liste`), avec la liste du second avis triée ; sonde exécutée sur dépôt temporaire réel (gh en échec, worktree prunable) avant jugement. Branche en avance d'un commit sur `origin/master` à jour, aucun rebase nécessaire. `scripts/menage_run.py` inchangé dans cette passe : le constat medium était un gap de tests, pas un défaut de code. `uv run --no-project python scripts/generer_cibles.py --verifier` : OK (21 fichiers conformes). Tests ciblés : `uv run --no-project --with pytest python -m pytest -q --tb=short tests/test_menage_run.py` — 23 passed (21 avant la passe + 2 ajoutés).
+
+- Important, medium, second avis n° 1 : réel, corrigé. Gap de tests, pas de défaut de code : la sonde montre que `--liste` avec gh en échec renvoie 0 avec l'avertissement « gh indisponible… » sur stderr, toutes les branches « gardé » raison SANS_GH et PR « — » (null en JSON), et que le worktree prunable (dossier supprimé) affiche « retirable / dossier disparu » avec la tête reprise des métadonnées et l'activité « — », sans crash ni modification. Corrigé par deux tests : `test_liste_sans_gh_avertissement_garde_tout_sans_pr` et `test_liste_worktree_prunable_sans_crash_tete_des_metadonnees` (Markdown et JSON, lecture seule prouvée par `m.refs()` identique avant/après).
+- Nit, low, second avis n° 2 : réel, laissé. `pr_de` affiche la première PR trouvée par `headRefName` ; avec plusieurs PR sur une branche, la colonne PR peut montrer une PR fermée alors que le plan retient via une autre PR ouverte. Affichage seul — le verdict suit toujours le plan ; low, hors périmètre de correction de la passe.
+- Nit, low, second avis n° 3 : réel, laissé. `--liste --distant` est accepté en silence (sans effet dans le chemin `--liste`), alors que `--appliquer`/`--fetch` sont refusés code 2. Cosmétique, aucun risque de mutation.
+- Nit, low, second avis n° 4 : réel, laissé. `cellule` échappe `|` mais pas les backticks ; un nom de branche contenant un backtick (autorisé par `git check-ref-format`) casserait le code span de la colonne Nom.
+
+Vérifié sans défaut : refus de `--liste --appliquer`/`--liste --fetch` code 2 avant tout appel git (test à espion, aucun `fetch`) ; parité tableau Markdown / JSON ; verdicts identiques au plan (`retirable` ⇔ action `supprimer`/`retirer`/`prune`) ; la sortie sans `--liste` est inchangée (tests existants toujours verts) ; aucune commande git ou gh écrivante ajoutée.
+
+Décision : un constat Important (medium) corrigé dans la passe, par tests seuls ; aucun défaut de code sur les chemins relus.
+
+### Story 1.3 — passe 2 (2026-12-13, SHA revu f807609, CI absente : commit local non poussé)
+
+Relecture Vibe du diff `origin/master..f807609` (story 1.3, `menage_run.py --liste`), avec la liste du second avis triée ; `origin/master` (9a0050b) est ancêtre de HEAD, aucun rebase nécessaire. Sondes exécutées sur dépôts temporaires réels avant jugement : gh en échec, worktree prunable, worktree détaché (HEAD sans branche), branche avec slash, branche au nom exotique (backtick), remote absent, reflog vide (`core.logAllRefUpdates=false`), refus `--appliquer`/`--fetch`, parité Markdown/JSON, et parité de la sortie sans `--liste` contre `origin/master` sur deux dépôts frais identiques (simulation md, `--json`, `--appliquer` md, `--appliquer --json`, `--appliquer --distant` : codes, stdout et stderr identiques). `uv run --no-project python scripts/generer_cibles.py --verifier` : OK (21 fichiers conformes). Tests ciblés : `uv run --no-project --with pytest python -m pytest -q --tb=short tests/test_menage_run.py` — 23 passed.
+
+- Important, medium, second avis n° 1 : corrigé en passe 1, revérifié et tenu. Les deux tests ajoutés rejouent les scénarios (gh en échec : code 0, avertissement « gh indisponible… », branches « gardé » raison SANS_GH, PR « — »/null, worktree propre « retirable / ancêtre » ; worktree prunable : « retirable / dossier disparu », tête des métadonnées, activité « — », lecture seule prouvée par `m.refs()` identique) ; la sonde sur dépôt réel confirme le même comportement, y compris en `--json`. Aucun nouveau constat sur ces chemins.
+- Nit, low, second avis n° 2 : réel, laissé (inchangé). `pr_de` affiche la première PR trouvée par `headRefName` ; une PR fermée peut s'afficher. Affichage seul, le verdict suit le plan.
+- Nit, low, second avis n° 3 : réel, laissé (inchangé). `--liste --distant` accepté en silence (code 0, aucun effet) quand gh répond ; refusé code 2 sans gh. Cosmétique, aucune mutation possible.
+- Nit, low, second avis n° 4 : réel, laissé (inchangé). Sonde : une branche nommée `` etr`ange `` rend la cellule `` `etr`ange` `` (code span cassé) ; nom exotique, affichage seul.
+- Nit, low, sonde de la passe 2 : le worktree principal n'a pas sa propre ligne (seule sa branche par défaut apparaît) ; le plan exclut déjà le principal de « worktrees » et la raison affichée est « la même que le plan » — cohérent, pas de correction.
+
+Vérifié sans défaut : tous les cas limites de la sonde (détaché, slash, remote absent, reflog vide, backtick) produisent code 0, un tableau valide et aucune modification ; refus de `--liste --appliquer`/`--liste --fetch` code 2 avant tout appel git écrivant (test à espion) ; parité tableau Markdown / JSON (`--liste --json`) ; verdicts identiques au plan ; sortie sans `--liste` identique à `origin/master` (sonde sur dépôts frais + tests existants verts) ; aucune commande git ou gh écrivante ajoutée, même dans les tests ; `REVIEW.md` relu (stdlib seul, `timezone.utc`, Python 3.10, tests sur dépôts réels sans mock de modules internes, gh doublé à la frontière externe seulement).
+
+Décision : aucun constat Important restant ; aucun commit de code dans cette passe, seule la revue est consignée.
+
+### Story 1.3 — passe 3 de revue (2026-12-13, SHA revu 997816b, session Vibe, sans second avis : delta de 3 lignes)
+
+Relue en session Vibe, `--liste` rejoué sur un dépôt réel (agent-cost-kit, 7 worktrees, 10 branches locales, code 0, aucune modification).
+
+- Nit, low, corrigé : la liste d'options de `vibe/skills/menage-run/SKILL.md` n'avait pas `--liste` — c'est le skill par lequel la commande s'invoque en Desktop.
+- Nit, low, laissés (réels) : les branches distantes ne sont pas listées (`--distant` est pourtant la suppression que le skill exige de montrer avant ; les `feat/pilote-1-*` de ce run, distantes seules, n'apparaissent pas) ; `--liste --distant` accepté en silence ; `pr_de` affiche la première PR trouvée pour la branche, pas la plus récente.
+
+Tests : `tests/test_menage_run.py`, `tests/test_docs_vibe.py`, `tests/test_vibe_skills.py` verts ; `generer_cibles.py --verifier` conforme.
+
 ### Story 7a — passe 1 (2026-12-13, SHA revu c3adc5b, CI absente : branche non poussée)
 
 Relecture du diff `origin/master..c3adc5b` (politique d'approbation du headless : `modeles/run-autonome.md`, `docs/installation.md`, étape 0 des 7 skills qui citent `chemins.toml`, deux garde-fous de test), avec la liste du second avis. Branche à jour de `origin/master` (9a0050b, aucun rebase). Branche non poussée par consigne de l'orchestrateur : CI de branche à jouer au push. Options vérifiées par `vibe --help` (3.2.3, sans session) : `--auto-approve` (« Ignored when 'enable_auto_approve' is false »), `--max-price` en dollars, `--time-limit` (sortie 3), `--prompt-file` (lance seul le mode headless), `--output-dir` (`export.json` avec la configuration effective) ; `vibe config` n'a que `schema`. `REVIEW.md` vérifié : aucun script, aucune version touchés.
