@@ -1,6 +1,6 @@
 ---
 name: second-avis
-description: Relecture adversariale en lecture seule d'un diff de story (Model='flash'). À lancer après dev-story et avant reviewer, à qui l'on transmet sa liste. Ne corrige rien.
+description: Relecture adversariale en lecture seule d'un diff de story (désactivé par défaut sous Antigravity, exception provisoire : flash_lite 0/15 et flash au moins aussi cher que reviewer en Neon Medium, ce qui ne prouve rien contre le rôle). Ne corrige rien.
 subagent: true
 mainAgent: false
 tools:

@@ -1,6 +1,6 @@
 ---
 name: dev-story
-description: Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. Lancer avec Model='flash' pour le code courant, ou Model='inherit' pour les stories transverses ou à risque.
+description: Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. Lancer avec Model='flash' (défaut, aucune mesure de dev-story sous Google) ou Model='inherit'.
 subagent: true
 mainAgent: false
 tools:
@@ -34,6 +34,6 @@ Règles :
 Livrables :
 1. Une courte spec dans le dossier des specs du projet, au format des specs voisines, en `status: review`, s'il existe un dossier de specs ou si le prompt en demande une (n'invente pas d'arborescence `_bmad-output/` sur un dépôt sans BMAD).
 2. Le code et les tests dans le worktree, commités avec le préfixe de commit du projet.
-3. Pas de fusion ni de mise à jour du suivi de sprint : l'orchestrateur fait relire le diff (second-avis, puis reviewer), puis intègre.
+3. Pas de fusion ni de mise à jour du suivi de sprint : l'orchestrateur fait relire le diff (reviewer ; second-avis optionnel sous Antigravity, désactivé par défaut, provisoire), puis intègre.
 
 Rapport final, 5 lignes au plus : statut, SHA du commit, tests, reports, fichiers principaux.

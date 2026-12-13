@@ -10,6 +10,6 @@
   "suggestedPrompts": [
     "Oriente-moi sur ce dépôt (voie légère, fiche courte ou audit de dérive)",
     "Mesure le coût réel de mes sessions Antigravity sur ce projet",
-    "Lance le workflow complet dev-story -> second-avis -> reviewer sur la story courante"
+    "Lance le workflow de story dev-story -> reviewer (second-avis optionnel) sur la story courante"
   ]
 }
