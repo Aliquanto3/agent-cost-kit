@@ -16,7 +16,7 @@ uv run --no-project python <depot>/scripts/mesurer_couts.py --projet . --vibe <a
 
 `<arguments>` : le texte tapé par l'utilisateur après `/mesurer-couts` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
-Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--session <préfixe>`, `--filtre <motif>`, `--out <dossier>`, `--methode impactia|ecologits`, `--mix FRA|SWE|USA|WOR` ; les autres surfaces (`--antigravity`, `--opencode`, `--codex`) se lancent chacune seule.
+Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--session <préfixe>`, `--filtre <motif>`, `--agent <nom>` (un seul type d'agent, colonne `type` d'`agents.csv` : `agentType` Claude Code, `config_name` Vibe ; cumulable avec `--filtre`), `--out <dossier>`, `--methode impactia|ecologits`, `--mix FRA|SWE|USA|WOR` ; les autres surfaces (`--antigravity`, `--opencode`, `--codex`) se lancent chacune seule, sans `--agent`.
 
 2. **Commente le résultat.** Lis `mesures-couts/resume.md` et donne en 12 lignes au plus :
    1. le coût total, et la part des sessions principales ;

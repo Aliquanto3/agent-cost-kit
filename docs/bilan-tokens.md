@@ -54,6 +54,8 @@ python scripts/bilan_tokens.py --fusionner 2026-10-pc1.json 2026-10-pc2.json --o
 
 Refuse des bilans de périodes différentes (`mois`, `du`, `au`), la même machine en double, des mix électriques différents, ou un mélange de bilans « tous les projets » et de bilans limités à un dossier. Les dossiers des PC (chemins propres à chaque machine) sont recopiés dans le consolidé. Écrit `<mois>-consolide.json` (modèles sommés, liste des machines, total par machine) et sa page HTML, avec un bouton supplémentaire pour déplier le détail par PC. Quand une période `--du/--au` a été utilisée, le consolidé s'appelle `<du>_<au>-consolide`. Si **tous** les bilans ont un `detail`, il est fusionné (sommes recalculées, recommandations recalculées avec la config courante) ; sinon le consolidé n'en a pas et un avertissement le dit.
 
+**Dédoublonnage par session.** Chaque bilan porte une clé `sessions` : identifiant de session → blocs de tokens par modèle (mêmes champs que `modeles`, aucun texte ni chemin). Quand un dossier de transcriptions est synchronisé entre deux PC, la même session y figure deux fois : à la fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées (ex. `1 session en double (a, b)`). Un bilan sans clé `sessions` (bilan antérieur) — ou avec une clé `sessions` vide — est fusionné tel quel (somme de ses `modeles`), avec un avertissement « dédoublonnage impossible pour <machine> ». Si une session en double a des modèles différents d'une machine à l'autre (synchronisation partielle), la copie de la première machine gagne et les modèles ignorés sont signalés en avertissement ; à modèles identiques, les appels en plus de la copie écartée (session poursuivie sur l'autre PC) sont signalés de la même façon, avec leur nombre — relancer avec les bilans dans l'autre ordre si la copie écartée est la plus complète. Les blocs Codex/OpenCode ne sont pas des sessions : ils sont toujours sommés, hors dédoublonnage. Sans session commune, les totaux restent la somme des bilans. Côté collecte, l'identifiant de session d'un appel est lu dans la transcription (`--detail`) ou repris du nom du fichier `*.jsonl` (du dossier parent pour un sous-agent) ; un appel sans identifiant (pas de `sessionId`) retombe dans la session de son fichier, donc `sessions` couvre tous les appels et la fusion n'en perd aucun.
+
 ## Détail par projet, étape et rôle
 
 `--detail` ajoute au JSON un champ `detail` et à la page quatre sections : 04 par projet, 05 par étape, 06 par rôle, 07 recommandations. Le code est dans `scripts/bilan_detail.py`. Chaque appel est classé ainsi :
@@ -140,3 +142,50 @@ Revue après rebase sur `origin/master` (0.15.0), avec le second avis.
 | Nit | low | dev-story | `modele-ancien` en une seule recommandation pour tous les modèles ; part Opus non affichée dans `implementation-generaliste` ; à la fusion, classement figé par PC | Acceptés : présentation, et le classement ne peut se refaire sans les transcriptions |
 | info | revue | Complexité : `skill_a` linéaire sur la chronologie d'une session (10 entrées au plus sur ce PC), agrégation en O(n) | Rien à corriger |
 | info | revue | Bilan réel du 1er au 26 octobre (`--detail`) : JS des sections 04 à 07 exécuté sous Node sans erreur, 7 recommandations ; aucun `git push`, `Tu implémentes` ni `command-name` dans le JSON ; page sans `detail` identique au rendu de master (mêmes contenus sous Node) | Vérifié |
+
+### Story 1.2, passe 1 (2026-12-13, SHA revu f94ddf5)
+
+Revue du dédoublonnage par session à la fusion, avec le second avis. Les deux constats medium/high ont été reproduits par exécution avant correction.
+
+| Étiquette | Sévérité | Source | Constat | Suite |
+|---|---|---|---|---|
+| Important | high | second avis 1 | `sessions: {}` (clé vide) : la contribution de la machine devenait une liste vide et tous ses tokens disparaissaient silencieusement du consolidé (reproduit : pcA `sessions:{}` + opus perdus) | Corrigé : clé vide traitée comme absente, repli sur la somme de `modeles` avec avertissement « dédoublonnage impossible pour <machine> (clé sessions vide) » ; test `test_fusion_sessions_vide_se_rabat_sur_modeles` |
+| Important | medium | second avis 2 | Session commune avec modèles divergents (sync partiel) : la copie de la 2e machine était jetée sans signalement (reproduit : haiku de pcB perdu sans avertissement) | Corrigé dans le contrat « première machine gagne » : les modèles absents de la première copie sont désormais signalés en avertissement (« session <id> déjà comptée sur <machine> ; modèles ignorés sur <machine> : … ») ; test `test_fusion_session_commune_modeles_divergents_signales` |
+| Nit | low | second avis 3 | Blocs Codex/OpenCode hors dédoublonnage, non documenté | Corrigé : documenté dans le paragraphe de fusion |
+| Nit | low | revue | Paragraphe de fusion dupliqué dans le docstring du module (artefact de fusion) | Corrigé |
+
+### Story 1.2, passe 2 (2026-12-13, SHA revu 7794e87, CI absente : branche non poussée)
+
+Relecture du commit de la passe 1 et du diff complet `origin/master..HEAD` (branche à jour de `master`, aucun rebase nécessaire). Les corrections de la passe 1 ont été re-jouées par exécution : `sessions: {}` se rabat sur `modeles` avec l'avertissement « clé sessions vide » (opus de pc1 conservés, 2× comptés avec pc2 comme avant) ; session commune à modèles divergents signalée (« modèles ignorés sur b : claude-haiku-5-5 ») ; cas limites vérifiés à 3 machines (`1 session en double (a, b, c)`, totaux bons), ordre des arguments inversé (la première machine gagne toujours), `sessions` vide côté 2e machine ; garde-fous (machine en double, mois, période, mix, méthode, portée) toujours refusés par les tests existants.
+
+| Étiquette | Sévérité | Source | Constat | Suite |
+|---|---|---|---|---|
+| Important | high | revue (reproduction) | `--detail` + message sans `sessionId` : `session` restait `None` (`setdefault` ne remplace pas une clé présente), l'appel était dans `modeles` mais hors de `sessions` et disparaissait silencieusement à la fusion (reproduit : 777 tokens d'entrée perdus, consolidé à 1100 au lieu de 1877) — même classe que le high du second avis, par la collecte cette fois | Corrigé : repli sur le nom du fichier quand l'identifiant lu est absent ou vide, `sessions` couvre alors tous les appels ; tests `test_collecte_detail_sans_sessionid_rabat_sur_le_fichier` et `test_fusion_detail_sans_sessionid_ne_perd_rien` (vérifiés rouges sans la correction) |
+| Nit | low | revue | JSON malformé avec `sessions` qui n'est pas un objet (ex. liste non vide) : `AttributeError` avec traceback au lieu d'un message propre | Non corrigé (low, hors contrat : `charger_bilan` ne valide que le schéma) |
+| info | revue | Complexité : boucle de fusion en O(blocs + machines² × sessions), le nombre de machines étant borné par le garde-fou « machine unique » | Rien à corriger |
+| info | revue | `generer_cibles.py --verifier` OK ; 297 tests ciblés verts (`test_bilan_tokens`, `test_bilan_detail`, `test_bilan_opencode`, `test_impact_opencode`, `test_mesurer_antigravity`, `test_mesurer_codex`, `test_mesurer_vibe`, `test_mesure_codex`) | Vérifié |
+
+### Story 1.2, passe 3 (2026-12-13, SHA revu 66c4361, CI absente : branche non poussée)
+
+Relecture du commit de la passe 2 (66c4361) et du diff complet `origin/master..HEAD` (branche à jour de `master`, aucun rebase nécessaire). Corrections des passes 1 et 2 re-jouées par exécution, plus les cas limites voisins demandés (script jetable exécuté dans le worktree, supprimé ensuite).
+
+Vérifications exécutées : `sessions: {}` → repli sur `modeles` avec « clé sessions vide » ; session commune à modèles divergents → avertissement (« session s1 déjà comptée sur pc1 ; modèles ignorés sur pc2 : claude-opus-5-5 », rejoué) ; `--detail` + message sans `sessionId` → rabattu sur le fichier, rien perdu à la fusion (rejoué aussi avec `sessionId` vide `""` : entrée consolidée 1700 = 1000 + 700) ; deux fichiers avec le même `sessionId` → une seule session, comptée une fois (300) ; 3 machines avec session commune → « 2 sessions en double (a, b, c) », totaux 550 ; session partagée seulement par b et c → « 1 session en double (b, c) », a non citée, totaux 510 ; bilan sans `sessions` + bilan neuf → « dédoublonnage impossible pour pc1 (JSON sans clé sessions) », somme sans dédoublonnage (1000) ; `sessions: null` traité comme absent ; JSON illisible → arrêt propre « illisible » ; `--detail` sans `--fusionner` → `sessions` couvre `modeles` (1111 = 1111) ; session à blocs vides côté 1re machine → 1re machine gagne (0) + avertissement, conforme au contrat ; garde-fous (machine en double, mois, période, mix, méthode, portée) toujours refusés. `generer_cibles.py --verifier` OK ; 280 tests ciblés verts (`test_bilan_tokens`, `test_bilan_detail`, `test_bilan_opencode`, `test_impact_opencode`, `test_mesure_codex`, `test_mesurer_antigravity`, `test_mesurer_vibe`).
+
+| Étiquette | Sévérité | Source | Constat | Suite |
+|---|---|---|---|---|
+| Nit | low | revue (rejoué) | `sessions` qui n'est pas un objet (liste non vide) : `AttributeError` avec traceback au lieu d'un message propre | Laissé (low, hors contrat : `charger_bilan` ne valide que le schéma, `modeles` a le même comportement depuis master) |
+| Nit | low | revue | JSON truqué à la main : blocs de `modeles` hors `sessions` et hors blocs Codex/OpenCode perdus silencieusement à la fusion | Laissé (low : impossible depuis la collecte, `sessions` couvre tous les appels depuis la passe 2 ; test `test_collecte_ecrit_la_cle_sessions` le vérifie) |
+| Nit | low | revue | `par_machine` du consolidé garde les totaux complets de chaque machine (doublons inclus) : la somme des lignes par machine dépasse les totaux consolidés quand il y a des sessions en double | Laissé (présentation : « total par machine » = ce que chaque PC a collecté ; le message de doublons signale l'écart) |
+| info | revue | Complexité : inchangée, O(blocs + machines² × sessions), nombre de machines borné par le garde-fou « machine unique » | Rien à corriger |
+| info | revue | Aucun consommateur du JSON de bilan ne lit la clé `sessions` (grep plugins/skills/scripts/docs) ; clé additive, gabarit HTML et sorties inchangés | Vérifié |
+
+Aucun constat Important (medium/high) réel restant à l'issue de cette passe : pas de correctif de code, commit de consignation seul.
+
+### Story 1.2, passe 4 (2026-12-13, SHA revu f8b4678, session Vibe, sans second avis : delta de 15 lignes)
+
+Relecture du diff `origin/master..f8b4678` en session Vibe. La passe 3 avait classé low le cas « session commune, mêmes modèles, appels en plus sur la copie écartée » ; il est en fait **medium** : c'est la perte silencieuse de tokens, le cas normal d'un dossier synchronisé où la session est poursuivie sur l'autre PC (l'avertissement ne regardait que les noms de modèles).
+
+- Important, medium : la fusion écarte la copie non retenue d'une session commune sans un mot dès que les modèles sont identiques (pc1 = 10 appels / 1000 tokens, pc2 = 5 / 500 → consolidé 10 / 1000, aucun avertissement, vérifié à la main avant correctif). Corrigé : `blocs_vus` garde les blocs de la copie retenue et l'écart d'appels par modèle est signalé avec son nombre et le conseil de relancer dans l'autre ordre. Contrat inchangé (la première machine gagne). Test `test_fusion_session_commune_poursuivie_signale_les_appels_ignores` (avertissement, total 10, puis 15 dans l'ordre inverse).
+- Nits, low (laissés, inchangés) : `par_machine` garde les totaux complets de chaque machine ; JSON truqué à la main hors `sessions` ; `sessions` non-objet → traceback.
+
+Tests : `tests/test_bilan_tokens.py` 29 passed ; 288 tests ciblés verts ; `generer_cibles.py --verifier` : cible Antigravity conforme (21 fichiers).

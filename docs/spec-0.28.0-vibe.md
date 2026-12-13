@@ -403,6 +403,34 @@ Relecture ciblée du correctif `6ada6b7..0b410f7` (README, `bancs/README.md`, `d
 
 Décision : aucun constat Important dans le delta — le correctif de la passe 1 tient, aucun correctif dans cette passe, consignation seule. Tests : `uv run --no-project --with pytest python -m pytest tests/test_docs_vibe.py tests/test_v024_skills_et_review.py -q --tb=short` — 19 passed.
 
+### Story 1.1 — passe 1 (2026-12-13, SHA revu f4dfbc7, CI absente : branche non poussée, CI sur PR/master seulement)
+
+Relecture du diff `origin/master..f4dfbc7` (`scripts/mesurer_couts.py`, `tests/test_mesurer_agent.py`, `docs/mesurer-couts.md`), branche à jour de `origin/master` (0 commit de retard), avec la liste du second avis triée. `REVIEW.md` vérifié : bibliothèque standard, Python 3.10, aucun chemin personnel dans la fixture figée (vérifié à la main : `projetA` seul), valeurs attendues écrites en dur. Consommateurs suivis : `resume()` n'a qu'un appelant (`main`) plus `tests/test_impact.py` (paramètre `agent` keyword-only, appel inchangé) ; `ENTETES_AGENTS` ne sert qu'à l'écriture d'`agents.csv`.
+
+- Important, medium, second avis 1 : le test de non-régression comparait deux exécutions du code de la story, pas la sortie « d'avant la story » exigée par le critère 3 — une régression du chemin sans `--agent` (ex. l'ordre des colonnes imposé par `ENTETES_AGENTS`) serait passée inaperçue. Corrigé : référence figée `tests/fixtures/mesurer-agent/sans-agent/{agents.csv,arbres.csv,resume.md}` générée depuis `origin/master` sur la même fixture, et `test_sans_agent_sorties_identiques_a_avant_la_story` la compare à l'octet près (nez de ligne normalisés, `write_text` suivant `os.linesep`). Vérifié au passage : sur cette fixture, les trois sorties du SHA revu sont identiques à celles de `origin/master`.
+- Low, second avis 2 : `ENTETES_AGENTS` duplique à la main l'ordre des clés du dict de ligne. Laissé : l'ordre est désormais couvert à l'octet près par la référence figée (agents.csv identique à master).
+- Low, second avis 3 : en mode `--codex`, `main_codex` ignore silencieusement `--agent`. Laissé (hors périmètre de la story ; `main_codex` a son propre chemin de sortie).
+- Low, second avis 4 : `--agent ""` est falsy, filtre neutralisé sans message. Laissé.
+- Low, second avis 5 : assertion `| 1 |` faible ; médiane/P90 jamais exercées sur plusieurs arbres. Laissé.
+- Low, second avis 6 : `.lower()` plutôt que `.casefold()`. Laissé.
+- Low, second avis 7 : aucun test `--agent` sur fixture Vibe (`config_name` du spawn). Laissé.
+
+Décision : un constat Important (medium) réel, corrigé par la référence figée ; six constats low laissés. Tests ciblés : `uv run --no-project --with pytest python -m pytest -q --tb=short tests/test_mesurer_agent.py tests/test_mesurer_vibe.py tests/test_mesurer_codex.py tests/test_mesurer_antigravity.py tests/test_impact.py tests/test_bilan_tokens.py tests/test_derapage.py tests/test_bilan_detail.py` — 189 passed.
+
+### Story 1.1 — passe 2 (2026-12-13, SHA revu 68b8dd9, CI absente : branche non poussée, CI sur PR/master seulement)
+
+Relecture du diff complet `origin/master..68b8dd9` (commit de la passe 1 inclus), branche à jour de `origin/master` (0 commit de retard), liste du second avis re-parcourue intégralement.
+
+- Important, medium, second avis 1 (corrigé en passe 1) : revérifié, tient. La référence figée `tests/fixtures/mesurer-agent/sans-agent/{agents.csv,arbres.csv,resume.md}` est bien commise (68b8dd9) et provient bien d'`origin/master` : régénérée indépendamment pendant cette passe en exécutant `git show origin/master:scripts/mesurer_couts.py` sur la même fixture, elle est identique à l'octet près (nez de ligne normalisés) à la fixture commise, et le code du SHA revu sans `--agent` produit ces mêmes octets. `test_sans_agent_sorties_identiques_a_avant_la_story` compare bien à l'octet près. Aucune régression introduite par le correctif.
+- Low, second avis 2 (`ENTETES_AGENTS` duplique l'ordre des clés) : laissé — couvert à l'octet près par la référence figée.
+- Low, second avis 3 (`main_codex` ignore `--agent`) : laissé — hors périmètre, chemin de sortie propre.
+- Low, second avis 4 (`--agent ""` neutralise le filtre sans message) : laissé.
+- Low, second avis 5 (assertion `| 1 |` faible, médiane/P90 non exercées sur plusieurs arbres) : laissé.
+- Low, second avis 6 (`.lower()` vs `.casefold()`) : laissé.
+- Low, second avis 7 (pas de test `--agent` sur fixture Vibe) : laissé — vérifié que le chemin Vibe renseigne bien `agentType = config_name` du spawn (colonne `type`), donc `--agent` s'y applique sans code supplémentaire.
+- Aucun constat medium/high nouveau dans le delta de la passe 1. Parcours refait : `resume()` n'a toujours qu'un appelant (`main`) plus `tests/test_impact.py:148` (paramètre `agent` keyword-only, appel inchangé) ; `ENTETES_AGENTS` ne sert qu'à l'écriture d'`agents.csv` ; `REVIEW.md` re-vérifié (bibliothèque standard, pas de chemin personnel dans la fixture figée — `projetA` seul, grep vérifié). Smoke CLI sur la fixture du test : `--agent dev-story` → rc 0, un seul arbre dont `cout_usd` égale le coût du seul `dev-story` (pas dev-story + reviewer), section « Agent `dev-story` par story » avec médian/P90/appels ; `--agent inconnu` → rc 0, `agents.csv` en-tête seul, « Aucun agent de type `inconnu` » dans resume.md, pas d'`arbres.csv`.
+
+Décision : aucun constat Important (medium/high) réel restant, aucun correctif dans cette passe, consignation seule. Tests ciblés : `uv run --no-project --with pytest python -m pytest -q --tb=short tests/test_mesurer_agent.py tests/test_mesurer_vibe.py tests/test_mesurer_codex.py tests/test_mesurer_antigravity.py tests/test_impact.py tests/test_bilan_tokens.py tests/test_derapage.py tests/test_bilan_detail.py tests/test_mesure_opencode.py` — 246 passed.
 
 ### Revue Claude Code — passe 1 (2026-12-11, SHA revu 9b7520a)
 
@@ -442,6 +470,16 @@ Relecture par Vibe, sans second avis (doc seule, deux lignes), croisée avec la 
 - Nits corrigés : codes de sortie des quatre sessions donnés ensemble ; résolution de `chemins.toml` par `read_file` pour `orienter` ; risque `chemins.toml` ajouté à « Risques et limites » ; critère de la politique d'approbation headless ajouté à la story 7 ; titre de section daté « à partir du 2026-12-11 ».
 
 Décision : un constat Important corrigé dans la passe ; doc seule, pas de passe 2.
+
+### Story 1.1 — passe 3 de revue (2026-12-13, SHA revu 2e3f347, CI verte)
+
+Relue en session Vibe sur le diff `origin/master..2e3f347` (revue humaine, sans second avis pour un delta de 20 lignes).
+
+- Important, medium : `--agent` était ignoré en silence avec `--codex` et `--opencode` (`options.agent` n'était lu que dans `main()`) — un filtre qui rend une sortie non filtrée. Corrigé : refus par `analyseur.error` (code 2) sur les deux surfaces, message explicite. Test `test_agent_refuse_avec_codex_et_opencode`.
+- Important, medium : avec `--agent`, `part_racine` divisait le coût de la racine (écartée) par celui des seuls agents retenus et pouvait dépasser 100 % (`arbres.csv`, « Part médiane de la racine » de `resume.md`). Corrigé : colonne vide quand la racine n'est pas membre de l'arbre. Test `test_agent_part_racine_vide_quand_la_racine_est_ecartee` (deux `reviewer` sous un `dev-story` écarté).
+- Nits, low : `lignes[-1]["type"]` remplacé par `type_agent`, la valeur qui écrit la ligne ; `--agent` ajouté aux trois surfaces qui listent les options (`docs/mesurer-couts.md`, `commands/mesurer-couts.md`, `vibe/skills/mesurer-couts/SKILL.md`) ; phrase du dédoublonnage partiel alignée sur `resume.md`.
+
+Tests : `tests/test_mesurer_agent.py` 8 passed ; 295 tests ciblés verts (mesurer agent/vibe/antigravity/codex, impact, dérapage, bilan, docs Vibe, plugin Antigravity) ; `generer_cibles.py --verifier` conforme après régénération de la cible Antigravity.
 
 ### Story 7a — passe 1 (2026-12-13, SHA revu c3adc5b, CI absente : branche non poussée)
 
