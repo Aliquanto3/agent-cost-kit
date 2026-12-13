@@ -42,7 +42,8 @@ def test_changelog_entree_0280_publiee_avec_run_pilote():
     texte = lire("CHANGELOG.md")
     assert "- **0.28.0** (2026-12-12)" in texte, "entrée 0.28.0 datée absente de CHANGELOG.md"
     entree = texte.split("- **0.28.0** (2026-12-12)", 1)[1].split("- **0.27.0**", 1)[0]
-    assert "en préparation" not in entree.lower(), "l'entrée 0.28.0 se dit encore en préparation"
+    for etat in ("en préparation", "non publiée", "en draft", "aucun run joué"):
+        assert etat not in entree.lower(), f"l'entrée 0.28.0 dit encore « {etat} »"
     assert "plugin natif" in entree.lower(), "le plugin natif n'est pas mentionné dans l'entrée 0.28.0"
     assert "banc" in entree.lower() and "sept cellules" in entree, "l'état du banc n'est pas dans l'entrée 0.28.0"
     for pr in ("#72", "#73", "#74", "#75"):
