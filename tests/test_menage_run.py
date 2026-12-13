@@ -476,3 +476,43 @@ def test_sortie_markdown_et_ligne_de_journal_lue_par_avancement(branches, capsys
     evts = ar.lire_journal("## Journal\n\n" + ligne + "\n")
     assert len(evts) == 1 and evts[0]["etape"] == "ménage" and evts[0]["stories"] == []
     assert evts[0]["resultat"].startswith("0 worktrees retirés")
+
+
+def test_liste_refuse_distant_code_2_sans_rien_modifier(branches, capsys):
+    m, tetes = branches
+    avant = m.refs()
+    code, sortie = lancer_liste(m, capsys, "--distant", prs=prs_de(tetes))
+    assert code == 2 and "--liste" in sortie.err and "--distant" in sortie.err
+    assert sortie.out == "" and m.refs() == avant
+
+
+def test_liste_montre_les_distantes_seules_en_lecture_seule(branches, capsys):
+    m, tetes = branches
+    # `seule` n'existe que sur le distant ; `anc` a une locale homonyme : pas de doublon.
+    m.g("push", "-q", "origin", f"{tetes['unmerged']}:refs/heads/seule")
+    avant = m.refs()
+    code, sortie = lancer_liste(m, capsys, "--json", prs=prs_de(tetes))
+    assert code == 0 and m.refs() == avant
+    inv = json.loads(sortie.out)["inventaire"]
+    seules = [l for l in inv if l["type"] == "distante"]
+    assert [l["nom"] for l in seules] == ["seule"]
+    assert seules[0]["sha"] == tetes["unmerged"][:7] and seules[0]["verdict"] in ("gardé", "retirable")
+    assert sum(1 for l in inv if l["nom"] == "anc") == 1
+    _, md = lancer_liste(m, capsys, prs=prs_de(tetes))
+    assert any(l["Type"] == "distante" and l["Nom"] == "`seule`" for l in lignes_tableau(md.out))
+
+
+def test_pr_de_prend_l_ouverte_sinon_la_plus_recente():
+    def ctx(prs):
+        return mr.Ctx(mr.git_reel, Path("."), "origin", "main", "origin/main", 0, 0.0, prs, lambda pid: False)
+
+    def pr(n, etat, tete="b", croisee=False):
+        return {"number": n, "state": etat, "headRefName": tete, "isCrossRepository": croisee}
+
+    # Ouverte gagne même si elle n'est ni la première ni la plus récente.
+    assert mr.pr_de(ctx([pr(5, "CLOSED"), pr(3, "OPEN"), pr(9, "MERGED")]), "b") == "#3 ouverte"
+    # Sans ouverte : la plus récente, quel que soit l'ordre.
+    assert mr.pr_de(ctx([pr(9, "MERGED"), pr(5, "CLOSED")]), "b") == "#9 fusionnée"
+    assert mr.pr_de(ctx([pr(5, "CLOSED"), pr(9, "MERGED")]), "b") == "#9 fusionnée"
+    # PR d'un fork ou d'une autre branche ignorée ; aucune PR : None.
+    assert mr.pr_de(ctx([pr(12, "OPEN", croisee=True), pr(4, "OPEN", tete="x")]), "b") is None

@@ -216,12 +216,12 @@ def test_agent_part_racine_vide_quand_la_racine_est_ecartee(racine, tmp_path, mo
     assert 0 < float(part) <= 1
 
 
-def test_agent_refuse_avec_codex_et_opencode(tmp_path):
+def test_agent_refuse_avec_codex_et_opencode(tmp_path, monkeypatch):
     # Revue, medium : sans ce refus, --agent rendait une sortie non filtrée (main_codex/main_opencode
     # ignorent l'option) au lieu d'échouer.
     for source in ("--codex", "--opencode"):
+        monkeypatch.setattr(sys, "argv", ["mesurer_couts.py", "--projet", str(DEPOT), source, str(tmp_path),
+                                          "--agent", "dev-story"])
         with pytest.raises(SystemExit) as erreur:
-            sys.argv = ["mesurer_couts.py", "--projet", str(DEPOT), source, str(tmp_path),
-                        "--agent", "dev-story"]
             mc.main()
         assert erreur.value.code == 2

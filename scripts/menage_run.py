@@ -12,8 +12,9 @@ une activité (commit ou reflog) de moins de `--age-min-heures`.
 Usage : python scripts/menage_run.py [--depot DOSSIER] [--distant-nom origin] [--branche-defaut main]
         [--age-min-heures 24] [--fetch] [--appliquer] [--distant] [--json] [--liste]
 
-`--liste` : inventaire en lecture seule (un tableau Markdown, une ligne par worktree et par branche locale ;
-refusé avec `--appliquer` ou `--fetch`).
+`--liste` : inventaire en lecture seule (un tableau Markdown, une ligne par worktree, par branche locale et par branche distante seule ;
+refusé avec `--appliquer`, `--fetch` ou `--distant` ; les branches distantes sans branche
+locale y figurent, type `distante`).
 
 Code de retour : 0 si tout va bien, 1 si une suppression a échoué, 2 en cas d'erreur d'usage.
 """
@@ -288,12 +289,17 @@ def analyser_branche(ctx: Ctx, nom: str, sha: str, locale: bool) -> dict:
 
 
 def pr_de(ctx: Ctx, branche: str | None) -> str | None:
-    """« #n ouverte » / « #n fusionnée » de la PR portée par la branche, sinon None."""
+    """« #n ouverte » / « #n fusionnée » de la PR portée par la branche, sinon None.
+
+    Plusieurs PR sur une même branche : l'ouverte, sinon la plus récente (numéro le plus élevé).
+    """
     etats = {"OPEN": "ouverte", "MERGED": "fusionnée", "CLOSED": "fermée"}
-    for pr in ctx.prs or []:
-        if branche and pr.get("headRefName") == branche and not pr.get("isCrossRepository"):
-            return f"#{pr['number']} {etats.get(pr.get('state'), pr.get('state') or '')}".rstrip()
-    return None
+    candidates = [pr for pr in ctx.prs or []
+                  if branche and pr.get("headRefName") == branche and not pr.get("isCrossRepository")]
+    if not candidates:
+        return None
+    pr = max(candidates, key=lambda p: (p.get("state") == "OPEN", p.get("number") or 0))
+    return f"#{pr['number']} {etats.get(pr.get('state'), pr.get('state') or '')}".rstrip()
 
 
 def derniere_activite(ctx: Ctx, tete: str, reflog: float | None, cwd: str | Path | None = None) -> float | None:
@@ -330,6 +336,18 @@ def inventaire(ctx: Ctx, plan: dict) -> list[dict]:
         lignes.append({
             "type": "branche", "nom": b["nom"], "sha": b["sha"],
             "activite": fmt_date(derniere_activite(ctx, b["tete"], horodatage_reflog(ctx, f"refs/heads/{b['nom']}"))),
+            "pr": pr_de(ctx, b["nom"]),
+            "verdict": "retirable" if b["action"] == "supprimer" else "gardé",
+            "raison": b["motif"],
+        })
+    # Branches distantes sans branche locale homonyme (lecture seule ; les autres sont déjà listées comme locales).
+    locales_noms = {b["nom"] for b in plan["locales"]} | {n for n, _ in lister_refs(ctx, "refs/heads/")}
+    for b in plan["distantes"]:
+        if b["nom"] in locales_noms:
+            continue
+        lignes.append({
+            "type": "distante", "nom": b["nom"], "sha": b["sha"],
+            "activite": fmt_date(derniere_activite(ctx, b["tete"], None)),
             "pr": pr_de(ctx, b["nom"]),
             "verdict": "retirable" if b["action"] == "supprimer" else "gardé",
             "raison": b["motif"],
@@ -494,12 +512,15 @@ def construire(argv: list[str] | None, git: Git, gh: Gh, vivant: Vivant, mainten
     p.add_argument("--appliquer", action="store_true")
     p.add_argument("--distant", action="store_true", help="avec --appliquer : supprime aussi les branches distantes")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--liste", action="store_true", help="inventaire en lecture seule (refusé avec --appliquer ou --fetch)")
+    p.add_argument("--liste", action="store_true", help="inventaire en lecture seule (refusé avec --appliquer, --fetch ou --distant)")
     o = p.parse_args(argv)
     if o.liste and o.appliquer:
         raise ErreurUsage("--liste est un inventaire en lecture seule : refusé avec --appliquer")
     if o.liste and o.fetch:
         raise ErreurUsage("--liste est un inventaire en lecture seule : refusé avec --fetch (aucun fetch)")
+    if o.liste and o.distant:
+        raise ErreurUsage("--liste est un inventaire en lecture seule : refusé avec --distant "
+                          "(les branches distantes seules sont déjà listées)")
     depot = o.depot.resolve()
     if git(["-C", str(depot), "rev-parse", "--git-dir"])[0] != 0:
         raise ErreurUsage(f"{depot} n'est pas un dépôt git")

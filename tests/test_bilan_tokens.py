@@ -315,8 +315,8 @@ def test_fusion_session_commune_poursuivie_signale_les_appels_ignores(tmp_path, 
     assert bt.commande_fusion(Namespace(fusionner=[j1, j2], out=out_fusion)) == 0
     sortie = capsys.readouterr()
     assert "1 session en double (pc1, pc2)" in sortie.out
-    assert "appels ignorés sur pc2" in sortie.err
-    assert "claude-opus-5-5 : 5 appel(s)" in sortie.err
+    assert "appels ou tokens ignorés sur pc2" in sortie.err
+    assert "claude-opus-5-5 : 5 appel(s), 500 token(s) d'entrée" in sortie.err
     consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
     opus = next(m for m in consolide["modeles"] if m["modele"] == "claude-opus-5-5")
     # Contrat inchangé (la première machine gagne) : 10 appels, mais l'écart de 5 est signalé.
@@ -327,6 +327,29 @@ def test_fusion_session_commune_poursuivie_signale_les_appels_ignores(tmp_path, 
     assert bt.commande_fusion(Namespace(fusionner=[j2, j1], out=out_inverse)) == 0
     inverse = json.loads((out_inverse / "2026-10-consolide.json").read_text(encoding="utf-8"))
     assert next(m for m in inverse["modeles"] if m["modele"] == "claude-opus-5-5")["appels"] == 15
+
+
+def test_fusion_copie_ecartee_avec_plus_de_tokens_sans_plus_d_appels_est_signalee(tmp_path, capsys):
+    """Même nombre d'appels, mais la copie écartée porte plus de tokens (entrée, sortie, cache) : signalé."""
+    bloc_a = _bloc("claude-opus-5-5", 10, 1000)
+    bloc_b = _bloc("claude-opus-5-5", 10, 1000)
+    bloc_b.update(entree=1300, sortie=40, lu=700, ecrit_5m=20, ecrit_1h=5)
+    j1 = _bilan_min(tmp_path, "pc1", modeles=[dict(bloc_a)], sessions={"session1": [dict(bloc_a)]})
+    j2 = _bilan_min(tmp_path, "pc2", modeles=[dict(bloc_b)], sessions={"session1": [dict(bloc_b)]})
+
+    assert bt.commande_fusion(Namespace(fusionner=[j1, j2], out=tmp_path / "fusion")) == 0
+    err = capsys.readouterr().err
+    assert ("claude-opus-5-5 : 300 token(s) d'entrée, 40 token(s) de sortie, 20 token(s) de cache écrit 5 min, "
+            "5 token(s) de cache écrit 1 h, 700 token(s) de cache lu") in err
+    assert "appel(s)" not in err
+
+
+def test_fusion_copies_identiques_sans_avertissement_d_ecart(tmp_path, capsys):
+    bloc = _bloc("claude-opus-5-5", 10, 1000)
+    j1 = _bilan_min(tmp_path, "pc1", modeles=[dict(bloc)], sessions={"session1": [dict(bloc)]})
+    j2 = _bilan_min(tmp_path, "pc2", modeles=[dict(bloc)], sessions={"session1": [dict(bloc)]})
+    assert bt.commande_fusion(Namespace(fusionner=[j1, j2], out=tmp_path / "fusion")) == 0
+    assert "ignorés" not in capsys.readouterr().err
 
 
 def test_collecte_ecrit_la_cle_sessions(racine, tmp_path):
