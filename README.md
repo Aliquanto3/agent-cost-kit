@@ -74,6 +74,18 @@ Autre règle expérimentale, avant dev-story : une petite story bien décrite da
 
 Mesurez votre point de départ avant de changer de méthode : `/agent-cost-kit:mesurer-couts`.
 
+## Cibles générées
+
+Deux dossiers du dépôt sont des copies générées par `scripts/generer_cibles.py` : modifier la source, jamais la copie. Une copie retouchée à la main est écrasée à la génération suivante, et la CI la refuse avant (`--verifier`).
+
+| Cible | Source | Commande |
+|---|---|---|
+| `plugins/antigravity/` (plugin Google Antigravity) | `agents/`, `commands/`, `skills/`, `modeles/REVIEW.md`, tarifs de `plugins/couts-session/donnees/` | `uv run --no-project python scripts/generer_cibles.py` |
+| `vibe/skills/` (skills du plugin Mistral Vibe) | `skills/orienter/` et `skills/audit-derive/` adaptés ; gabarits `sources/vibe/skills/<nom>.md` pour les six autres | `uv run --no-project python scripts/generer_cibles.py` |
+| Les deux, sans rien écrire (CI) | — | `uv run --no-project python scripts/generer_cibles.py --verifier` |
+
+Dans `vibe/`, seul `skills/` est généré : `plugin.json`, `hooks/`, `OUTILS.md`, `ai.mistral.vibe/` et les agents de `vibe-agents/` restent écrits à la main. L'étape 0 commune (résolution du dépôt par `AGENT_COST_KIT_HOME` ou `chemins.toml`) et le paragraphe `<arguments>` ont une seule source dans le générateur : les gabarits les appellent par `{{ETAPE_0}}` et `{{ARGUMENTS:<commande>}}`.
+
 ## Pour aller plus loin
 
 - [D'où vient le kit](docs/genese.md) : la facture de départ, la veille, les 20 tests, ce qui a été ajouté et ce qui a été écarté.

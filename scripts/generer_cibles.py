@@ -1,12 +1,14 @@
-"""Générateur multi-cible (Claude Code -> Antigravity) pour agent-cost-kit.
+"""Générateur multi-cible (Claude Code -> Antigravity, Mistral Vibe) pour agent-cost-kit.
 
 La racine du dépôt reste la source canonique (format Claude Code, rétrocompatible).
 Ce script génère de façon déterministe le plugin natif Antigravity sous ``plugins/antigravity/``
-à partir des agents, commandes, skills, tarifs et règles du dépôt.
+à partir des agents, commandes, skills, tarifs et règles du dépôt, et les skills du plugin Vibe
+sous ``vibe/skills/`` (depuis ``skills/`` ou les gabarits ``sources/vibe/skills/<nom>.md``).
+Modifier la source, jamais la copie générée.
 
 Usage :
-    uv run --no-project python scripts/generer_cibles.py                    # génère plugins/antigravity/
-    uv run --no-project python scripts/generer_cibles.py --verifier         # échoue si un fichier généré diverge (CI)
+    uv run --no-project python scripts/generer_cibles.py                    # génère plugins/antigravity/ et vibe/skills/
+    uv run --no-project python scripts/generer_cibles.py --verifier         # échoue si une des deux cibles diverge (CI)
     uv run --no-project python scripts/generer_cibles.py --installer-local  # copie vers ~/.gemini/config/plugins/agent-cost-kit/
 """
 
@@ -87,6 +89,142 @@ REMPLACEMENTS_SKILL = (
     ("À invoquer avec /agent-cost-kit:orienter.", "Point d'entrée voie légère sur Antigravity."),
     ("ou avec /agent-cost-kit:audit-derive.", ""),
 )
+
+
+# --- Cible Mistral Vibe : skills du plugin natif vibe/skills/<nom>/SKILL.md ---------------------
+# Seul vibe/skills/ est généré : plugin.json, hooks/, OUTILS.md et ai.mistral.vibe/ restent écrits
+# à la main, et les TOML d'agents (vibe-agents/) sont gardés par DIVERGENCES de test_vibe_plugin.py.
+CIBLE_VIBE = RACINE / "vibe" / "skills"
+SOURCES_VIBE = RACINE / "sources" / "vibe" / "skills"
+
+# Nom du skill -> source. Mode « adapte » : skills/<nom>/SKILL.md (source Claude Code) passé par
+# REMPLACEMENTS_SKILL_VIBE, avec l'étape 0 insérée après le paragraphe d'introduction si
+# « etape_0 » est vrai. Mode « gabarit » : sources/vibe/skills/<nom>.md, avec les marqueurs
+# {{ETAPE_0}} et {{ARGUMENTS:<commande>}}. « commande » est la commande Vibe du skill (/<commande>) :
+# un marqueur {{ARGUMENTS:…}} qui en nomme une autre fait échouer la génération.
+SKILLS_VIBE: dict[str, dict] = {
+    "audit-derive": {"mode": "adapte", "commande": "audit-derive", "etape_0": False},
+    "avancement-run": {"mode": "gabarit", "commande": "avancement-run"},
+    "cost-kit-install-vibe": {"mode": "gabarit", "commande": "cost-kit-install-vibe"},
+    "file-prs": {"mode": "gabarit", "commande": "file-prs"},
+    "menage-run": {"mode": "gabarit", "commande": "menage-run"},
+    "mesurer-couts": {"mode": "gabarit", "commande": "mesurer-couts"},
+    "orienter": {"mode": "adapte", "commande": "orienter", "etape_0": True},
+    "relancer-run": {"mode": "gabarit", "commande": "relancer-run"},
+}
+
+# Table propre à Vibe (REMPLACEMENTS_SKILL reste celle d'Antigravity). Chaque paire doit servir au
+# moins une fois sur l'ensemble des skills adaptés : une source reformulée fait échouer la génération
+# au lieu de laisser passer une mention Claude Code dans la copie Vibe.
+REMPLACEMENTS_SKILL_VIBE = (
+    ("À invoquer avec /agent-cost-kit:orienter.", "À invoquer avec /orienter."),
+    ("ou avec /agent-cost-kit:audit-derive.", "ou avec /audit-derive."),
+    ("`/agent-cost-kit:audit-derive`", "`/audit-derive`"),
+    ("Via `agent-cost-kit:lookup` (Haiku) s'il est disponible, sinon `Glob` et `Grep`",
+     "Via l'agent `lookup` s'il est disponible, sinon par le shell (`rg`/`grep` via `bash`)"),
+    ("**Collecte déléguée à `agent-cost-kit:lookup` (Haiku).**", "**Collecte déléguée à l'agent `lookup`.**"),
+    ("Si `lookup` n'est pas disponible (hors Claude Code), fais la même recherche ciblée avec `Grep` et `Glob`.",
+     "Si `lookup` n'est pas disponible, fais la même recherche ciblée par le shell (`rg`/`grep` via `bash`)."),
+    ("`dev-story` (Sonnet) → `second-avis` (Haiku) → `reviewer` (Opus), sans fiche de spec.",
+     "`dev-story` → `second-avis` → `reviewer`, sans fiche de spec."),
+    ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé) → `second-avis`",
+     "`dev-story` → `second-avis`"),
+    ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`<depot>/modeles/REVIEW.md`"),
+)
+
+FRAGMENT_ETAPE_0_VIBE = (
+    "0. **Chemin du dépôt.** Le dépôt agent-cost-kit se résout ainsi : la variable `AGENT_COST_KIT_HOME` si elle est "
+    "posée, sinon la clé `depot` de `chemins.toml` à la racine de ce plugin, `~/.vibe/plugins/agent-cost-kit/` (dossier "
+    "qui contient `plugin.json`, `ai.mistral.vibe/`, `skills/`). Pour savoir si la variable est posée, lis-la par le "
+    "shell : `echo \"$AGENT_COST_KIT_HOME\"` (Git Bash ; `$env:AGENT_COST_KIT_HOME` sous PowerShell), commande sans "
+    "écriture et seule commande shell de cette étape ; sortie vide : variable non posée. `chemins.toml` se lit avec "
+    "l'outil de lecture de fichier (`read_file`), jamais par une commande shell (`cat`, `Get-Content`, `type`) : "
+    "l'approbation intelligente la refuse (« couldn't tell whether this command writes … »). Jamais non plus de liste "
+    "ni de lecture de `~/.vibe/logs` par le shell. Fichier absent et variable non posée : arrête-toi et renvoie vers "
+    "`scripts/installer_vibe.py` du dépôt du kit (jamais de chemin codé en dur, jamais de repli silencieux)."
+)
+
+MARQUEUR_VIBE = re.compile(r"\{\{(.*?)\}\}")
+
+
+def fragment_arguments_vibe(commande: str) -> str:
+    """Paragraphe `<arguments>` d'un skill Vibe : Vibe ne substitue pas `$ARGUMENTS` dans une skill."""
+    return (
+        f"`<arguments>` : le texte tapé par l'utilisateur après `/{commande}` (rien s'il n'a rien tapé). "
+        "Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel "
+        "dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options "
+        "de l'utilisateur sans le dire."
+    )
+
+
+def _entete_vibe(nom: str, description: str) -> str:
+    if "\n" in description or not description:
+        raise RuntimeError(f"skill Vibe {nom} : la description doit tenir sur une ligne non vide")
+    return f"---\nname: {nom}\ndescription: {description}\nuser-invocable: true\n---\n\n"
+
+
+def _generer_skill_vibe_adapte(nom: str, conf: dict, utilises: set[int]) -> str:
+    chemin = f"skills/{nom}/SKILL.md"
+    champs, corps = _separer_frontmatter((RACINE / chemin).read_text(encoding="utf-8"))
+    desc = champs.get("description", "").strip()
+    for i, (ancien, nouveau) in enumerate(REMPLACEMENTS_SKILL_VIBE):
+        if ancien in desc or ancien in corps:
+            utilises.add(i)
+            desc = desc.replace(ancien, nouveau)
+            corps = corps.replace(ancien, nouveau)
+    if conf.get("etape_0"):
+        intro, sep, suite = corps.partition("\n\n")
+        if not sep:
+            raise RuntimeError(f"{chemin} : pas de paragraphe d'introduction avant lequel placer l'étape 0")
+        corps = f"{intro}\n\n{FRAGMENT_ETAPE_0_VIBE}\n\n{suite}"
+    return _entete_vibe(nom, desc) + corps
+
+
+def _generer_skill_vibe_gabarit(nom: str, conf: dict) -> str:
+    chemin = SOURCES_VIBE / f"{nom}.md"
+    rel = chemin.relative_to(RACINE).as_posix() if chemin.is_relative_to(RACINE) else str(chemin)
+    brut = chemin.read_text(encoding="utf-8").replace("\r\n", "\n")
+    if "$ARGUMENTS" in brut:
+        raise RuntimeError(
+            f"{rel} : `$ARGUMENTS` interdit dans un gabarit Vibe (Vibe ne le substitue pas) ; "
+            f"utiliser {{{{ARGUMENTS:{conf['commande']}}}}}"
+        )
+    champs, corps = _separer_frontmatter(brut)
+    if champs.get("name", "").strip() != nom:
+        raise RuntimeError(f"{rel} : `name` de l'en-tête différent de {nom!r}")
+
+    def remplacer(m: re.Match) -> str:
+        marqueur = m.group(1)
+        if marqueur == "ETAPE_0":
+            return FRAGMENT_ETAPE_0_VIBE
+        if marqueur == f"ARGUMENTS:{conf['commande']}":
+            return fragment_arguments_vibe(conf["commande"])
+        raise RuntimeError(f"{rel} : marqueur inconnu {m.group(0)}")
+
+    desc = champs.get("description", "").strip()
+    if MARQUEUR_VIBE.search(desc):
+        raise RuntimeError(f"{rel} : marqueur interdit dans la description")
+    return _entete_vibe(nom, desc) + MARQUEUR_VIBE.sub(remplacer, corps)
+
+
+def fichiers_vibe() -> dict[str, str]:
+    """Retourne le dictionnaire {chemin_relatif_posix: contenu_utf8} complet de ``vibe/skills/``."""
+    sortie: dict[str, str] = {}
+    utilises: set[int] = set()
+    for nom, conf in sorted(SKILLS_VIBE.items()):
+        if conf["mode"] == "adapte":
+            sortie[f"{nom}/SKILL.md"] = _generer_skill_vibe_adapte(nom, conf, utilises)
+        elif conf["mode"] == "gabarit":
+            sortie[f"{nom}/SKILL.md"] = _generer_skill_vibe_gabarit(nom, conf)
+        else:
+            raise RuntimeError(f"SKILLS_VIBE[{nom!r}] : mode inconnu {conf['mode']!r}")
+    inutiles = [REMPLACEMENTS_SKILL_VIBE[i][0] for i in range(len(REMPLACEMENTS_SKILL_VIBE)) if i not in utilises]
+    if inutiles:
+        raise RuntimeError(
+            "REMPLACEMENTS_SKILL_VIBE : formulation absente des sources skills/ (source reformulée ?) : "
+            + " | ".join(inutiles)
+        )
+    return sortie
 
 
 def _separer_frontmatter(texte: str) -> tuple[dict[str, str], str]:
@@ -581,6 +719,58 @@ def verifier(cible: Path = CIBLE_AG) -> list[str]:
     return ecarts
 
 
+def _fichiers_presents(cible: Path) -> list[Path]:
+    if not cible.is_dir():
+        return []
+    return [p for p in sorted(cible.rglob("*")) if p.is_file() and "__pycache__" not in p.parts]
+
+
+def generer_vibe(cible: Path = CIBLE_VIBE) -> list[str]:
+    """Écrit ``vibe/skills/`` ; ne touche à rien hors de ``cible`` (plugin.json, hooks/, OUTILS.md restent)."""
+    attendus = fichiers_vibe()
+    ecrits: list[str] = []
+    for rel, contenu in sorted(attendus.items()):
+        dest = cible / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        actuel = dest.read_text(encoding="utf-8").replace("\r\n", "\n") if dest.is_file() else None
+        if actuel != contenu:
+            dest.write_text(contenu, encoding="utf-8", newline="\n")
+            ecrits.append(rel)
+    for p in _fichiers_presents(cible):
+        rel = p.relative_to(cible).as_posix()
+        if rel not in attendus:
+            p.unlink()
+            ecrits.append(f"-{rel}")
+    # Dossiers de skill devenus vides (skill retiré de SKILLS_VIBE) : Vibe les listerait encore.
+    if cible.is_dir():
+        for d in sorted((p for p in cible.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+            if not any(d.iterdir()):
+                d.rmdir()
+                ecrits.append(f"-{d.relative_to(cible).as_posix()}/")
+    return ecrits
+
+
+def verifier_vibe(cible: Path = CIBLE_VIBE) -> list[str]:
+    """Écarts de ``vibe/skills/`` sous la forme ``vibe/skills/<rel> (différent|absent|inattendu)``."""
+    attendus = fichiers_vibe()
+    ecarts: list[str] = []
+    for rel, contenu in sorted(attendus.items()):
+        dest = cible / rel
+        if not dest.is_file():
+            ecarts.append(f"vibe/skills/{rel} (absent)")
+        elif dest.read_text(encoding="utf-8").replace("\r\n", "\n") != contenu:
+            ecarts.append(f"vibe/skills/{rel} (différent)")
+    for p in _fichiers_presents(cible):
+        rel = p.relative_to(cible).as_posix()
+        if rel not in attendus:
+            ecarts.append(f"vibe/skills/{rel} (inattendu)")
+    if cible.is_dir():
+        for d in sorted(p for p in cible.iterdir() if p.is_dir() and p.name != "__pycache__"):
+            if d.name not in SKILLS_VIBE and not _fichiers_presents(d):
+                ecarts.append(f"vibe/skills/{d.name}/ (inattendu)")
+    return ecarts
+
+
 def installer_local(dest: Path, cible: Path = CIBLE_AG) -> None:
     generer(cible)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -593,8 +783,13 @@ def main(argv: list[str] | None = None) -> int:
     for flux in (sys.stdout, sys.stderr):
         if hasattr(flux, "reconfigure"):
             flux.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(description="Génère ou vérifie le plugin Antigravity depuis la source canonique.")
-    ap.add_argument("--verifier", action="store_true", help="vérifie la synchronisation sans rien écrire (CI)")
+    ap = argparse.ArgumentParser(
+        description="Génère ou vérifie les cibles Antigravity (plugins/antigravity/) et Vibe (vibe/skills/) "
+        "depuis la source canonique."
+    )
+    ap.add_argument(
+        "--verifier", action="store_true", help="vérifie la synchronisation des deux cibles sans rien écrire (CI)"
+    )
     ap.add_argument(
         "--installer-local",
         nargs="?",
@@ -605,21 +800,30 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     if args.verifier:
-        ecarts = verifier()
+        # verifier() rend « état : rel » (format conservé) ; réécrit ici comme ceux de Vibe : « cible/rel (état) ».
+        ecarts = [
+            f"plugins/antigravity/{rel} ({etat})" for etat, _, rel in (e.partition(" : ") for e in verifier(CIBLE_AG))
+        ]
+        ecarts += verifier_vibe(CIBLE_VIBE)
         if ecarts:
-            print("Cible Antigravity désynchronisée (relancer scripts/generer_cibles.py) :", file=sys.stderr)
+            print("Cibles générées désynchronisées (relancer scripts/generer_cibles.py) :", file=sys.stderr)
             for e in ecarts:
                 print(f"  - {e}", file=sys.stderr)
             return 1
-        print(f"Cible Antigravity conforme ({len(fichiers_antigravity())} fichiers).")
+        print(
+            f"Cibles conformes : Antigravity ({len(fichiers_antigravity())} fichiers), "
+            f"Vibe ({len(fichiers_vibe())} skills)."
+        )
         return 0
     if args.installer_local:
         dest = Path(args.installer_local).expanduser()
-        installer_local(dest)
+        installer_local(dest, CIBLE_AG)
         print(f"Plugin Antigravity installé : {dest}")
         return 0
-    ecrits = generer()
+    ecrits = generer(CIBLE_AG)
     print(f"Génération Antigravity terminée ({len(ecrits)} fichier(s) mis à jour dans {CIBLE_AG}).")
+    ecrits_vibe = generer_vibe(CIBLE_VIBE)
+    print(f"Génération Vibe terminée ({len(ecrits_vibe)} fichier(s) mis à jour dans {CIBLE_VIBE}).")
     return 0
 
 
