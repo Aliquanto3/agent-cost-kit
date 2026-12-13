@@ -34,6 +34,8 @@ Deux modes :
   ``sessions`` (identifiant de session → blocs de tokens par modèle, mêmes champs que ``modeles``) : à la
   fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
   l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées.
+  Ce que la copie écartée porte en plus est signalé aussi : modèles absents de la copie retenue, et, à
+  modèles identiques, nombre d'appels en plus (session poursuivie sur l'autre PC).
   Un bilan sans ``sessions`` (bilan antérieur) ou avec une clé ``sessions`` vide est fusionné tel quel
   (somme de ``modeles``), avec un avertissement « dédoublonnage impossible ».
 
@@ -752,7 +754,7 @@ def commande_fusion(options) -> int:
     mois_unique = next(iter(mois))
     vus: set[str] = set()
     premiere_machine: dict[str, str] = {}
-    modeles_vus: dict[str, set[str]] = {}
+    blocs_vus: dict[str, dict[str, dict]] = {}  # session → modèle → bloc de la copie retenue
     sessions_par_machine: list[set[str]] = []
     blocs_par_machine: list[list[dict]] = []
     for b in bilans:
@@ -770,17 +772,27 @@ def commande_fusion(options) -> int:
         ids = set(sessions)
         sessions_par_machine.append(ids)
         # Une session déjà vue sur une machine précédente n'est comptée que sur la première (ordre des arguments) ;
-        # si les copies divergent (synchronisation partielle), les modèles absents de la première copie sont signalés.
+        # ce que la copie écartée porte en plus est signalé, sinon la fusion perdrait des tokens en silence.
         for sid in ids & vus:
-            divergence = sorted({m["modele"] for m in sessions[sid]} - modeles_vus[sid])
+            blocs = {m["modele"]: m for m in sessions[sid]}
+            divergence = sorted(set(blocs) - set(blocs_vus[sid]))
             if divergence:
                 print(f"Avertissement : session {sid} déjà comptée sur {premiere_machine[sid]} ; "
                       f"modèles ignorés sur {b['machine']} : {', '.join(divergence)}.", file=sys.stderr)
+            # Mêmes modèles, mais la copie écartée en a plus (session poursuivie sur l'autre PC).
+            perdus = {modele: bloc["appels"] - blocs_vus[sid][modele]["appels"]
+                      for modele, bloc in blocs.items()
+                      if modele in blocs_vus[sid] and bloc["appels"] > blocs_vus[sid][modele]["appels"]}
+            if perdus:
+                detail = ", ".join(f"{modele} : {n} appel(s)" for modele, n in sorted(perdus.items()))
+                print(f"Avertissement : session {sid} déjà comptée sur {premiere_machine[sid]} ; "
+                      f"appels ignorés sur {b['machine']} ({detail}) — relancer avec les bilans dans "
+                      f"l'autre ordre si cette copie est la plus complète.", file=sys.stderr)
         contribution = [m for sid, blocs in sessions.items() if sid not in vus for m in blocs]
         for sid, blocs in sessions.items():
             if sid not in vus:
                 premiere_machine[sid] = b["machine"]
-                modeles_vus[sid] = {m["modele"] for m in blocs}
+                blocs_vus[sid] = {m["modele"]: m for m in blocs}
         vus |= ids
         # Blocs hors sessions (Codex, OpenCode) : ils passent à côté du dédoublonnage.
         contribution.extend(m for m in b["modeles"] if m.get("source") in mcx.SOURCES_BLOCS)

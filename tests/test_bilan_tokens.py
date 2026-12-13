@@ -296,6 +296,39 @@ def test_fusion_session_commune_modeles_divergents_signales(racine, tmp_path, ca
         assert m["appels"] == next(x for x in seul["modeles"] if x["modele"] == nom)["appels"]
 
 
+def _bloc(modele: str, appels: int, entree: int) -> dict:
+    """Bloc de tokens d'un modèle, comme ``par_modele`` en écrit (champs lus par ``sommer_blocs``)."""
+    return {"modele": modele, "appels": appels, "entree": entree, "ecrit_5m": 0, "ecrit_1h": 0, "lu": 0,
+            "sortie_declaree": 0, "sortie": 0,
+            "cout": {"entree": entree / 1e6 * 4, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0},
+            "cout_sans_cache": entree / 1e6 * 4, "impact": None}
+
+
+def test_fusion_session_commune_poursuivie_signale_les_appels_ignores(tmp_path, capsys):
+    """Mêmes modèles, mais la copie écartée en a plus (session poursuivie sur l'autre PC) : l'écart est signalé,
+    la fusion ne le perd plus en silence."""
+    bloc_a, bloc_b = _bloc("claude-opus-5-5", 10, 1000), _bloc("claude-opus-5-5", 15, 1500)
+    j1 = _bilan_min(tmp_path, "pc1", modeles=[dict(bloc_a)], sessions={"session1": [dict(bloc_a)]})
+    j2 = _bilan_min(tmp_path, "pc2", modeles=[dict(bloc_b)], sessions={"session1": [dict(bloc_b)]})
+    out_fusion = tmp_path / "fusion"
+
+    assert bt.commande_fusion(Namespace(fusionner=[j1, j2], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "1 session en double (pc1, pc2)" in sortie.out
+    assert "appels ignorés sur pc2" in sortie.err
+    assert "claude-opus-5-5 : 5 appel(s)" in sortie.err
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    opus = next(m for m in consolide["modeles"] if m["modele"] == "claude-opus-5-5")
+    # Contrat inchangé (la première machine gagne) : 10 appels, mais l'écart de 5 est signalé.
+    assert opus["appels"] == 10 and opus["entree"] == 1000
+
+    # L'avertissement est actionnable : dans l'autre ordre, la copie la plus complète est comptée.
+    out_inverse = tmp_path / "fusion-inverse"
+    assert bt.commande_fusion(Namespace(fusionner=[j2, j1], out=out_inverse)) == 0
+    inverse = json.loads((out_inverse / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    assert next(m for m in inverse["modeles"] if m["modele"] == "claude-opus-5-5")["appels"] == 15
+
+
 def test_collecte_ecrit_la_cle_sessions(racine, tmp_path):
     """La clé ``sessions`` du JSON : identifiant de session → blocs par modèle, mêmes champs que ``modeles``."""
     racine_, depot_a, _ = racine
