@@ -4,8 +4,10 @@
 
 ```
 uv run --no-project python <kit>/scripts/menage_run.py [--depot DOSSIER] [--distant-nom origin] [--branche-defaut main] \
-  [--age-min-heures 24] [--fetch] [--appliquer] [--distant] [--json]
+  [--age-min-heures 24] [--fetch] [--appliquer] [--distant] [--json] [--liste]
 ```
+
+`--liste` : inventaire en lecture seule (tableau Markdown, `--json` accepté) — une ligne par worktree et par branche locale avec tête, dernière activité, PR, verdict (`retirable`/`gardé`) et raison ; refusé avec `--appliquer` ou `--fetch` (code 2).
 
 **Simulation par défaut** : sans `--appliquer`, rien n'est modifié. `--fetch` lance `git fetch --prune` d'abord (sans lui, aucun accès réseau git). Les branches distantes ne sont supprimées qu'avec `--appliquer --distant`, après avoir montré la liste à Anaël. Code de sortie : 0, 1 si une suppression échoue, 2 en cas d'erreur d'usage.
 
