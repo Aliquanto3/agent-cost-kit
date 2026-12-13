@@ -66,6 +66,8 @@ REMPLACEMENTS_CORPS_AGENT = (
 )
 
 REMPLACEMENTS_SKILL = (
+    # Variante entre backticks d'abord : sinon la variante nue ci-dessous laisse des backticks imbriqués.
+    ("`/agent-cost-kit:audit-derive`", "le skill `audit-derive`"),
     ("/agent-cost-kit:audit-derive", "le skill `audit-derive`"),
     ("/agent-cost-kit:orienter", "le skill `orienter`"),
     ("`agent-cost-kit:lookup` (Haiku)", "`lookup` (`Model=\"flash_lite\"`)"),
@@ -152,8 +154,17 @@ def _generer_skill_depuis_commande(nom: str, script: str, extra_args: str) -> st
     champs, corps = _separer_frontmatter(src)
     desc = champs["description"].strip().strip('"').replace("Claude Code", "Antigravity et Claude Code")
     corps = corps.replace("${CLAUDE_PLUGIN_ROOT}/scripts/", "$PLUGIN_ROOT/scripts/")
-    corps = corps.replace(f"scripts/{script} --projet . $ARGUMENTS", f"scripts/{script} {extra_args}".strip())
-    corps = corps.replace(f"scripts/{script} . $ARGUMENTS", f"scripts/{script} {extra_args}".strip())
+    # La commande source cite le chemin du script entre guillemets : le motif accepte la quote
+    # fermante et les deux formes « --projet . $ARGUMENTS » / « . $ARGUMENTS ». Toute dérive de
+    # formulation de la source fait échouer la génération : un remplacement muet produirait un
+    # skill sans ses arguments, que --verifier validerait ensuite tel quel.
+    motif = re.compile(rf'(scripts/{re.escape(script)}"?)\s+(?:--projet\s+\.\s+)?(?:\.\s+)?\$ARGUMENTS')
+    corps, n = motif.subn(lambda m: f"{m.group(1)} {extra_args}".strip(), corps)
+    if n == 0:
+        raise RuntimeError(
+            f"commands/{nom}.md : aucune invocation de scripts/{script} suivie de $ARGUMENTS — "
+            "ajuster la source ou le générateur (scripts/generer_cibles.py)"
+        )
     corps = corps.replace("$ARGUMENTS", "")
     corps = corps.replace("dans l'interface de Claude Code", "dans l'interface")
     return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
@@ -210,21 +221,6 @@ def _generer_rules_agents_md() -> str:
         "- **Contexte court** : lire des extraits ciblés, déléguer les recherches/résumés de logs à `lookup`, sorties de tests courtes (`pytest -q --tb=short`), couper la session entre cadrage et implémentation.\n"
         "- **Mesure** : utiliser le skill `mesurer-couts` (`mesurer_couts.py --antigravity --projet .`) pour suivre le coût réel par arbre, rôle et niveau d'effort.\n"
     )
-
-
-def _generer_hooks_json() -> str:
-    handler = {
-        "type": "command",
-        "command": "uv run --no-project python hooks/cout_live.py",
-        "timeout": 5,
-    }
-    hooks = {
-        "agent-cost-kit-live": {
-            "PreInvocation": [handler],
-            "PostInvocation": [handler],
-        }
-    }
-    return json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
 
 
 def _generer_hook_cout_live() -> str:
@@ -399,7 +395,7 @@ Args attendus :
   - dev_model (str, optionnel, défaut "flash") : palier de dev-story ("flash" ou "inherit")
   - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis
   - reviewer_model (str, optionnel, défaut "inherit") : palier de reviewer (jamais "pro")
-  - max_passes (int, optionnel, défaut 2, max 3) : passes max de reviewer
+  - max_passes (int, optionnel, défaut 2, borné entre 1 et 3) : passes max de reviewer
 """
 
 story = args["story"]
@@ -408,7 +404,8 @@ base_branch = args.get("base_branch", "master")
 dev_model = args.get("dev_model", "flash")
 second_avis_model = args.get("second_avis_model", "flash")
 reviewer_model = args.get("reviewer_model", "inherit")
-max_passes = min(int(args.get("max_passes", 2)), 3)
+# Borné des deux côtés : max_passes=0 ne doit pas sauter la revue en journalisant « aucun Important restant ».
+max_passes = max(1, min(int(args.get("max_passes", 2)), 3))
 
 schema_dev = {
     "type": "object",
@@ -506,6 +503,14 @@ def fichiers_antigravity() -> dict[str, str]:
         "hooks/cout_live.py": _generer_hook_cout_live(),
         "rules/AGENTS.md": _generer_rules_agents_md(),
         "donnees/tarifs.json": TARIFS_SRC.read_text(encoding="utf-8").replace("\r\n", "\n"),
+        # Données embarquées aussi par mesure_codex.py / mesure_opencode.py copiés ci-dessous :
+        # hors dépôt, leur repli lit <plugin>/donnees/ (voir le repli de GRILLE / FICHIER_IMPACT).
+        "donnees/tarifs-openai.json": (RACINE / "plugins" / "couts-session" / "donnees" / "tarifs-openai.json")
+        .read_text(encoding="utf-8")
+        .replace("\r\n", "\n"),
+        "donnees/impact-opencode.json": (RACINE / "plugins" / "couts-session" / "donnees" / "impact-opencode.json")
+        .read_text(encoding="utf-8")
+        .replace("\r\n", "\n"),
         "modeles/REVIEW.md": (RACINE / "modeles" / "REVIEW.md").read_text(encoding="utf-8").replace("\r\n", "\n"),
         "workflows/story_chain.py": _generer_workflow_story_chain(),
         "skills/story-workflow/SKILL.md": _generer_skill_story_workflow(),

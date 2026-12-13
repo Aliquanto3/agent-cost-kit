@@ -7,7 +7,7 @@ description: >-
 Lance le script de mesure sur le projet courant, puis commente le résultat :
 
 ```
-uv run --no-project python "$PLUGIN_ROOT/scripts/mesurer_couts.py" --projet . 
+uv run --no-project python "$PLUGIN_ROOT/scripts/mesurer_couts.py" --antigravity --projet .
 ```
 
 Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant.

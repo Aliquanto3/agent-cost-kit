@@ -92,6 +92,31 @@ def test_skills_antigravity_frontmatter_et_proprete():
         assert corps.strip()
 
 
+def test_skill_mesurer_couts_injecte_antigravity_et_projet():
+    """La commande source cite le script entre guillemets : le générateur doit quand même
+    injecter ``--antigravity --projet .`` (promis par rules/AGENTS.md), pas juste vider $ARGUMENTS."""
+    texte = (CIBLE / "skills" / "mesurer-couts" / "SKILL.md").read_text(encoding="utf-8")
+    assert 'scripts/mesurer_couts.py" --antigravity --projet .' in texte
+    assert "$ARGUMENTS" not in texte
+    # Le skill orienter ne doit pas contenir de backticks imbriqués (remplacement sans la quote ouvrante).
+    orienter = (CIBLE / "skills" / "orienter" / "SKILL.md").read_text(encoding="utf-8")
+    assert "propose le skill `audit-derive` avant" in orienter
+    assert "`le skill" not in orienter
+
+
+def test_generer_skill_depuis_commande_echoue_bruyamment_si_motif_absent(tmp_path, monkeypatch):
+    """Une dérive de formulation de la commande source ne doit pas produire un remplacement muet
+    (que --verifier validerait ensuite tel quel) : la génération doit échouer."""
+    (tmp_path / "commands").mkdir()
+    (tmp_path / "commands" / "mesurer-couts.md").write_text(
+        '---\ndescription: x\n---\n\nuv run python "${CLAUDE_PLUGIN_ROOT}/scripts/mesurer_couts.py"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gc, "RACINE", tmp_path)
+    with pytest.raises(RuntimeError, match="aucune invocation"):
+        gc._generer_skill_depuis_commande("mesurer-couts", "mesurer_couts.py", "--antigravity --projet .")
+
+
 def test_hooks_desactive_et_execution_cout_live(tmp_path):
     assert not (CIBLE / "hooks.json").exists()
 
@@ -152,6 +177,24 @@ def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
     gc.installer_local(dest, CIBLE)
     assert (dest / "plugin.json").is_file()
     assert (dest / "donnees" / "tarifs.json").is_file()
+    # Grilles embarquées : mesure_codex / mesure_opencode copiés dans le plugin y retombent hors dépôt.
+    assert (dest / "donnees" / "tarifs-openai.json").is_file()
+    assert (dest / "donnees" / "impact-opencode.json").is_file()
+    res_grille = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]);"
+            "import mesure_codex as mcx, mesure_opencode as mo;"
+            "assert mcx.GRILLE.is_file() and mo.FICHIER_IMPACT.is_file();"
+            "mcx.lire_grille(); mo._lire_impact(str(mo.FICHIER_IMPACT)); print('ok')",
+            str(dest / "scripts"),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "ok" in res_grille.stdout
 
     # Le script embarqué fonctionne hors dépôt en utilisant son propre donnees/tarifs.json.
     brain = tmp_path / "brain"
@@ -188,7 +231,7 @@ def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
     assert "Total :" in res.stdout and (out / "resume.md").is_file()
 
 
-def _jouer_story_chain(reponses: dict[str, list[dict]]) -> list[str]:
+def _jouer_story_chain(reponses: dict[str, list[dict]], args_supp: dict | None = None) -> list[str]:
     """Exécute workflows/story_chain.py avec des doublures des primitives run_workflow d'Antigravity."""
     import asyncio
     import textwrap
@@ -200,7 +243,7 @@ def _jouer_story_chain(reponses: dict[str, list[dict]]) -> list[str]:
         return reponses[type_name].pop(0)
 
     espace = {
-        "args": {"story": "S", "worktree": "W", "max_passes": 3},
+        "args": {"story": "S", "worktree": "W", "max_passes": 3, **(args_supp or {})},
         "agent": agent,
         "phase": lambda *a: None,
         "log": lambda *a: journal.append(" ".join(str(x) for x in a)),
@@ -229,6 +272,22 @@ def test_story_chain_signale_les_important_restants():
         "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
     })
     assert "aucun Important restant" in journal_ok[-1]
+
+
+def test_story_chain_max_passes_zero_lance_quand_meme_une_passe():
+    """max_passes=0 est borné à 1 : la revue a lieu, et le SHA final est celui du reviewer, pas celui de dev."""
+    dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
+    avis = {"constats": ["c1"]}
+    journal = _jouer_story_chain(
+        {
+            "dev-story": [dev],
+            "second-avis": [avis],
+            "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+        },
+        {"max_passes": 0},
+    )
+    assert any(j.startswith("reviewer passe 1:") for j in journal)
+    assert "aucun Important restant" in journal[-1] and journal[-1].endswith("s1")
 
 
 def test_cout_live_echoue_ouvert_sur_compteur_non_entier(tmp_path):

@@ -7,7 +7,7 @@ description: >-
 Lance le script d'avancement sur le projet courant (ou celui donné en argument) :
 
 ```
-uv run --no-project python "$PLUGIN_ROOT/scripts/avancement_run.py" . 
+uv run --no-project python "$PLUGIN_ROOT/scripts/avancement_run.py" .
 ```
 
 Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Le script lit `_bmad-output/implementation-artifacts/sprint-status.yaml`, `run-autonome.md` (périmètre, vagues, journal), `planning-artifacts/epics.md` (titres) et `git log` ; il ne modifie rien.

@@ -10,7 +10,7 @@ Tu orientes l'utilisateur vers la voie la plus sobre qui convient. Tu ne codes p
 
 2. **Aiguillage selon l'état du besoin.**
    - **Idée encore floue** : propose un cadrage critique court en 5 questions (problème réel, périmètre minimal, hors périmètre, risques, critères observables) avant toute écriture de code. Cite `bmad-forge-idea` ou `bmad-party-mode` seulement s'ils sont présents sur la machine et que l'utilisateur préfère un débat multi-rôles.
-   - **Reprise d'un dépôt à l'ancienne documentation** : propose `le skill `audit-derive`` avant de toucher au code.
+   - **Reprise d'un dépôt à l'ancienne documentation** : propose le skill `audit-derive` avant de toucher au code.
    - **Besoin clair, projet existant, petit** (3 fichiers au plus, ni à risque ni transverse) : `dev-story` (`flash`) → `second-avis` (`flash`) → `reviewer` (`inherit`), sans fiche de spec.
    - **Besoin clair, projet existant, moyen ou multi-couches** (4 à 10 fichiers) : rédige une fiche courte (40 à 60 lignes au plus : objectif, fichiers et points d'accroche touchés, critères d'acceptation vérifiables, hors périmètre), dans la conversation et transmise dans le prompt de `dev-story`, ou dans le dossier de specs seulement s'il existe déjà, jamais en fichier `.md` isolé ; puis `dev-story` (`flash` ; `inherit` seulement pour un contrat transverse critique ou un risque élevé) → `second-avis` → `reviewer`.
    - **Gros démarrage de zéro** (greenfield, plusieurs epics) : un cadrage amont dédié (découpage d'architecture et d'epics, ou BMAD) reste adapté, puis `modeles/run-autonome.md`.

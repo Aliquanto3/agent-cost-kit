@@ -8,7 +8,7 @@ Args attendus :
   - dev_model (str, optionnel, défaut "flash") : palier de dev-story ("flash" ou "inherit")
   - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis
   - reviewer_model (str, optionnel, défaut "inherit") : palier de reviewer (jamais "pro")
-  - max_passes (int, optionnel, défaut 2, max 3) : passes max de reviewer
+  - max_passes (int, optionnel, défaut 2, borné entre 1 et 3) : passes max de reviewer
 """
 
 story = args["story"]
@@ -17,7 +17,8 @@ base_branch = args.get("base_branch", "master")
 dev_model = args.get("dev_model", "flash")
 second_avis_model = args.get("second_avis_model", "flash")
 reviewer_model = args.get("reviewer_model", "inherit")
-max_passes = min(int(args.get("max_passes", 2)), 3)
+# Borné des deux côtés : max_passes=0 ne doit pas sauter la revue en journalisant « aucun Important restant ».
+max_passes = max(1, min(int(args.get("max_passes", 2)), 3))
 
 schema_dev = {
     "type": "object",
