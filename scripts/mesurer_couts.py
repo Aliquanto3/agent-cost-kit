@@ -1743,10 +1743,14 @@ def main() -> int:
     if options.codex is not None:
         if options.vibe is not None or options.antigravity is not None or options.opencode is not None:
             analyseur.error("--codex se lance seul (pas avec --vibe, --antigravity ni --opencode)")
+        if options.agent:
+            analyseur.error("--agent ne s'applique pas à --codex : le bilan Codex n'a pas de colonne type")
         return main_codex(options)
     if options.opencode is not None:
         if options.vibe is not None or options.antigravity is not None:
             analyseur.error("--opencode se lance seul (pas avec --vibe, --antigravity ni --codex)")
+        if options.agent:
+            analyseur.error("--agent ne s'applique pas à --opencode : le bilan OpenCode n'a pas de colonne type")
         return main_opencode(options)
     global CARACTERES_PAR_TOKEN
     CARACTERES_PAR_TOKEN = options.car_par_token
@@ -1801,13 +1805,14 @@ def main() -> int:
             a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste if not a.get("elague")
         ] or [0]
         familles = sorted({a["fam"] for a in liste})
+        type_agent = str(meta.get("agentType", ""))
         lignes.append(
             {
                 "session": session[:8],
                 "agent": ident[-8:],
                 "parent": str(meta.get("parentAgentId") or "")[-8:],
                 "profondeur": meta.get("spawnDepth", ""),
-                "type": meta.get("agentType", ""),
+                "type": type_agent,
                 "description": description[:60],
                 "jour": liste[0]["ts"][:10],
                 "modele": "+".join(familles),
@@ -1834,7 +1839,7 @@ def main() -> int:
         )
         # --agent : la ligne reste dans `lignes` (structure des arbres), mais seuls les agents retenus
         # alimentent agents.csv, les totaux et resume.md.
-        if agent_filtre is not None and str(lignes[-1]["type"]).lower() != agent_filtre:
+        if agent_filtre is not None and type_agent.lower() != agent_filtre:
             continue
         nc = c["non_chiffres"]
         if nc["appels"]:
@@ -1884,6 +1889,13 @@ def main() -> int:
     for (session, agent), membres in arbres.items():
         tete = index[(session, agent)]
         cout = sum(m["cout_usd"] for m in membres)
+        # Racine absente des membres (--agent l'a écartée) : sa part du coût des seuls agents retenus
+        # ne veut rien dire et dépasserait 100 %.
+        part_racine = (
+            round(tete["cout_usd"] / cout, 3)
+            if cout and len(membres) > 1 and any(m is tete for m in membres)
+            else ""
+        )
         lignes_arbres.append(
             {
                 "session": session,
@@ -1896,7 +1908,7 @@ def main() -> int:
                 "appels": sum(m["appels"] for m in membres),
                 "pic_ctx": max(m["pic_ctx"] for m in membres),
                 "cout_usd": round(cout, 3),
-                "part_racine": round(tete["cout_usd"] / cout, 3) if cout and len(membres) > 1 else "",
+                "part_racine": part_racine,
                 "expirations": sum(m["expirations"] for m in membres),
                 "cout_reecriture_usd": round(sum(m["cout_reecriture_usd"] for m in membres), 3),
                 "cout_autre_ttl_usd": round(sum(m["cout_autre_ttl_usd"] for m in membres), 3),

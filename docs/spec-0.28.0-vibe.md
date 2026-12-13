@@ -467,3 +467,13 @@ Relecture par Vibe, sans second avis (doc seule, deux lignes), croisée avec la 
 - Nits corrigés : codes de sortie des quatre sessions donnés ensemble ; résolution de `chemins.toml` par `read_file` pour `orienter` ; risque `chemins.toml` ajouté à « Risques et limites » ; critère de la politique d'approbation headless ajouté à la story 7 ; titre de section daté « à partir du 2026-12-11 ».
 
 Décision : un constat Important corrigé dans la passe ; doc seule, pas de passe 2.
+
+### Story 1.1 — passe 3 de revue (2026-12-13, SHA revu 2e3f347, CI verte)
+
+Relue en session Vibe sur le diff `origin/master..2e3f347` (revue humaine, sans second avis pour un delta de 20 lignes).
+
+- Important, medium : `--agent` était ignoré en silence avec `--codex` et `--opencode` (`options.agent` n'était lu que dans `main()`) — un filtre qui rend une sortie non filtrée. Corrigé : refus par `analyseur.error` (code 2) sur les deux surfaces, message explicite. Test `test_agent_refuse_avec_codex_et_opencode`.
+- Important, medium : avec `--agent`, `part_racine` divisait le coût de la racine (écartée) par celui des seuls agents retenus et pouvait dépasser 100 % (`arbres.csv`, « Part médiane de la racine » de `resume.md`). Corrigé : colonne vide quand la racine n'est pas membre de l'arbre. Test `test_agent_part_racine_vide_quand_la_racine_est_ecartee` (deux `reviewer` sous un `dev-story` écarté).
+- Nits, low : `lignes[-1]["type"]` remplacé par `type_agent`, la valeur qui écrit la ligne ; `--agent` ajouté aux trois surfaces qui listent les options (`docs/mesurer-couts.md`, `commands/mesurer-couts.md`, `vibe/skills/mesurer-couts/SKILL.md`) ; phrase du dédoublonnage partiel alignée sur `resume.md`.
+
+Tests : `tests/test_mesurer_agent.py` 8 passed ; 295 tests ciblés verts (mesurer agent/vibe/antigravity/codex, impact, dérapage, bilan, docs Vibe, plugin Antigravity) ; `generer_cibles.py --verifier` conforme après régénération de la cible Antigravity.

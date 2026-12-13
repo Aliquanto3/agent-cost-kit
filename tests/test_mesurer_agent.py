@@ -185,3 +185,43 @@ def test_sans_agent_sorties_identiques_a_avant_la_story(racine, tmp_path, monkey
     assert lancer(monkeypatch, racine, out) == 0
     for nom in ("agents.csv", "arbres.csv", "resume.md"):
         assert _octets(out / nom) == _octets(REFERENCE_SANS_AGENT / nom), nom
+
+
+def test_agent_part_racine_vide_quand_la_racine_est_ecartee(racine, tmp_path, monkeypatch):
+    # Revue, medium : avec --agent, la racine de l'arbre peut être écartée des membres (dev-story ici).
+    # Sa part du coût des seuls agents retenus n'a alors aucun sens et dépasserait 100 %.
+    racine, _ = racine
+    dossier = mc.dossier_transcriptions(DEPOT, racine)
+    (dossier / "story1" / "subagents" / "agent-aaaarvw2.jsonl").write_text(
+        ligne("2026-10-01T10:45:00Z", "m-rev-2", "claude-opus-5-5",
+              input_tokens=1500, cache_read_input_tokens=15000, output_tokens=70) + "\n",
+        encoding="utf-8",
+    )
+    (dossier / "story1" / "subagents" / "agent-aaaarvw2.meta.json").write_text(
+        json.dumps({"agentType": "reviewer", "description": "story 1 review 2", "spawnDepth": 2,
+                    "parentAgentId": "aaaadev1"}),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out-deux-revues"
+    assert lancer(monkeypatch, racine, out, "--agent", "reviewer") == 0
+    _, arbres = lignes_csv(out / "arbres.csv")
+    assert len(arbres) == 1 and arbres[0]["agents"] == "2"  # deux reviewers retenus, dev-story écarté
+    assert arbres[0]["part_racine"] == ""
+
+    # Sans --agent, la racine est membre de l'arbre : la part reste calculée et vaut au plus 100 %.
+    out_tous = tmp_path / "out-tous"
+    assert lancer(monkeypatch, racine, out_tous) == 0
+    _, arbres_tous = lignes_csv(out_tous / "arbres.csv")
+    part = next(a["part_racine"] for a in arbres_tous if a["racine"] == "aaaadev1")
+    assert 0 < float(part) <= 1
+
+
+def test_agent_refuse_avec_codex_et_opencode(tmp_path):
+    # Revue, medium : sans ce refus, --agent rendait une sortie non filtrée (main_codex/main_opencode
+    # ignorent l'option) au lieu d'échouer.
+    for source in ("--codex", "--opencode"):
+        with pytest.raises(SystemExit) as erreur:
+            sys.argv = ["mesurer_couts.py", "--projet", str(DEPOT), source, str(tmp_path),
+                        "--agent", "dev-story"]
+            mc.main()
+        assert erreur.value.code == 2

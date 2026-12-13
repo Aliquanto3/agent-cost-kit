@@ -1,6 +1,6 @@
 ---
 description: Calcule le coût réel des agents Claude Code du projet courant depuis les transcriptions locales (par agent, par story, avec pic de contexte, appels, expirations du cache, contrefactuel du TTL et empreinte environnementale estimée, méthode ImpactIA expérimentale ou EcoLogits).
-argument-hint: "[--session <préfixe>] [--filtre <motif>] [--out <dossier>]"
+argument-hint: "[--session <préfixe>] [--filtre <motif>] [--agent <nom>] [--out <dossier>]"
 allowed-tools: Bash(python:*), Bash(uv run:*), Read
 ---
 
