@@ -555,6 +555,11 @@ def chiffrer(lignes: list[dict], base: Path | str, anomalies: Counter | None = N
 
 # --- Impact hébergé (story 4a) ---
 FICHIER_IMPACT = Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "impact-opencode.json"
+# Script aussi copié dans plugins/antigravity/scripts/ : hors dépôt, repli sur le donnees/ embarqué du plugin.
+if not FICHIER_IMPACT.is_file():
+    _EMBARQUE = Path(__file__).resolve().parent.parent / "donnees" / "impact-opencode.json"
+    if _EMBARQUE.is_file():
+        FICHIER_IMPACT = _EMBARQUE
 FOURNISSEURS_LOCAUX = ("ollama",)
 # Hébergeur réel (PUE/WUE) d'après le provider OpenCode. Le nom du modèle ne désigne l'hébergeur que pour un modèle
 # propriétaire (Claude, Gemini) : ``mc.fournisseur`` rattache DeepSeek, GLM et Mistral au PUE de Mistral parce que
