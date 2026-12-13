@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. Lancer avec Model='inherit' (jamais 'pro', qui bascule sur Hydrogen xhigh) après dev-story et second-avis.
+description: Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. Lancer avec Model='inherit' sur Neon Medium par défaut (Carbon Medium seulement pour les stories à risque ; jamais 'pro', qui bascule sur Hydrogen xhigh).
 subagent: true
 mainAgent: false
 tools:

@@ -43,6 +43,13 @@ Worktree : <chemin>. Diff à relire : git diff <base>..HEAD." \
 - Référence d'octobre 2026, sur 10 stories : Opus 11 défauts certains (0,63 $ par story), Sonnet 1 (0,27 $), Haiku 2 plus des constats propres (0,03 $). Aucun relecteur n'a tout trouvé.
 
 - Référence du 2026-11-10 (Claude Code 2.1.322, 5 stories du corpus, 3 essais par cellule, 8 défauts medium ou plus signalés au moins deux fois) : Opus 5.5 `medium` 13 détections sur 24 (0,65 $ par revue), Fable 5.2 `low` 18 sur 24 (1,17 $), Fable 5.2 `medium` 20 sur 24 (1,36 $). Regroupement des signalements fait à la main, fiches non encore validées.
+- Référence Antigravity 2.0 des 2026-12-10 et 2026-12-13 (`bancs/banc_contre_revue_antigravity.py`, `usine-6-11` [3 fiches] et `frugal-9-3` [2 fiches], 3 essais par cellule, 27 essais Google valides ; cellules Claude Sonnet/Opus reportées faute de quota hebdomadaire tiers) :
+  - `gemini-3.5-flash-lite` (`flash_lite`) : 0/9 sur `usine-6-11` (0,025 $), 0/6 sur `frugal-9-3` (0,031 $) — disqualifié en revue, réservé à `lookup` ;
+  - `gemini-4-hydrogen-medium` : 0/9 sur `usine-6-11` (0,277 $), 3/6 sur `frugal-9-3` (`f12` 3/3, 0,320 $) ;
+  - `gemini-4-hydrogen-tiered-high` (`flash`) : 0/9 sur `usine-6-11` (0,821 $), 5/6 sur `frugal-9-3` (`f11` 2/3, `f12` 3/3, 1,194 $) — dominé par Neon Medium en coût et détection ;
+  - `gemini-4-neon-medium` : 0/9 sur `usine-6-11` (0,818 $), **6/6** sur `frugal-9-3` (`f11` 3/3, `f12` 3/3, 0,472 $ sur `diff.patch`) — défaut quotidien pour `reviewer` en `inherit` ;
+  - `gemini-4-carbon-medium` : **2/3 essais** sur `usine-6-11` (`f02` + `f03` prouvés sur 252/252 gabarits + bug réel sur `manifeste()`, médiane 2,015 $, 2,00–2,98 $) ; `frugal-9-3` arrêté par quota 5 h Google AI Pro vidé par les 3 revues — à réserver aux stories à risque (équivalent de Fable 5.2).
+  - Palier `pro` écarté : sur Antigravity 2.0, `Model="pro"` bascule sur `gemini-4-hydrogen-tiered-xhigh` (réflexion ×8) au lieu d'un modèle supérieur.
 
 ### 1 bis. Le relecteur dans la chaîne
 

@@ -6,7 +6,8 @@
 - **Contre-revue froide** : vérifier les points d'accroche partagés, la concurrence/verrous, les tests exclus de la boucle rapide (`@pytest.mark.slow`, E2E) et l'hygiène des tests (pas de mocks de modules internes, pas d'oracle qui recalcule la formule du code). Séparer `Important`, `Nit` et `Pre-existing` avec preuves (`chemin:ligne`).
 
 ## Routage des modèles, paliers et coûts (Antigravity)
-- **Paliers vérifiés** : `lookup` -> `Model="flash_lite"` ; `second-avis` -> `Model="flash"` ; `dev-story` -> `Model="flash"` (ou `"inherit"` si transverse/à risque) ; `reviewer` -> **`Model="inherit"`**.
+- **Paliers mesurés (bancs 2026-12)** : `lookup` -> `Model="flash_lite"` (~0,006 $/question, avec `git grep -n`) ; `dev-story` -> `Model="inherit"` (session `Hydrogen Medium` ou `Neon Medium`) ou `Model="flash"` ; `reviewer` -> **`Model="inherit"`** sur **Neon Medium** au quotidien (0,47–0,82 $), **Carbon Medium** uniquement pour les stories à risque (2,01–2,98 $, 3 revues = quota 5 h).
+- **`second-avis` optionnel en 100 % Google** : `flash_lite` trouve 0/15 en contre-revue et `flash` (Hydrogen `high`) coûte 0,82–1,19 $, plus cher que `reviewer` en Neon Medium. Ne pas lancer `second-avis` sur `flash` par défaut.
 - **Ne pas utiliser `Model="pro"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion.
 - **Ne pas changer de modèle en cours de session** : un changement de modèle invalide 100 % du cache de la conversation.
 - **Pas d'imbrication** : un sous-agent ne lance jamais de sous-agent (verrouillé par ses `tools:`).

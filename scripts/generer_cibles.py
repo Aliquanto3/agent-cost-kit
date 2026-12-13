@@ -30,21 +30,22 @@ AGENTS_AG: dict[str, dict] = {
     "dev-story": {
         "description": (
             "Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. "
-            "Lancer avec Model='flash' pour le code courant, ou Model='inherit' pour les stories transverses ou à risque."
+            "Lancer avec Model='inherit' (session Hydrogen Medium ou Neon Medium) ou Model='flash'."
         ),
         "tools": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
     },
     "second-avis": {
         "description": (
-            "Relecture adversariale en lecture seule d'un diff de story (Model='flash'). "
-            "À lancer après dev-story et avant reviewer, à qui l'on transmet sa liste. Ne corrige rien."
+            "Relecture adversariale en lecture seule d'un diff de story (optionnel en 100 % Google : "
+            "flash_lite détecte 0/15 et flash/Hydrogen High coûte plus cher que reviewer en Neon Medium). Ne corrige rien."
         ),
         "tools": ["read_file", "run_command"],
     },
     "reviewer": {
         "description": (
             "Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. "
-            "Lancer avec Model='inherit' (jamais 'pro', qui bascule sur Hydrogen xhigh) après dev-story et second-avis."
+            "Lancer avec Model='inherit' sur Neon Medium par défaut (Carbon Medium seulement pour les stories à risque ; "
+            "jamais 'pro', qui bascule sur Hydrogen xhigh)."
         ),
         "tools": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
     },
@@ -192,14 +193,14 @@ def _generer_skill_story_workflow() -> str:
         "  \"story\": \"Objectif, contraintes, critères Given/When/Then et fichiers concernés\",\n"
         "  \"worktree\": \"C:/chemin/absolu/vers/wt-story\",\n"
         "  \"base_branch\": \"master\",\n"
-        "  \"dev_model\": \"flash\",\n"
-        "  \"second_avis_model\": \"flash\",\n"
+        "  \"dev_model\": \"inherit\",\n"
+        "  \"avec_second_avis\": false,\n"
         "  \"reviewer_model\": \"inherit\",\n"
         "  \"max_passes\": 2\n"
         "}\n"
         "```\n\n"
-        "- Garde `reviewer_model` à `\"inherit\"` (jamais `\"pro\"`, qui bascule sur Hydrogen `xhigh`).\n"
-        "- Passe `dev_model` à `\"inherit\"` uniquement pour une story transverse multi-couches ou à risque.\n"
+        "- Garde `reviewer_model` à `\"inherit\"` sur **Neon Medium** au quotidien, ou **Carbon Medium** uniquement pour les stories à risque (jamais `\"pro\"`, qui bascule sur Hydrogen `xhigh`).\n"
+        "- `avec_second_avis` est `false` par défaut en 100 % Google (bancs : `flash_lite` 0/15, `flash`/Hydrogen High à 0,82–1,19 $ plus cher que `reviewer` Neon Medium) ; passe-le à `true` si tu veux une passe `second-avis` explicite.\n"
         "- Intègre ensuite la branche validée dans la session principale après avoir vérifié le rapport retourné.\n"
     )
 
@@ -212,7 +213,8 @@ def _generer_rules_agents_md() -> str:
         "- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `second-avis` -> `reviewer` ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.\n"
         "- **Contre-revue froide** : vérifier les points d'accroche partagés, la concurrence/verrous, les tests exclus de la boucle rapide (`@pytest.mark.slow`, E2E) et l'hygiène des tests (pas de mocks de modules internes, pas d'oracle qui recalcule la formule du code). Séparer `Important`, `Nit` et `Pre-existing` avec preuves (`chemin:ligne`).\n\n"
         "## Routage des modèles, paliers et coûts (Antigravity)\n"
-        "- **Paliers vérifiés** : `lookup` -> `Model=\"flash_lite\"` ; `second-avis` -> `Model=\"flash\"` ; `dev-story` -> `Model=\"flash\"` (ou `\"inherit\"` si transverse/à risque) ; `reviewer` -> **`Model=\"inherit\"`**.\n"
+        "- **Paliers mesurés (bancs 2026-12)** : `lookup` -> `Model=\"flash_lite\"` (~0,006 $/question, avec `git grep -n`) ; `dev-story` -> `Model=\"inherit\"` (session `Hydrogen Medium` ou `Neon Medium`) ou `Model=\"flash\"` ; `reviewer` -> **`Model=\"inherit\"`** sur **Neon Medium** au quotidien (0,47–0,82 $), **Carbon Medium** uniquement pour les stories à risque (2,01–2,98 $, 3 revues = quota 5 h).\n"
+        "- **`second-avis` optionnel en 100 % Google** : `flash_lite` trouve 0/15 en contre-revue et `flash` (Hydrogen `high`) coûte 0,82–1,19 $, plus cher que `reviewer` en Neon Medium. Ne pas lancer `second-avis` sur `flash` par défaut.\n"
         "- **Ne pas utiliser `Model=\"pro\"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion.\n"
         "- **Ne pas changer de modèle en cours de session** : un changement de modèle invalide 100 % du cache de la conversation.\n"
         "- **Pas d'imbrication** : un sous-agent ne lance jamais de sous-agent (verrouillé par ses `tools:`).\n"
@@ -392,8 +394,9 @@ Args attendus :
   - story (str, requis) : objectif, contraintes, critères d'acceptation
   - worktree (str, requis) : chemin absolu d'un worktree Git HORS dépôt
   - base_branch (str, optionnel, défaut "master") : branche de base du diff
-  - dev_model (str, optionnel, défaut "flash") : palier de dev-story ("flash" ou "inherit")
-  - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis
+  - dev_model (str, optionnel, défaut "inherit") : palier de dev-story ("inherit" ou "flash")
+  - avec_second_avis (bool, optionnel, défaut False) : active la passe second-avis (désactivée par défaut en 100 % Google)
+  - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis si activé
   - reviewer_model (str, optionnel, défaut "inherit") : palier de reviewer (jamais "pro")
   - max_passes (int, optionnel, défaut 2, borné entre 1 et 3) : passes max de reviewer
 """
@@ -401,7 +404,8 @@ Args attendus :
 story = args["story"]
 worktree = args["worktree"]
 base_branch = args.get("base_branch", "master")
-dev_model = args.get("dev_model", "flash")
+dev_model = args.get("dev_model", "inherit")
+avec_second_avis = bool(args.get("avec_second_avis", False))
 second_avis_model = args.get("second_avis_model", "flash")
 reviewer_model = args.get("reviewer_model", "inherit")
 # Borné des deux côtés : max_passes=0 ne doit pas sauter la revue en journalisant « aucun Important restant ».
@@ -453,20 +457,22 @@ log("dev-story:", dev)
 if dev["statut"] != "ok":
     log("Arrêt : dev-story bloqué.")
 else:
-    phase("2. Second avis (lecture seule)")
-    avis = await agent(
-        f"Worktree : {worktree}\\nDiff à relire : git diff {base_branch}..HEAD (commit {dev['sha']}).\\n"
-        f"Story :\\n{story}",
-        schema=schema_avis,
-        role="second-avis",
-        type_name="second-avis",
-        workspace="inherit",
-        model=second_avis_model,
-    )
-    log("second-avis:", avis)
+    liste_avis = "(non exécuté : avec_second_avis=false)"
+    if avec_second_avis:
+        phase("2. Second avis (lecture seule)")
+        avis = await agent(
+            f"Worktree : {worktree}\\nDiff à relire : git diff {base_branch}..HEAD (commit {dev['sha']}).\\n"
+            f"Story :\\n{story}",
+            schema=schema_avis,
+            role="second-avis",
+            type_name="second-avis",
+            workspace="inherit",
+            model=second_avis_model,
+        )
+        log("second-avis:", avis)
+        liste_avis = "\\n".join(f"- {c}" for c in avis.get("constats") or []) or "(aucun constat)"
 
     phase("3. Revue et corrections (reviewer)")
-    liste_avis = "\\n".join(f"- {c}" for c in avis.get("constats") or []) or "(aucun constat)"
     revue = None
     for passe in range(1, max_passes + 1):
         revue = await agent(

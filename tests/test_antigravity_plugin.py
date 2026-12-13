@@ -256,32 +256,36 @@ def _jouer_story_chain(reponses: dict[str, list[dict]], args_supp: dict | None =
 def test_story_chain_signale_les_important_restants():
     dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
     avis = {"constats": ["c1"]}
-    # Passe 1 corrige un Important, en reste un ; passe 2 ne corrige rien : arrêt, arbitrage requis.
-    journal = _jouer_story_chain({
+    # Par défaut (avec_second_avis=False) : second-avis n'est pas appelé.
+    journal_sans_avis = _jouer_story_chain({
         "dev-story": [dev],
-        "second-avis": [avis],
         "reviewer": [
             {"important_corriges": 1, "important_restants": 1, "sha_final": "s1", "resume": ""},
             {"important_corriges": 0, "important_restants": 1, "sha_final": "s2", "resume": ""},
         ],
     })
-    assert "1 constat(s) Important restant(s)" in journal[-1] and journal[-1].endswith("s2")
-    journal_ok = _jouer_story_chain({
-        "dev-story": [dev],
-        "second-avis": [avis],
-        "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
-    })
+    assert not any(j.startswith("second-avis:") for j in journal_sans_avis)
+    assert "1 constat(s) Important restant(s)" in journal_sans_avis[-1] and journal_sans_avis[-1].endswith("s2")
+
+    # Avec avec_second_avis=True : second-avis tourne bien avant reviewer.
+    journal_ok = _jouer_story_chain(
+        {
+            "dev-story": [dev],
+            "second-avis": [avis],
+            "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+        },
+        {"avec_second_avis": True},
+    )
+    assert any(j.startswith("second-avis:") for j in journal_ok)
     assert "aucun Important restant" in journal_ok[-1]
 
 
 def test_story_chain_max_passes_zero_lance_quand_meme_une_passe():
     """max_passes=0 est borné à 1 : la revue a lieu, et le SHA final est celui du reviewer, pas celui de dev."""
     dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
-    avis = {"constats": ["c1"]}
     journal = _jouer_story_chain(
         {
             "dev-story": [dev],
-            "second-avis": [avis],
             "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
         },
         {"max_passes": 0},
