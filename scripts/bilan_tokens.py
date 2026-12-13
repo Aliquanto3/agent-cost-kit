@@ -34,11 +34,8 @@ Deux modes :
   ``sessions`` (identifiant de session → blocs de tokens par modèle, mêmes champs que ``modeles``) : à la
   fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
   l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées.
-  Un bilan sans ``sessions`` (bilan antérieur) est fusionné tel quel, avec un avertissement. Chaque bilan porte une clé
-  ``sessions`` (identifiant de session → blocs de tokens par modèle, mêmes champs que ``modeles``) : à la
-  fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
-  l'ordre des arguments), et la sortie signale le nombre de sessions en double et les machines concernées.
-  Un bilan sans ``sessions`` (avant cette clé) est fusionné tel quel, avec un avertissement.
+  Un bilan sans ``sessions`` (bilan antérieur) ou avec une clé ``sessions`` vide est fusionné tel quel
+  (somme de ``modeles``), avec un avertissement « dédoublonnage impossible ».
 
 Options de période et de portée : ``--du/--au`` (jours UTC inclus, même mois, exclusif avec ``--mois``) ;
 ``--racine`` répétable (un appel par ``message.id`` sur l'ensemble) ; ``--detail`` et ``--config`` ajoutent le champ
@@ -749,13 +746,17 @@ def commande_fusion(options) -> int:
     distincts = sorted({d for d in dossiers if d})
     mois_unique = next(iter(mois))
     vus: set[str] = set()
+    premiere_machine: dict[str, str] = {}
+    modeles_vus: dict[str, set[str]] = {}
     sessions_par_machine: list[set[str]] = []
     blocs_par_machine: list[list[dict]] = []
     for b in bilans:
         normaliser_inconnus(b["modeles"])
         sessions = b.get("sessions")
-        if sessions is None:
-            print(f"Avertissement : dédoublonnage impossible pour {b['machine']} (JSON sans clé sessions).", file=sys.stderr)
+        if not sessions:
+            # Clé absente (bilan antérieur) ou vide : aucun identifiant de session, on somme ``modeles`` tel quel.
+            raison = "JSON sans clé sessions" if sessions is None else "clé sessions vide"
+            print(f"Avertissement : dédoublonnage impossible pour {b['machine']} ({raison}).", file=sys.stderr)
             sessions_par_machine.append(set())
             blocs_par_machine.append(b["modeles"])
             continue
@@ -763,8 +764,18 @@ def commande_fusion(options) -> int:
             normaliser_inconnus(blocs)
         ids = set(sessions)
         sessions_par_machine.append(ids)
-        # Une session déjà vue sur une machine précédente n'est comptée que sur la première (ordre des arguments).
+        # Une session déjà vue sur une machine précédente n'est comptée que sur la première (ordre des arguments) ;
+        # si les copies divergent (synchronisation partielle), les modèles absents de la première copie sont signalés.
+        for sid in ids & vus:
+            divergence = sorted({m["modele"] for m in sessions[sid]} - modeles_vus[sid])
+            if divergence:
+                print(f"Avertissement : session {sid} déjà comptée sur {premiere_machine[sid]} ; "
+                      f"modèles ignorés sur {b['machine']} : {', '.join(divergence)}.", file=sys.stderr)
         contribution = [m for sid, blocs in sessions.items() if sid not in vus for m in blocs]
+        for sid, blocs in sessions.items():
+            if sid not in vus:
+                premiere_machine[sid] = b["machine"]
+                modeles_vus[sid] = {m["modele"] for m in blocs}
         vus |= ids
         # Blocs hors sessions (Codex, OpenCode) : ils passent à côté du dédoublonnage.
         contribution.extend(m for m in b["modeles"] if m.get("source") in mcx.SOURCES_BLOCS)

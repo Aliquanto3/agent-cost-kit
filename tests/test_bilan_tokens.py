@@ -239,6 +239,63 @@ def test_fusion_avertissement_sans_cle_sessions(racine, tmp_path, capsys):
     assert opus["appels"] == opus_seul["appels"]  # le bilan sans sessions n'ajoute que ses blocs vides
 
 
+def test_fusion_sessions_vide_se_rabat_sur_modeles(racine, tmp_path, capsys):
+    """Clé ``sessions`` présente mais vide : comme un bilan antérieur, on somme ``modeles`` avec un avertissement."""
+    racine_, depot_a, depot_b = racine
+    out1, out2, out_fusion = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "fusion"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc1", out=out1, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_b, racine=racine_, machine="pc2", out=out2, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    j1, j2 = out1 / "2026-10-pc1.json", out2 / "2026-10-pc2.json"
+    seul1, seul2 = json.loads(j1.read_text(encoding="utf-8")), json.loads(j2.read_text(encoding="utf-8"))
+    vide = dict(seul1, sessions={})
+    j1_vide = tmp_path / "2026-10-pc1-vide.json"
+    j1_vide.write_text(json.dumps(vide), encoding="utf-8")
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1_vide), str(j2)], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "dédoublonnage impossible pour pc1" in sortie.err
+    assert "clé sessions vide" in sortie.err
+    assert "en double" not in sortie.out
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    fusionnes = {m["modele"]: m for m in consolide["modeles"]}
+    # Aucun token de pc1 n'a disparu : le consolidé est la somme des ``modeles`` des deux bilans.
+    noms = {m["modele"] for m in seul1["modeles"]} | {m["modele"] for m in seul2["modeles"]}
+    assert set(fusionnes) == noms
+    for nom in noms:
+        b1 = next((m for m in seul1["modeles"] if m["modele"] == nom), None)
+        b2 = next((m for m in seul2["modeles"] if m["modele"] == nom), None)
+        assert fusionnes[nom]["appels"] == (b1["appels"] if b1 else 0) + (b2["appels"] if b2 else 0)
+        assert fusionnes[nom]["entree"] == (b1["entree"] if b1 else 0) + (b2["entree"] if b2 else 0)
+
+
+def test_fusion_session_commune_modeles_divergents_signales(racine, tmp_path, capsys):
+    """Session commune avec des modèles différents (sync partiel) : la première machine gagne, les modèles ignorés sont signalés."""
+    racine_, depot_a, depot_b = racine
+    out1, out2, out_fusion = tmp_path / "a", tmp_path / "b", tmp_path / "fusion"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="a", out=out1, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_b, racine=racine_, machine="b", out=out2, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    j1, j2 = out1 / "2026-10-a.json", out2 / "2026-10-b.json"
+    seul = json.loads(j1.read_text(encoding="utf-8"))
+    # b n'a reçu qu'une copie partielle de session1 : elle n'y contient que haiku.
+    jb = json.loads(j2.read_text(encoding="utf-8"))
+    haiku = [m for m in jb["modeles"] if m["modele"] == "claude-haiku-5-5"]
+    jb["sessions"] = {"session1": haiku}
+    jb["modeles"] = haiku
+    j2_div = tmp_path / "2026-10-b-div.json"
+    j2_div.write_text(json.dumps(jb), encoding="utf-8")
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1), str(j2_div)], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "1 session en double (a, b)" in sortie.out
+    assert "session1" in sortie.err and "claude-haiku-5-5" in sortie.err and "b" in sortie.err
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    modeles = {m["modele"]: m for m in consolide["modeles"]}
+    # La session commune n'est comptée que sur la première machine (a) : haiku de b est ignoré, mais signalé.
+    assert set(modeles) == {m["modele"] for m in seul["modeles"]}
+    for nom, m in modeles.items():
+        assert m["appels"] == next(x for x in seul["modeles"] if x["modele"] == nom)["appels"]
+
+
 def test_collecte_ecrit_la_cle_sessions(racine, tmp_path):
     """La clé ``sessions`` du JSON : identifiant de session → blocs par modèle, mêmes champs que ``modeles``."""
     racine_, depot_a, _ = racine
