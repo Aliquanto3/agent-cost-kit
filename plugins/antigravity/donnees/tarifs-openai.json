@@ -1,0 +1,19 @@
+{
+  "source": "https://developers.openai.com/docs/models/gpt-6-luna",
+  "verifie_le": "2026-12-10",
+  "unite": "USD par million de tokens",
+  "note": "Grille des sessions Codex (scripts/mesure_codex.py), séparée des tarifs Anthropic et Mistral. Mappage exact de l'identifiant de modèle écrit dans les journaux Codex : pas de préfixe, pas de famille ; un modèle absent a un coût indisponible. Prix API standard : entree (input non caché), entree_cache (input lu depuis le cache), ecriture_cache (1,25 x entree), sortie (output, raisonnement compris). Hypothèse : cache_write_input_tokens est compris dans input_tokens comme cached_input_tokens (toujours 0 observé, non vérifiable), donc entree = input - cache lu - cache écrit. 'long_contexte' : une requête de plus de 'seuil_tokens_entree' tokens d'entrée (cache compris) paie entrée, écriture et lecture du cache x 'facteur_entree' et la sortie x 'facteur_sortie', pour toute la requête. Non couverts (invisibles dans les journaux) : traitement régional (+10 %), Batch, Flex, fast mode. Le résultat est un équivalent aux tarifs API OpenAI publics, pas le montant facturé par l'abonnement Codex.",
+  "modeles": {
+    "gpt-6-luna": {
+      "entree": 0.1,
+      "entree_cache": 0.01,
+      "ecriture_cache": 0.125,
+      "sortie": 0.5,
+      "long_contexte": {
+        "seuil_tokens_entree": 272000,
+        "facteur_entree": 2,
+        "facteur_sortie": 1.5
+      }
+    }
+  }
+}

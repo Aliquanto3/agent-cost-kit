@@ -42,6 +42,11 @@ UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python
 SOURCE = "codex"
 LIBELLE_COUT = "équivalent aux tarifs API OpenAI publics, pas le montant facturé par l'abonnement Codex"
 GRILLE = Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "tarifs-openai.json"
+# Script aussi copié dans plugins/antigravity/scripts/ : hors dépôt, repli sur le donnees/ embarqué du plugin.
+if not GRILLE.is_file():
+    _EMBARQUE = Path(__file__).resolve().parent.parent / "donnees" / "tarifs-openai.json"
+    if _EMBARQUE.is_file():
+        GRILLE = _EMBARQUE
 MODELE_INCONNU = "inconnu"
 PORTEE_COMPTEURS = ("doublons_ignores, anomalies et versions_cli portent sur tous les journaux lus, pas seulement la "
                     "période ; sessions et appels, sur la période.")

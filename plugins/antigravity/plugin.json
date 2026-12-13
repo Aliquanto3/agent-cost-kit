@@ -1,0 +1,15 @@
+{
+  "name": "agent-cost-kit",
+  "displayName": "Agent Cost Kit",
+  "version": "0.27.0",
+  "description": "Développement par agents à coût maîtrisé sur Antigravity : 4 sous-agents sans imbrication (dev-story, second-avis, reviewer, lookup), voie légère (REVIEW.md, orienter, audit-derive), workflow de story sans surcoût d'orchestration et mesure locale des coûts.",
+  "author": {
+    "name": "Anaël Yahi"
+  },
+  "repository": "https://github.com/Aliquanto3/agent-cost-kit",
+  "suggestedPrompts": [
+    "Oriente-moi sur ce dépôt (voie légère, fiche courte ou audit de dérive)",
+    "Mesure le coût réel de mes sessions Antigravity sur ce projet",
+    "Lance le workflow complet dev-story -> second-avis -> reviewer sur la story courante"
+  ]
+}
