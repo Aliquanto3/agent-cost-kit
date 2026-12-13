@@ -37,7 +37,7 @@ AGENTS_AG: dict[str, dict] = {
     "second-avis": {
         "description": (
             "Relecture adversariale en lecture seule d'un diff de story (désactivé par défaut sous Antigravity, "
-            "exception provisoire : flash_lite 0/15 et flash plus cher que reviewer en Neon Medium, ce qui ne prouve rien contre le rôle). "
+            "exception provisoire : flash_lite 0/15 et flash au moins aussi cher que reviewer en Neon Medium, ce qui ne prouve rien contre le rôle). "
             "Ne corrige rien."
         ),
         "tools": ["read_file", "run_command"],
@@ -65,6 +65,7 @@ REMPLACEMENTS_CORPS_AGENT = (
     ("Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.",
      "N'invoque aucun sous-agent ni workflow : applique les méthodes demandées directement ou signale-le dans ton rapport."),
     (" : au-delà, le prix de Haiku est multiplié par 5.", " pour garder le contexte et le coût maîtrisés."),
+    ("(second-avis, puis reviewer)", "(reviewer ; second-avis optionnel sous Antigravity, désactivé par défaut, provisoire)"),
 )
 
 REMPLACEMENTS_SKILL = (
@@ -74,9 +75,10 @@ REMPLACEMENTS_SKILL = (
     ("/agent-cost-kit:orienter", "le skill `orienter`"),
     ("`agent-cost-kit:lookup` (Haiku)", "`lookup` (`Model=\"flash_lite\"`)"),
     ("`dev-story` (Sonnet) → `second-avis` (Haiku) → `reviewer` (Opus)",
-     "`dev-story` (`flash`) → `second-avis` (`flash`) → `reviewer` (`inherit`)"),
+     "`dev-story` (`flash`) → `reviewer` (`inherit`) ; `second-avis` (`flash`) optionnel sous Antigravity, désactivé par défaut, provisoire"),
     ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé)",
      "`dev-story` (`flash` ; `inherit` seulement pour un contrat transverse critique ou un risque élevé)"),
+    ("→ `second-avis` → `reviewer`.", "→ `reviewer` (`second-avis` optionnel sous Antigravity, désactivé par défaut, provisoire)."),
     ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`modeles/REVIEW.md` (ou `$PLUGIN_ROOT/modeles/REVIEW.md`)"),
     ("`.claude/cost-kit/`", "`.agents/cost-kit/` ou `.claude/cost-kit/`"),
     ("sinon `Glob` et `Grep`", "sinon `run_command` / `read_file`"),
@@ -118,7 +120,7 @@ def _generer_plugin_json() -> str:
         "suggestedPrompts": [
             "Oriente-moi sur ce dépôt (voie légère, fiche courte ou audit de dérive)",
             "Mesure le coût réel de mes sessions Antigravity sur ce projet",
-            "Lance le workflow complet dev-story -> second-avis -> reviewer sur la story courante",
+            "Lance le workflow de story dev-story -> reviewer (second-avis optionnel) sur la story courante",
         ],
     }
     return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
@@ -177,12 +179,12 @@ def _generer_skill_story_workflow() -> str:
         "---\n"
         "name: story-workflow\n"
         "description: >-\n"
-        "  Enchaîne une story complète (dev-story -> second-avis -> reviewer) via run_workflow en Python "
+        "  Enchaîne une story complète (dev-story -> reviewer ; second-avis optionnel sous Antigravity, désactivé par défaut, provisoire) via run_workflow en Python "
         "(0 token d'orchestration LLM, un seul réveil de la session principale). À utiliser dès qu'une story "
         "est cadrée et prête à être développée dans un worktree hors dépôt.\n"
         "---\n\n"
         "# Enchaînement de story via `run_workflow`\n\n"
-        "Exécute la chaîne complète `dev-story` → `second-avis` → `reviewer` sans faire grossir le contexte de la session principale.\n\n"
+        "Exécute la chaîne `dev-story` → `reviewer` (`second-avis` optionnel sous Antigravity, désactivé par défaut, provisoire) sans faire grossir le contexte de la session principale.\n\n"
         "## Prérequis\n\n"
         "1. Crée (ou vérifie) un worktree Git **hors du dépôt** (ex. `../wt-<story>`) sur une branche dédiée : "
         "sous Windows, un dossier `_worktrees/` non suivi à l'intérieur du dépôt casse les modes `workspace=\"branch\"` et `\"share\"`.\n"
@@ -202,7 +204,7 @@ def _generer_skill_story_workflow() -> str:
         "```\n\n"
         "- `dev_model` vaut `\"flash\"` par défaut (aucune mesure de dev-story sous Google) ; `\"inherit\"` reste possible.\n"
         "- Garde `reviewer_model` à `\"inherit\"` : **Neon Medium** est le défaut provisoire (6/6 sur 2 fiches de `frugal-9-3`, mais 0/9 sur `usine-6-11`), **Carbon Medium** pour les stories à risque (jamais `\"pro\"`, qui bascule sur Hydrogen `xhigh`).\n"
-        "- `avec_second_avis` (booléen JSON strict : `\"false\"` ou `\"true\"` entre guillemets est refusé) est `false` par défaut sous Antigravity : exception propre à Antigravity et provisoire, justifiée par `flash_lite` 0/15 et le coût de `flash` (0,82–1,19 $, plus que `reviewer` Neon Medium), pas par une preuve contre le rôle. Passe-le à `true` pour une passe `second-avis` ; sous Claude Code, le second avis n'est jamais sauté.\n"
+        "- `avec_second_avis` (booléen JSON strict : `\"false\"` ou `\"true\"` entre guillemets est refusé) est `false` par défaut sous Antigravity : exception propre à Antigravity et provisoire, justifiée par `flash_lite` 0/15 et le coût de `flash` (0,82–1,19 $ par revue, au moins autant que `reviewer` Neon Medium : 0,82 $ et 0,47 $), pas par une preuve contre le rôle. Passe-le à `true` pour une passe `second-avis` ; sous Claude Code, le second avis n'est jamais sauté.\n"
         "- Intègre ensuite la branche validée dans la session principale après avoir vérifié le rapport retourné.\n"
     )
 
@@ -212,11 +214,11 @@ def _generer_rules_agents_md() -> str:
         "# Agent Cost Kit — règles Antigravity (voie légère + maîtrise des coûts)\n\n"
         "## Voie légère et contre-revue\n"
         "- **Lire `REVIEW.md` en priorité** : si `REVIEW.md` existe à la racine du dépôt, le lire avant toute analyse, spec ou revue de code et vérifier chacun de ses points.\n"
-        "- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `second-avis` -> `reviewer` ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.\n"
+        "- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `reviewer` (`second-avis` optionnel sous Antigravity, désactivé par défaut, provisoire) ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.\n"
         "- **Contre-revue froide** : vérifier les points d'accroche partagés, la concurrence/verrous, les tests exclus de la boucle rapide (`@pytest.mark.slow`, E2E) et l'hygiène des tests (pas de mocks de modules internes, pas d'oracle qui recalcule la formule du code). Séparer `Important`, `Nit` et `Pre-existing` avec preuves (`chemin:ligne`).\n\n"
         "## Routage des modèles, paliers et coûts (Antigravity)\n"
-        "- **Paliers mesurés (bancs 2026-12)** : `lookup` -> `Model=\"flash_lite\"` (médiane 0,0057 $/question, `bancs/README.md` §3) ; `dev-story` -> `Model=\"flash\"` par défaut (aucune mesure de dev-story sous Google), `Model=\"inherit\"` possible ; `reviewer` -> **`Model=\"inherit\"`** sur **Neon Medium**, défaut provisoire (0,47–0,82 $ ; 6/6 sur 2 fiches de `frugal-9-3` mais 0/9 sur `usine-6-11`), **Carbon Medium** pour les stories à risque (2,00–2,98 $ ; observation d'un essai : 3 revues ont vidé le quota 5 h Google AI Pro).\n"
-        "- **`second-avis` désactivé par défaut sous Antigravity (exception propre à Antigravity, provisoire)** : `flash_lite` trouve 0/15 en contre-revue et `flash` (Hydrogen `high`) coûte 0,82–1,19 $, plus cher que `reviewer` en Neon Medium ; Neon Medium trouve aussi 0/9 sur `usine-6-11`. Ce n'est pas une preuve contre le rôle : ne pas lancer `second-avis` sur `flash` par défaut, à revoir avec de nouvelles mesures. Sous Claude Code, la règle « ne jamais sauter le second avis » ne change pas.\n"
+        "- **Paliers mesurés (bancs 2026-12)** : `lookup` -> `Model=\"flash_lite\"` (médiane 0,0057 $/question, `bancs/README.md` §3) ; `dev-story` -> `Model=\"flash\"` par défaut (aucune mesure de dev-story sous Google), `Model=\"inherit\"` possible ; `reviewer` -> **`Model=\"inherit\"`** sur **Neon Medium**, défaut provisoire (0,47–0,82 $ par revue ; 6/6 sur 2 fiches de `frugal-9-3` mais 0/9 sur `usine-6-11`), **Carbon Medium** pour les stories à risque (2,00–2,98 $ par revue ; observation d'un essai : 3 revues ont vidé le quota 5 h Google AI Pro).\n"
+        "- **`second-avis` désactivé par défaut sous Antigravity (exception propre à Antigravity, provisoire)** : `flash_lite` trouve 0/15 en contre-revue et `flash` (Hydrogen `high`) coûte 0,82–1,19 $ par revue, au moins autant que `reviewer` en Neon Medium (0,82 $ sur `usine-6-11`, 0,47 $ sur `frugal-9-3`) ; Neon Medium trouve aussi 0/9 sur `usine-6-11`. Ce n'est pas une preuve contre le rôle : ne pas lancer `second-avis` sur `flash` par défaut, à revoir avec de nouvelles mesures. Sous Claude Code, la règle « ne jamais sauter le second avis » ne change pas.\n"
         "- **Ne pas utiliser `Model=\"pro\"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion.\n"
         "- **Ne pas changer de modèle en cours de session** : un changement de modèle invalide 100 % du cache de la conversation.\n"
         "- **Pas d'imbrication** : un sous-agent ne lance jamais de sous-agent (verrouillé par ses `tools:`).\n"
@@ -389,7 +391,7 @@ if __name__ == "__main__":
 
 
 def _generer_workflow_story_chain() -> str:
-    return '''"""Workflow Antigravity (run_workflow) : chaîne complète dev-story -> second-avis -> reviewer.
+    return '''"""Workflow Antigravity (run_workflow) : chaîne dev-story -> reviewer (second-avis optionnel sous Antigravity, désactivé par défaut, provisoire).
 
 Orchestration en Python pur (0 token LLM de coordination, un seul réveil du parent).
 Args attendus :

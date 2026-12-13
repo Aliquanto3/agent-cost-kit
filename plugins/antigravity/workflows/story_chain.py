@@ -1,4 +1,4 @@
-"""Workflow Antigravity (run_workflow) : chaîne complète dev-story -> second-avis -> reviewer.
+"""Workflow Antigravity (run_workflow) : chaîne dev-story -> reviewer (second-avis optionnel sous Antigravity, désactivé par défaut, provisoire).
 
 Orchestration en Python pur (0 token LLM de coordination, un seul réveil du parent).
 Args attendus :

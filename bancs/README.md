@@ -43,7 +43,7 @@ Worktree : <chemin>. Diff à relire : git diff <base>..HEAD." \
 - Référence d'octobre 2026, sur 10 stories : Opus 11 défauts certains (0,63 $ par story), Sonnet 1 (0,27 $), Haiku 2 plus des constats propres (0,03 $). Aucun relecteur n'a tout trouvé.
 
 - Référence du 2026-11-10 (Claude Code 2.1.322, 5 stories du corpus, 3 essais par cellule, 8 défauts medium ou plus signalés au moins deux fois) : Opus 5.5 `medium` 13 détections sur 24 (0,65 $ par revue), Fable 5.2 `low` 18 sur 24 (1,17 $), Fable 5.2 `medium` 20 sur 24 (1,36 $). Regroupement des signalements fait à la main, fiches non encore validées.
-- Référence Antigravity 2.0 des 2026-12-10 et 2026-12-13 (`bancs/banc_contre_revue_antigravity.py`, `usine-6-11` [3 fiches] et `frugal-9-3` [2 fiches], 3 essais par cellule, 27 essais Google valides ; cellules Claude Sonnet/Opus reportées faute de quota hebdomadaire tiers) :
+- Référence Antigravity 2.0 des 2026-12-10 et 2026-12-13 (`bancs/banc_contre_revue_antigravity.py`, `usine-6-11` [3 fiches] et `frugal-9-3` [2 fiches], 3 essais par cellule, 27 essais Google valides [9 cellules × 3, hors Carbon sur `frugal-9-3`] ; cellules Claude Sonnet/Opus reportées faute de quota hebdomadaire tiers) :
   - `gemini-3.5-flash-lite` (`flash_lite`) : 0/9 sur `usine-6-11` (0,025 $), 0/6 sur `frugal-9-3` (0,031 $) — disqualifié en revue, réservé à `lookup` ;
   - `gemini-4-hydrogen-medium` : 0/9 sur `usine-6-11` (0,277 $), 3/6 sur `frugal-9-3` (`f12` 3/3, 0,320 $) ;
   - `gemini-4-hydrogen-tiered-high` (`flash`) : 0/9 sur `usine-6-11` (0,821 $), 5/6 sur `frugal-9-3` (`f11` 2/3, `f12` 3/3, 1,194 $) — dominé par Neon Medium en coût et détection ;

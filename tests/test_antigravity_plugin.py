@@ -355,3 +355,21 @@ def test_cout_live_echoue_ouvert_sur_compteur_non_entier(tmp_path):
         input=json.dumps(payload), capture_output=True, text=True, check=True,
     )
     assert json.loads(r.stdout) == {}
+
+
+def test_exception_second_avis_dite_partout_ou_la_chaine_est_decrite():
+    """Toute description de la chaîne sous Antigravity dit l'exception provisoire du second avis."""
+    exception = "optionnel sous Antigravity, désactivé par défaut, provisoire"
+    for rel in (
+        "skills/orienter/SKILL.md",
+        "skills/story-workflow/SKILL.md",
+        "rules/AGENTS.md",
+        "agents/dev-story.md",
+        "workflows/story_chain.py",
+    ):
+        texte = (CIBLE / rel).read_text(encoding="utf-8")
+        assert exception in texte, f"exception du second avis absente de {rel}"
+        assert "-> second-avis -> reviewer" not in texte and "→ `second-avis` → `reviewer`" not in texte, rel
+    assert "Sous Claude Code, la règle « ne jamais sauter le second avis » ne change pas." in (
+        CIBLE / "rules" / "AGENTS.md"
+    ).read_text(encoding="utf-8")
