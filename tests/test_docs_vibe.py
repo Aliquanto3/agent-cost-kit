@@ -103,3 +103,12 @@ def test_modele_run_autonome_politique_headless():
     for terme in ("--auto-approve", "--max-price", "--time-limit", "AGENT_COST_KIT_HOME", "clone dédié"):
         assert terme in section, f"{terme} absent de la section Vibe de run-autonome.md"
     assert "ne fusionne pas" in section, "l'interdiction de fusionner est absente"
+    assert "gh pr merge" in section and "--a-sec" in section, "fusion non explicitement interdite"
+    blocs = section.split("```")[1::2]
+    assert len(blocs) == 2, "lancement attendu en Git Bash et en PowerShell"
+    for bloc in blocs:
+        commande = next(l for l in bloc.splitlines() if " vibe " in l)
+        for option in ("--auto-approve", "--max-price 15", "--time-limit", "AGENT_COST_KIT_HOME"):
+            assert option in commande, f"{option} absent de la commande de lancement"
+        assert "fetch origin" in bloc and "origin/master" in bloc
+    assert "$env:AGENT_COST_KIT_HOME" in blocs[1]

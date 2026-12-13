@@ -121,7 +121,9 @@ def test_skills_run_autonome_garde_fous_des_docs():
     assert "simulation" in corps_men.lower()  # simulation par défaut
 
 
-LECTURE_SHELL = re.compile(r"(?:\bcat|Get-Content|\btype)\s+\S*chemins\.toml", re.IGNORECASE)
+LECTURE_SHELL = re.compile(
+    r"(?:\bcat|Get-Content|\btype|\bgc|\brg|\bgrep|Select-String|\bhead|\btail|\bsed)\b[^`\n]*chemins\.toml", re.IGNORECASE
+)
 
 
 def test_chemins_toml_lu_par_read_file_jamais_par_le_shell():
@@ -135,4 +137,5 @@ def test_chemins_toml_lu_par_read_file_jamais_par_le_shell():
         assert "read_file" in texte, f"{nom} : chemins.toml sans read_file"
         assert not LECTURE_SHELL.search(texte), f"{nom} : lecture shell de chemins.toml"
         assert "~/.vibe/logs" in texte, f"{nom} : interdiction du shell sur ~/.vibe/logs absente"
+        assert 'echo "$AGENT_COST_KIT_HOME"' in texte, f"{nom} : lecture de la variable non décrite"
     assert len(citent) == 7, citent
