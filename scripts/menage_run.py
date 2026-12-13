@@ -10,7 +10,10 @@ branches si gh est indisponible, un worktree avec des fichiers ignorés non rég
 une activité (commit ou reflog) de moins de `--age-min-heures`.
 
 Usage : python scripts/menage_run.py [--depot DOSSIER] [--distant-nom origin] [--branche-defaut main]
-        [--age-min-heures 24] [--fetch] [--appliquer] [--distant] [--json]
+        [--age-min-heures 24] [--fetch] [--appliquer] [--distant] [--json] [--liste]
+
+`--liste` : inventaire en lecture seule (un tableau Markdown, une ligne par worktree et par branche locale ;
+refusé avec `--appliquer` ou `--fetch`).
 
 Code de retour : 0 si tout va bien, 1 si une suppression a échoué, 2 en cas d'erreur d'usage.
 """
@@ -27,7 +30,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 Git = Callable[[list[str]], tuple[int, str]]
@@ -284,6 +287,81 @@ def analyser_branche(ctx: Ctx, nom: str, sha: str, locale: bool) -> dict:
     return {**r, "action": "supprimer", "motif": motif}
 
 
+def pr_de(ctx: Ctx, branche: str | None) -> str | None:
+    """« #n ouverte » / « #n fusionnée » de la PR portée par la branche, sinon None."""
+    etats = {"OPEN": "ouverte", "MERGED": "fusionnée", "CLOSED": "fermée"}
+    for pr in ctx.prs or []:
+        if branche and pr.get("headRefName") == branche and not pr.get("isCrossRepository"):
+            return f"#{pr['number']} {etats.get(pr.get('state'), pr.get('state') or '')}".rstrip()
+    return None
+
+
+def derniere_activite(ctx: Ctx, tete: str, reflog: float | None, cwd: str | Path | None = None) -> float | None:
+    """Timestamp le plus récent entre le commit de tête et la dernière entrée du reflog."""
+    ts = []
+    code, sortie = ctx.g(["log", "-1", "--format=%ct", tete], cwd)
+    if code == 0 and sortie.strip().isdigit():
+        ts.append(float(sortie.strip()))
+    if reflog is not None:
+        ts.append(reflog)
+    return max(ts) if ts else None
+
+
+def fmt_date(ts: float | None) -> str:
+    """Date UTC lisible, « — » si inconnue."""
+    if ts is None:
+        return "—"
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def inventaire(ctx: Ctx, plan: dict) -> list[dict]:
+    """Lignes d'inventaire en lecture seule : une par worktree, une par branche locale (défaut comprise)."""
+    lignes = []
+    for w in plan["worktrees"]:
+        lignes.append({
+            "type": "worktree", "nom": w["chemin"], "sha": w["sha"],
+            "activite": fmt_date(derniere_activite(ctx, "HEAD", horodatage_reflog(ctx, "HEAD", w["chemin"]),
+                                                    w["chemin"])),
+            "pr": pr_de(ctx, w["branche"]),
+            "verdict": "retirable" if w["action"] in ("retirer", "prune") else "gardé",
+            "raison": w["motif"],
+        })
+    for b in plan["locales"]:
+        lignes.append({
+            "type": "branche", "nom": b["nom"], "sha": b["sha"],
+            "activite": fmt_date(derniere_activite(ctx, b["tete"], horodatage_reflog(ctx, f"refs/heads/{b['nom']}"))),
+            "pr": pr_de(ctx, b["nom"]),
+            "verdict": "retirable" if b["action"] == "supprimer" else "gardé",
+            "raison": b["motif"],
+        })
+    # La branche par défaut n'est pas dans le plan : elle est toujours gardée.
+    for n, s in lister_refs(ctx, "refs/heads/"):
+        if n == ctx.defaut:
+            b = analyser_branche(ctx, n, s, True)
+            lignes.insert(len(plan["worktrees"]),
+                         {"type": "branche", "nom": b["nom"], "sha": b["sha"],
+                          "activite": fmt_date(derniere_activite(ctx, b["tete"],
+                                                                  horodatage_reflog(ctx, f"refs/heads/{n}"))),
+                          "pr": pr_de(ctx, n), "verdict": "gardé", "raison": b["motif"]})
+    return lignes
+
+
+def rapport_liste(ctx: Ctx, lignes: list[dict]) -> str:
+    """Tableau Markdown de l'inventaire (lecture seule)."""
+    def cellule(texte: str) -> str:
+        return texte.replace("|", "\\|") if texte else "—"
+
+    L = [f"# Inventaire (lecture seule) : référence `{ctx.ref}`", "",
+         "| Type | Nom | Tête | Dernière activité | PR | Verdict | Raison |",
+         "|---|---|---|---|---|---|---|"]
+    for l in lignes:
+        L.append(f"| {l['type']} | `{cellule(l['nom'])}` | `{l['sha']}` | {cellule(l['activite'])} | "
+                 f"{cellule(l['pr'] or '')} | {l['verdict']} | {cellule(l['raison'])} |")
+    L += ["", "Lecture seule : rien n'a été modifié. Sans `--liste` : le plan de ménage ; "
+               "avec `--appliquer` : son exécution."]
+    return "\n".join(L) + "\n"
+
+
 def lister_refs(ctx: Ctx, prefixe: str) -> list[tuple[str, str]]:
     code, sortie = ctx.g(["for-each-ref", "--format=%(refname)%09%(objectname)", prefixe])
     refs = []
@@ -416,7 +494,12 @@ def construire(argv: list[str] | None, git: Git, gh: Gh, vivant: Vivant, mainten
     p.add_argument("--appliquer", action="store_true")
     p.add_argument("--distant", action="store_true", help="avec --appliquer : supprime aussi les branches distantes")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--liste", action="store_true", help="inventaire en lecture seule (refusé avec --appliquer ou --fetch)")
     o = p.parse_args(argv)
+    if o.liste and o.appliquer:
+        raise ErreurUsage("--liste est un inventaire en lecture seule : refusé avec --appliquer")
+    if o.liste and o.fetch:
+        raise ErreurUsage("--liste est un inventaire en lecture seule : refusé avec --fetch (aucun fetch)")
     depot = o.depot.resolve()
     if git(["-C", str(depot), "rev-parse", "--git-dir"])[0] != 0:
         raise ErreurUsage(f"{depot} n'est pas un dépôt git")
@@ -441,6 +524,13 @@ def main(argv: list[str] | None = None, git: Git = git_reel, gh: Gh = gh_reel, v
     try:
         o, ctx = construire(argv, git, gh, vivant, maintenant())
         plan = analyser(ctx)
+        if o.liste:
+            lignes = inventaire(ctx, plan)
+            if o.json:
+                print(json.dumps({"reference": ctx.ref, "inventaire": lignes}, ensure_ascii=False))
+            else:
+                print(rapport_liste(ctx, lignes), end="")
+            return 0
         res = appliquer(ctx, plan, o.distant) if o.appliquer else None
     except ErreurUsage as erreur:
         print(f"Erreur : {erreur}", file=sys.stderr)
