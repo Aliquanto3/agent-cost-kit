@@ -118,7 +118,7 @@ Fourchette : 8 à 16 $ selon la part d'entrée relue en cache. **Plafond propos�
 
 ## Duel optionnel 5 — le second avis corrige (hypothèse, hors devis)
 
-Piste relevée par Vibe le 2026-12-13 sur la PR #67 (story de 3 fichiers au plus) : le second avis (flash) avait trouvé seul les deux défauts réels pour moins cher que la revue, le reviewer servant surtout à corriger. Hypothèse : sur ce format de story, faire porter les corrections au second avis et garder le grand modèle pour l'arbitrage final seulement.
+Piste relevée par Vibe le 2026-12-12 sur la PR #67 (story de 3 fichiers au plus) : le second avis (flash) avait trouvé seul les deux défauts réels pour moins cher que la revue, le reviewer servant surtout à corriger. Hypothèse : sur ce format de story, faire porter les corrections au second avis et garder le grand modèle pour l'arbitrage final seulement.
 
 - **Variante** : `second-avis` sur `cost-kit-avis` avec outils d'édition, qui corrige ses constats medium ou plus, puis `reviewer` (`cost-kit-review`) en lecture seule, qui arbitre : accepte, rejette ou signale. L'agent de la variante n'existe que pour le banc (TOML posé dans un `VIBE_HOME` temporaire), jamais livré par le kit.
 - **Titulaire** : la chaîne courante (second avis en lecture seule, reviewer qui corrige).
