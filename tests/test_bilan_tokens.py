@@ -160,31 +160,248 @@ def test_langues_demandees():
         bt.langues_demandees("fr,it")
 
 
-def test_fusion_somme_deux_machines(racine, tmp_path):
-    racine_, depot_a, _ = racine
+def test_fusion_somme_deux_machines(racine, tmp_path, capsys):
+    """Deux machines sans session commune : les totaux sont la somme des deux, comme avant."""
+    racine_, depot_a, depot_b = racine
     out1, out2, out_fusion = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "fusion"
     bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc1", out=out1, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
-    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc2", out=out2, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_b, racine=racine_, machine="pc2", out=out2, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
     j1, j2 = out1 / "2026-10-pc1.json", out2 / "2026-10-pc2.json"
+    seul1, seul2 = json.loads(j1.read_text(encoding="utf-8")), json.loads(j2.read_text(encoding="utf-8"))
+    assert set(seul1["sessions"]) == {"session1"} and set(seul2["sessions"]) == {"session2"}
 
     options = Namespace(fusionner=[str(j1), str(j2)], out=out_fusion)
     assert bt.commande_fusion(options) == 0
+    assert "en double" not in capsys.readouterr().out
     chemin_json = out_fusion / "2026-10-consolide.json"
     chemin_html = out_fusion / "2026-10-consolide.html"
     assert chemin_json.exists() and chemin_html.exists()
     consolide = json.loads(chemin_json.read_text(encoding="utf-8"))
     assert consolide["machines"] == ["pc1", "pc2"]
-    opus = next(m for m in consolide["modeles"] if m["modele"] == "claude-opus-5-5")
-    seul = json.loads(j1.read_text(encoding="utf-8"))
-    opus_seul = next(m for m in seul["modeles"] if m["modele"] == "claude-opus-5-5")
-    assert opus["appels"] == 2 * opus_seul["appels"]
-    assert opus["entree"] == 2 * opus_seul["entree"]
-    assert opus["cout"]["entree"] == pytest.approx(2 * opus_seul["cout"]["entree"], rel=1e-9)
+    blocs1 = {m["modele"]: m for m in seul1["modeles"]}
+    blocs2 = {m["modele"]: m for m in seul2["modeles"]}
+    fusionnes = {m["modele"]: m for m in consolide["modeles"]}
+    assert set(fusionnes) == set(blocs1) | set(blocs2)
+    for nom in fusionnes:
+        assert fusionnes[nom]["appels"] == blocs1.get(nom, {}).get("appels", 0) + blocs2.get(nom, {}).get("appels", 0)
+        assert fusionnes[nom]["entree"] == blocs1.get(nom, {}).get("entree", 0) + blocs2.get(nom, {}).get("entree", 0)
+    opus, opus_seul = fusionnes["claude-opus-5-5"], blocs1["claude-opus-5-5"]
+    assert opus["appels"] == opus_seul["appels"]
+    assert opus["cout"]["entree"] == pytest.approx(opus_seul["cout"]["entree"], rel=1e-9)
     assert len(consolide["par_machine"]) == 2
 
     html = chemin_html.read_text(encoding="utf-8")
     assert "__BILAN__" not in html
     assert '"machines":["pc1","pc2"]' in html.replace(" ", "")
+
+
+def test_fusion_dedoublonne_une_session_commune(racine, tmp_path, capsys):
+    """Deux PC ayant collecté le même dossier synchronisé : la session commune n'est comptée qu'une fois."""
+    racine_, depot_a, _ = racine
+    out1, out2, out_fusion = tmp_path / "a", tmp_path / "b", tmp_path / "fusion"
+    for machine, out in (("a", out1), ("b", out2)):
+        bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine=machine, out=out, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    j1, j2 = out1 / "2026-10-a.json", out2 / "2026-10-b.json"
+    seul = json.loads(j1.read_text(encoding="utf-8"))
+    assert set(seul["sessions"]) == {"session1"}
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1), str(j2)], out=out_fusion)) == 0
+    assert "1 session en double (a, b)" in capsys.readouterr().out
+
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    opus = next(m for m in consolide["modeles"] if m["modele"] == "claude-opus-5-5")
+    opus_seul = next(m for m in seul["modeles"] if m["modele"] == "claude-opus-5-5")
+    # La session1 de b n'est pas recomptée : les totaux sont ceux d'une seule machine.
+    assert opus["appels"] == opus_seul["appels"]
+    assert opus["entree"] == opus_seul["entree"]
+    assert opus["cout"]["entree"] == pytest.approx(opus_seul["cout"]["entree"], rel=1e-9)
+    sonnet = next(m for m in consolide["modeles"] if m["modele"] == "claude-sonnet-5-5")
+    assert sonnet["appels"] == 1  # le sous-agent de session1, une seule fois
+
+
+def test_fusion_avertissement_sans_cle_sessions(racine, tmp_path, capsys):
+    """Un bilan d'avant la clé ``sessions`` fusionne comme avant, avec un avertissement."""
+    racine_, depot_a, _ = racine
+    out1, out_fusion = tmp_path / "pc1", tmp_path / "fusion"
+    # dossier=None des deux côtés : le bilan « tous les projets » fusionne avec un autre bilan « tous les projets ».
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=None, racine=racine_, machine="pc1", out=out1, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    j1 = out1 / "2026-10-pc1.json"
+    ancien = _bilan_min(tmp_path, "vieux-pc", methode=mc.METHODE_DEFAUT)  # sans clé sessions
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1), ancien], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "dédoublonnage impossible pour vieux-pc" in sortie.err
+    assert "en double" not in sortie.out
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    opus = next(m for m in consolide["modeles"] if m["modele"] == "claude-opus-5-5")
+    seul = json.loads(j1.read_text(encoding="utf-8"))
+    opus_seul = next(m for m in seul["modeles"] if m["modele"] == "claude-opus-5-5")
+    assert opus["appels"] == opus_seul["appels"]  # le bilan sans sessions n'ajoute que ses blocs vides
+
+
+def test_fusion_sessions_vide_se_rabat_sur_modeles(racine, tmp_path, capsys):
+    """Clé ``sessions`` présente mais vide : comme un bilan antérieur, on somme ``modeles`` avec un avertissement."""
+    racine_, depot_a, depot_b = racine
+    out1, out2, out_fusion = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "fusion"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc1", out=out1, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_b, racine=racine_, machine="pc2", out=out2, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    j1, j2 = out1 / "2026-10-pc1.json", out2 / "2026-10-pc2.json"
+    seul1, seul2 = json.loads(j1.read_text(encoding="utf-8")), json.loads(j2.read_text(encoding="utf-8"))
+    vide = dict(seul1, sessions={})
+    j1_vide = tmp_path / "2026-10-pc1-vide.json"
+    j1_vide.write_text(json.dumps(vide), encoding="utf-8")
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1_vide), str(j2)], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "dédoublonnage impossible pour pc1" in sortie.err
+    assert "clé sessions vide" in sortie.err
+    assert "en double" not in sortie.out
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    fusionnes = {m["modele"]: m for m in consolide["modeles"]}
+    # Aucun token de pc1 n'a disparu : le consolidé est la somme des ``modeles`` des deux bilans.
+    noms = {m["modele"] for m in seul1["modeles"]} | {m["modele"] for m in seul2["modeles"]}
+    assert set(fusionnes) == noms
+    for nom in noms:
+        b1 = next((m for m in seul1["modeles"] if m["modele"] == nom), None)
+        b2 = next((m for m in seul2["modeles"] if m["modele"] == nom), None)
+        assert fusionnes[nom]["appels"] == (b1["appels"] if b1 else 0) + (b2["appels"] if b2 else 0)
+        assert fusionnes[nom]["entree"] == (b1["entree"] if b1 else 0) + (b2["entree"] if b2 else 0)
+
+
+def test_fusion_session_commune_modeles_divergents_signales(racine, tmp_path, capsys):
+    """Session commune avec des modèles différents (sync partiel) : la première machine gagne, les modèles ignorés sont signalés."""
+    racine_, depot_a, depot_b = racine
+    out1, out2, out_fusion = tmp_path / "a", tmp_path / "b", tmp_path / "fusion"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="a", out=out1, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_b, racine=racine_, machine="b", out=out2, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    j1, j2 = out1 / "2026-10-a.json", out2 / "2026-10-b.json"
+    seul = json.loads(j1.read_text(encoding="utf-8"))
+    # b n'a reçu qu'une copie partielle de session1 : elle n'y contient que haiku.
+    jb = json.loads(j2.read_text(encoding="utf-8"))
+    haiku = [m for m in jb["modeles"] if m["modele"] == "claude-haiku-5-5"]
+    jb["sessions"] = {"session1": haiku}
+    jb["modeles"] = haiku
+    j2_div = tmp_path / "2026-10-b-div.json"
+    j2_div.write_text(json.dumps(jb), encoding="utf-8")
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1), str(j2_div)], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "1 session en double (a, b)" in sortie.out
+    assert "session1" in sortie.err and "claude-haiku-5-5" in sortie.err and "b" in sortie.err
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    modeles = {m["modele"]: m for m in consolide["modeles"]}
+    # La session commune n'est comptée que sur la première machine (a) : haiku de b est ignoré, mais signalé.
+    assert set(modeles) == {m["modele"] for m in seul["modeles"]}
+    for nom, m in modeles.items():
+        assert m["appels"] == next(x for x in seul["modeles"] if x["modele"] == nom)["appels"]
+
+
+def _bloc(modele: str, appels: int, entree: int) -> dict:
+    """Bloc de tokens d'un modèle, comme ``par_modele`` en écrit (champs lus par ``sommer_blocs``)."""
+    return {"modele": modele, "appels": appels, "entree": entree, "ecrit_5m": 0, "ecrit_1h": 0, "lu": 0,
+            "sortie_declaree": 0, "sortie": 0,
+            "cout": {"entree": entree / 1e6 * 4, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0},
+            "cout_sans_cache": entree / 1e6 * 4, "impact": None}
+
+
+def test_fusion_session_commune_poursuivie_signale_les_appels_ignores(tmp_path, capsys):
+    """Mêmes modèles, mais la copie écartée en a plus (session poursuivie sur l'autre PC) : l'écart est signalé,
+    la fusion ne le perd plus en silence."""
+    bloc_a, bloc_b = _bloc("claude-opus-5-5", 10, 1000), _bloc("claude-opus-5-5", 15, 1500)
+    j1 = _bilan_min(tmp_path, "pc1", modeles=[dict(bloc_a)], sessions={"session1": [dict(bloc_a)]})
+    j2 = _bilan_min(tmp_path, "pc2", modeles=[dict(bloc_b)], sessions={"session1": [dict(bloc_b)]})
+    out_fusion = tmp_path / "fusion"
+
+    assert bt.commande_fusion(Namespace(fusionner=[j1, j2], out=out_fusion)) == 0
+    sortie = capsys.readouterr()
+    assert "1 session en double (pc1, pc2)" in sortie.out
+    assert "appels ignorés sur pc2" in sortie.err
+    assert "claude-opus-5-5 : 5 appel(s)" in sortie.err
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    opus = next(m for m in consolide["modeles"] if m["modele"] == "claude-opus-5-5")
+    # Contrat inchangé (la première machine gagne) : 10 appels, mais l'écart de 5 est signalé.
+    assert opus["appels"] == 10 and opus["entree"] == 1000
+
+    # L'avertissement est actionnable : dans l'autre ordre, la copie la plus complète est comptée.
+    out_inverse = tmp_path / "fusion-inverse"
+    assert bt.commande_fusion(Namespace(fusionner=[j2, j1], out=out_inverse)) == 0
+    inverse = json.loads((out_inverse / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    assert next(m for m in inverse["modeles"] if m["modele"] == "claude-opus-5-5")["appels"] == 15
+
+
+def test_collecte_ecrit_la_cle_sessions(racine, tmp_path):
+    """La clé ``sessions`` du JSON : identifiant de session → blocs par modèle, mêmes champs que ``modeles``."""
+    racine_, depot_a, _ = racine
+    out = tmp_path / "out"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc", out=out, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    bilan = json.loads((out / "2026-10-pc.json").read_text(encoding="utf-8"))
+    assert set(bilan["sessions"]) == {"session1"}  # session principale et sous-agent
+    blocs = {m["modele"]: m for m in bilan["sessions"]["session1"]}
+    assert set(blocs) == {"claude-opus-5-5", "claude-sonnet-5-5"}
+    assert blocs["claude-opus-5-5"]["appels"] == 2
+    assert blocs["claude-sonnet-5-5"]["appels"] == 1
+    for m in bilan["modeles"]:
+        assert set(blocs[m["modele"]]) >= {"modele", "appels", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie", "cout", "impact"}
+        # La somme des blocs de sessions redonne les blocs par modèle du bilan.
+        assert blocs[m["modele"]]["entree"] == m["entree"]
+        assert blocs[m["modele"]]["appels"] == m["appels"]
+
+
+def test_collecte_detail_sans_sessionid_rabat_sur_le_fichier(racine, tmp_path):
+    """``--detail`` : un message sans ``sessionId`` a ``session: None`` lu dans le fichier ; la collecte le rabat
+    sur le nom du fichier, pour que ``sessions`` couvre tous les appels (rien de perdu à la fusion)."""
+    racine_, depot_a, _ = racine
+    dossier = mc.dossier_transcriptions(depot_a, racine_)
+    sans_session_id = json.dumps({
+        "timestamp": "2026-10-07T10:00:00Z",
+        "message": {"role": "assistant", "id": "msgSansSessionId", "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "x" * 220}],
+                    "usage": {"input_tokens": 700, "output_tokens": 10, "cache_creation_input_tokens": 0,
+                              "cache_read_input_tokens": 0, "inference_geo": "global"}},
+    })
+    (dossier / "session1.jsonl").write_text(
+        (dossier / "session1.jsonl").read_text(encoding="utf-8") + sans_session_id + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc", out=out,
+                                   mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, detail=True))
+    bilan = json.loads((out / "2026-10-pc.json").read_text(encoding="utf-8"))
+    assert set(bilan["sessions"]) == {"session1"}
+    blocs = {m["modele"]: m for m in bilan["sessions"]["session1"]}
+    assert blocs["claude-opus-5-5"]["appels"] == 3  # msg1, msgDUP et msgSansSessionId, tous dans la session du fichier
+    for m in bilan["modeles"]:
+        assert blocs[m["modele"]]["entree"] == m["entree"]
+        assert blocs[m["modele"]]["appels"] == m["appels"]
+
+
+def test_fusion_detail_sans_sessionid_ne_perd_rien(racine, tmp_path, capsys):
+    """Deux PC en ``--detail`` sur le même dossier (un message sans ``sessionId``) : la session commune n'est
+    comptée qu'une fois et l'appel sans ``sessionId`` n'est pas perdu."""
+    racine_, depot_a, _ = racine
+    dossier = mc.dossier_transcriptions(depot_a, racine_)
+    sans_session_id = json.dumps({
+        "timestamp": "2026-10-07T10:00:00Z",
+        "message": {"role": "assistant", "id": "msgSansSessionId", "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "x" * 220}],
+                    "usage": {"input_tokens": 700, "output_tokens": 10, "cache_creation_input_tokens": 0,
+                              "cache_read_input_tokens": 0, "inference_geo": "global"}},
+    })
+    (dossier / "session1.jsonl").write_text(
+        (dossier / "session1.jsonl").read_text(encoding="utf-8") + sans_session_id + "\n", encoding="utf-8")
+    out1, out2, out_fusion = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "fusion"
+    for machine, out in (("pc1", out1), ("pc2", out2)):
+        bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine=machine, out=out,
+                                       mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, detail=True))
+    j1, j2 = out1 / "2026-10-pc1.json", out2 / "2026-10-pc2.json"
+    seul = json.loads(j1.read_text(encoding="utf-8"))
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1), str(j2)], out=out_fusion)) == 0
+    assert "1 session en double (pc1, pc2)" in capsys.readouterr().out
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    fusionnes = {m["modele"]: m for m in consolide["modeles"]}
+    for nom, m in fusionnes.items():
+        seul_m = next(x for x in seul["modeles"] if x["modele"] == nom)
+        assert m["appels"] == seul_m["appels"]  # y compris l'appel sans sessionId : rien n'est perdu ni doublé
+        assert m["entree"] == seul_m["entree"]
 
 
 def test_fusion_refuse_mois_differents_et_machine_en_double(tmp_path):
