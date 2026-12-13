@@ -111,4 +111,6 @@ def test_modele_run_autonome_politique_headless():
         for option in ("--auto-approve", "--max-price 15", "--time-limit", "AGENT_COST_KIT_HOME"):
             assert option in commande, f"{option} absent de la commande de lancement"
         assert "fetch origin" in bloc and "origin/master" in bloc
+        assert " -p " not in commande, "-p redondant avec --prompt-file"
     assert "$env:AGENT_COST_KIT_HOME" in blocs[1]
+    assert "run pilote headless" in section and "Pour ce run seulement" in section, "interdiction de fusionner non bornée au run pilote"

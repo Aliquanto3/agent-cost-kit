@@ -458,3 +458,14 @@ Relecture du diff `origin/master..c3adc5b` (politique d'approbation du headless 
 - Nit, low, revue : `vibe -p … --prompt-file` cumulait deux formes de prompt (`--prompt-file` remplace `-p TEXT` d'après l'aide). Corrigé : `-p` retiré de la commande type.
 
 Décision : quatre constats Important (un high, trois medium) corrigés dans cette passe, avec garde-fous resserrés ; aucun Important ouvert. CI de branche à jouer au push. Tests : ciblés `tests/test_vibe_skills.py tests/test_docs_vibe.py tests/test_vibe_plugin.py tests/test_v024_skills_et_review.py` — 51 passed.
+
+### Story 7a — passe 2 (2026-12-13, SHA revu 362ad95, CI verte)
+
+Relecture des correctifs de la passe 1 seulement (`git diff c3adc5b..362ad95`). Branche à jour de `origin/master` (9a0050b). Options du lancement vérifiées par `vibe --help` sans session : `--prompt-file` lance seul le mode headless, `--auto-approve`, `--trust`, `--max-price`, `--time-limit`, `--output json`, `--output-dir` existent ; les deux blocs sont exécutables tels quels (Git Bash : `VAR=… vibe …` ; PowerShell : `$env:VAR = '…'; vibe …`). Étape 0 identique (même empreinte) dans les 7 skills qui citent `chemins.toml`, `audit-derive` n'en a pas ; seule commande shell : `echo` de la variable. Tests renforcés rejoués sur les fichiers de c3adc5b : `test_modele_run_autonome_politique_headless` et `test_chemins_toml_lu_par_read_file_jamais_par_le_shell` échouent bien. `/file-prs --a-sec` vérifié dans `scripts/file_prs.py` : ni `gh pr merge` ni `gh run rerun`.
+
+- Nit, low, revue : l'interdiction de fusionner disait « Le run » et « l'emporte sur Fusion et Clôture » sans borne explicite : lue hors contexte, elle pouvait passer pour une règle de tout run Vibe. Corrigé : « Le run pilote headless (`--auto-approve`, décision d'Anaël) … Pour ce run seulement … (un run interactif, Claude Code ou Vibe, les suit telles quelles) » ; le test exige la borne.
+- Nit, low, revue : le retrait de `-p` (passe 1) n'avait pas de garde-fou. Corrigé : le test refuse ` -p ` sur la ligne `vibe` de chaque bloc.
+- Nit, low, revue : clone réutilisé, `worktree add <kit-propre>` échoue si la copie d'un run précédent existe. Corrigé : commentaire `worktree remove` dans le bloc Git Bash.
+- Nit, low, revue : le bloc PowerShell suppose le clone déjà fait (pas de `git clone`). Rejeté : le bloc Git Bash le donne, la commande est la même sous PowerShell.
+
+Décision : aucun Important ; trois Nit corrigés, un rejeté. Pas de nouvelle passe. Tests : ciblés (4 fichiers) 51 passed ; fichiers de tests qui lisent `run-autonome.md` 185 passed.
