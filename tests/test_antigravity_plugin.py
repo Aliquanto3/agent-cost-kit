@@ -369,7 +369,7 @@ def test_exception_second_avis_dite_partout_ou_la_chaine_est_decrite():
     ):
         texte = (CIBLE / rel).read_text(encoding="utf-8")
         assert exception in texte, f"exception du second avis absente de {rel}"
-        assert "-> second-avis -> reviewer" not in texte and "→ `second-avis` → `reviewer`" not in texte, rel
+        assert not re.search(r"second-avis`?(?: \(`?\w+`?\))? ?(?:->|→) ?`?reviewer", texte), rel
     assert "Sous Claude Code, la règle « ne jamais sauter le second avis » ne change pas." in (
         CIBLE / "rules" / "AGENTS.md"
     ).read_text(encoding="utf-8")
