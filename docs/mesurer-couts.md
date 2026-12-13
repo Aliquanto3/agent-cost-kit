@@ -7,6 +7,7 @@
 ```
 python scripts/mesurer_couts.py --projet /chemin/du/depot
 python scripts/mesurer_couts.py --antigravity
+python scripts/mesurer_couts.py --agent dev-story   # un seul type d'agent (colonne `type`), cumulable avec --filtre
 ```
 
 Le résumé donne :
