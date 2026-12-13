@@ -1,6 +1,6 @@
 ---
 name: second-avis
-description: Relecture adversariale en lecture seule d'un diff de story (optionnel en 100 % Google : flash_lite détecte 0/15 et flash/Hydrogen High coûte plus cher que reviewer en Neon Medium). Ne corrige rien.
+description: Relecture adversariale en lecture seule d'un diff de story (désactivé par défaut sous Antigravity, exception provisoire : flash_lite 0/15 et flash plus cher que reviewer en Neon Medium, ce qui ne prouve rien contre le rôle). Ne corrige rien.
 subagent: true
 mainAgent: false
 tools:

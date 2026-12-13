@@ -5,8 +5,8 @@ Args attendus :
   - story (str, requis) : objectif, contraintes, critères d'acceptation
   - worktree (str, requis) : chemin absolu d'un worktree Git HORS dépôt
   - base_branch (str, optionnel, défaut "master") : branche de base du diff
-  - dev_model (str, optionnel, défaut "inherit") : palier de dev-story ("inherit" ou "flash")
-  - avec_second_avis (bool, optionnel, défaut False) : active la passe second-avis (désactivée par défaut en 100 % Google)
+  - dev_model (str, optionnel, défaut "flash") : palier de dev-story ("flash" ou "inherit")
+  - avec_second_avis (bool JSON, optionnel, défaut False) : active la passe second-avis (désactivée par défaut sous Antigravity, provisoire) ; une chaîne est refusée
   - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis si activé
   - reviewer_model (str, optionnel, défaut "inherit") : palier de reviewer (jamais "pro")
   - max_passes (int, optionnel, défaut 2, borné entre 1 et 3) : passes max de reviewer
@@ -15,8 +15,10 @@ Args attendus :
 story = args["story"]
 worktree = args["worktree"]
 base_branch = args.get("base_branch", "master")
-dev_model = args.get("dev_model", "inherit")
-avec_second_avis = bool(args.get("avec_second_avis", False))
+dev_model = args.get("dev_model", "flash")
+avec_second_avis = args.get("avec_second_avis", False)
+if not isinstance(avec_second_avis, bool):
+    raise ValueError("avec_second_avis doit être un booléen JSON (true ou false), pas une chaîne")
 second_avis_model = args.get("second_avis_model", "flash")
 reviewer_model = args.get("reviewer_model", "inherit")
 # Borné des deux côtés : max_passes=0 ne doit pas sauter la revue en journalisant « aucun Important restant ».

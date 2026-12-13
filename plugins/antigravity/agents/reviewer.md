@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. Lancer avec Model='inherit' sur Neon Medium par défaut (Carbon Medium seulement pour les stories à risque ; jamais 'pro', qui bascule sur Hydrogen xhigh).
+description: Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. Lancer avec Model='inherit' sur Neon Medium par défaut provisoire (6/6 sur 2 fiches de frugal-9-3, 0/9 sur usine-6-11 ; Carbon Medium pour les stories à risque ; jamais 'pro', qui bascule sur Hydrogen xhigh).
 subagent: true
 mainAgent: false
 tools:

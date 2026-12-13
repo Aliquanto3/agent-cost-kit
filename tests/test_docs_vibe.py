@@ -82,7 +82,7 @@ def test_lignes_vibe_du_readme_dans_le_tableau_existant():
     lignes = lire("README.md").splitlines()
     i = lignes.index("| Quoi | Pour quoi faire |")
     bloc = bloc_table(lignes, i)
-    assert len(bloc) == 14, f"tableau « Ce que vous obtenez » cassé : {len(bloc)} lignes au lieu de 14 (en-tête + séparateur + 12 rangées)"
+    assert len(bloc) == 15, f"tableau « Ce que vous obtenez » cassé : {len(bloc)} lignes au lieu de 15 (en-tête + séparateur + 13 rangées)"
     for marqueur in ("| 5 agents Mistral Vibe", "| 8 skills du plugin Vibe"):
         assert any(l.startswith(marqueur) for l in bloc), f"{marqueur!r} sorti du tableau du README"
 

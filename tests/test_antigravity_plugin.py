@@ -231,7 +231,9 @@ def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
     assert "Total :" in res.stdout and (out / "resume.md").is_file()
 
 
-def _jouer_story_chain(reponses: dict[str, list[dict]], args_supp: dict | None = None) -> list[str]:
+def _jouer_story_chain(
+    reponses: dict[str, list[dict]], args_supp: dict | None = None, appels: list[dict] | None = None
+) -> list[str]:
     """Exécute workflows/story_chain.py avec des doublures des primitives run_workflow d'Antigravity."""
     import asyncio
     import textwrap
@@ -240,6 +242,8 @@ def _jouer_story_chain(reponses: dict[str, list[dict]], args_supp: dict | None =
     journal: list[str] = []
 
     async def agent(prompt, *, schema, role, type_name, workspace, model):
+        if appels is not None:
+            appels.append({"type": type_name, "model": model, "prompt": prompt})
         return reponses[type_name].pop(0)
 
     espace = {
@@ -278,6 +282,51 @@ def test_story_chain_signale_les_important_restants():
     )
     assert any(j.startswith("second-avis:") for j in journal_ok)
     assert "aucun Important restant" in journal_ok[-1]
+
+
+def test_story_chain_valeurs_par_defaut():
+    """Défauts : dev-story sur flash (aucune mesure sous Google), second-avis non lancé, reviewer en inherit."""
+    dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
+    appels: list[dict] = []
+    _jouer_story_chain(
+        {
+            "dev-story": [dev],
+            "reviewer": [{"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+        },
+        appels=appels,
+    )
+    assert [(a["type"], a["model"]) for a in appels] == [("dev-story", "flash"), ("reviewer", "inherit")]
+    assert "Constats du second avis :\n(non exécuté : avec_second_avis=false)" in appels[1]["prompt"]
+
+
+def test_story_chain_transmet_la_liste_du_second_avis_au_reviewer():
+    dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
+    appels: list[dict] = []
+    _jouer_story_chain(
+        {
+            "dev-story": [dev],
+            "second-avis": [{"constats": ["c1", "c2"]}],
+            "reviewer": [{"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+        },
+        {"avec_second_avis": True},
+        appels,
+    )
+    assert [(a["type"], a["model"]) for a in appels] == [
+        ("dev-story", "flash"),
+        ("second-avis", "flash"),
+        ("reviewer", "inherit"),
+    ]
+    assert "Constats du second avis :\n- c1\n- c2" in appels[2]["prompt"]
+    assert "non exécuté" not in appels[2]["prompt"]
+
+
+@pytest.mark.parametrize("valeur", ["false", "true", "", 1, None])
+def test_story_chain_refuse_un_second_avis_non_booleen(valeur):
+    """Une chaîne comme \"false\" (vraie en Python) ne doit jamais activer la passe : refus explicite."""
+    appels: list[dict] = []
+    with pytest.raises(ValueError, match="avec_second_avis doit être un booléen JSON"):
+        _jouer_story_chain({}, {"avec_second_avis": valeur}, appels)
+    assert appels == []
 
 
 def test_story_chain_max_passes_zero_lance_quand_meme_une_passe():

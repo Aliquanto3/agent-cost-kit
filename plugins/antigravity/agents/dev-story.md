@@ -1,6 +1,6 @@
 ---
 name: dev-story
-description: Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. Lancer avec Model='inherit' (session Hydrogen Medium ou Neon Medium) ou Model='flash'.
+description: Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. Lancer avec Model='flash' (défaut, aucune mesure de dev-story sous Google) ou Model='inherit'.
 subagent: true
 mainAgent: false
 tools:
