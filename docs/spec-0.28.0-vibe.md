@@ -400,6 +400,19 @@ Relecture ciblée du correctif `6ada6b7..0b410f7` (README, `bancs/README.md`, `d
 
 Décision : aucun constat Important dans le delta — le correctif de la passe 1 tient, aucun correctif dans cette passe, consignation seule. Tests : `uv run --no-project --with pytest python -m pytest tests/test_docs_vibe.py tests/test_v024_skills_et_review.py -q --tb=short` — 19 passed.
 
+### Story 1.1 — passe 1 (2026-12-13, SHA revu f4dfbc7, CI absente : branche non poussée, CI sur PR/master seulement)
+
+Relecture du diff `origin/master..f4dfbc7` (`scripts/mesurer_couts.py`, `tests/test_mesurer_agent.py`, `docs/mesurer-couts.md`), branche à jour de `origin/master` (0 commit de retard), avec la liste du second avis triée. `REVIEW.md` vérifié : bibliothèque standard, Python 3.10, aucun chemin personnel dans la fixture figée (vérifié à la main : `projetA` seul), valeurs attendues écrites en dur. Consommateurs suivis : `resume()` n'a qu'un appelant (`main`) plus `tests/test_impact.py` (paramètre `agent` keyword-only, appel inchangé) ; `ENTETES_AGENTS` ne sert qu'à l'écriture d'`agents.csv`.
+
+- Important, medium, second avis 1 : le test de non-régression comparait deux exécutions du code de la story, pas la sortie « d'avant la story » exigée par le critère 3 — une régression du chemin sans `--agent` (ex. l'ordre des colonnes imposé par `ENTETES_AGENTS`) serait passée inaperçue. Corrigé : référence figée `tests/fixtures/mesurer-agent/sans-agent/{agents.csv,arbres.csv,resume.md}` générée depuis `origin/master` sur la même fixture, et `test_sans_agent_sorties_identiques_a_avant_la_story` la compare à l'octet près (nez de ligne normalisés, `write_text` suivant `os.linesep`). Vérifié au passage : sur cette fixture, les trois sorties du SHA revu sont identiques à celles de `origin/master`.
+- Low, second avis 2 : `ENTETES_AGENTS` duplique à la main l'ordre des clés du dict de ligne. Laissé : l'ordre est désormais couvert à l'octet près par la référence figée (agents.csv identique à master).
+- Low, second avis 3 : en mode `--codex`, `main_codex` ignore silencieusement `--agent`. Laissé (hors périmètre de la story ; `main_codex` a son propre chemin de sortie).
+- Low, second avis 4 : `--agent ""` est falsy, filtre neutralisé sans message. Laissé.
+- Low, second avis 5 : assertion `| 1 |` faible ; médiane/P90 jamais exercées sur plusieurs arbres. Laissé.
+- Low, second avis 6 : `.lower()` plutôt que `.casefold()`. Laissé.
+- Low, second avis 7 : aucun test `--agent` sur fixture Vibe (`config_name` du spawn). Laissé.
+
+Décision : un constat Important (medium) réel, corrigé par la référence figée ; six constats low laissés. Tests ciblés : `uv run --no-project --with pytest python -m pytest -q --tb=short tests/test_mesurer_agent.py tests/test_mesurer_vibe.py tests/test_mesurer_codex.py tests/test_mesurer_antigravity.py tests/test_impact.py tests/test_bilan_tokens.py tests/test_derapage.py tests/test_bilan_detail.py` — 189 passed.
 
 ### Revue Claude Code — passe 1 (2026-12-11, SHA revu 9b7520a)
 

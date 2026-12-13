@@ -1,7 +1,9 @@
 """``mesurer_couts.py --agent <nom>`` (story 1.1) : filtre par type d'agent, sorties agents.csv/arbres.csv/resume.md.
 
 Fixture : deux arbres dans de fausses transcriptions Claude Code — story1 (``dev-story`` racine,
-``reviewer`` enfant) et story2 (``lookup`` seul).
+``reviewer`` enfant) et story2 (``lookup`` seul). La non-régression sans ``--agent`` se compare à une
+référence figée (`fixtures/mesurer-agent/sans-agent/`), générée depuis ``origin/master`` (avant la
+story) sur cette même fixture.
 """
 
 from __future__ import annotations
@@ -166,9 +168,20 @@ def test_agent_cumulable_avec_filtre(racine, tmp_path, monkeypatch):
     assert [l["type"] for l in agents2] == ["dev-story"]
 
 
-def test_sans_agent_sorties_identiques_a_l_octet_pres(racine, tmp_path, monkeypatch):
-    racine, out_ref = racine
-    out2 = tmp_path / "out-ref2"
-    assert lancer(monkeypatch, racine, out2) == 0
+REFERENCE_SANS_AGENT = Path(__file__).parent / "fixtures" / "mesurer-agent" / "sans-agent"
+
+
+def _octets(chemin: Path) -> bytes:
+    # Octet près, nez de ligne normalisés : `write_text` suit os.linesep (CRLF Windows, LF Linux), le csv non.
+    return chemin.read_bytes().replace(b"\r\n", b"\n")
+
+
+def test_sans_agent_sorties_identiques_a_avant_la_story(racine, tmp_path, monkeypatch):
+    # Critère 3 : sans --agent, les trois sorties sont identiques à l'octet près à celles d'avant la
+    # story — référence figée, générée depuis origin/master sur cette même fixture (et non deux
+    # exécutions du code de la story, qui ne prouveraient pas la non-régression).
+    racine, _ = racine
+    out = tmp_path / "out-sans-agent"
+    assert lancer(monkeypatch, racine, out) == 0
     for nom in ("agents.csv", "arbres.csv", "resume.md"):
-        assert (out_ref / nom).read_bytes() == (out2 / nom).read_bytes()
+        assert _octets(out / nom) == _octets(REFERENCE_SANS_AGENT / nom), nom

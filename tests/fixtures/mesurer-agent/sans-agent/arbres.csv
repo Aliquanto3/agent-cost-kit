@@ -1,0 +1,3 @@
+session,racine,description,jour,modele,agents,profondeur_max,appels,pic_ctx,cout_usd,part_racine,expirations,cout_reecriture_usd,cout_autre_ttl_usd,energie_wh_min,energie_wh_max,gwp_gco2e_min,gwp_gco2e_max,eau_l_min,eau_l_max
+story1,aaaadev1,story 1 dev,2026-10-01,sonnet,2,2,3,22000,0.029,0.524,0,0.0,0.03,1.102,2.307,0.5409,1.155,0.003582,0.009246
+story2,aaaalook,story 2 lookup,2026-10-02,haiku,1,1,1,3500,0.0,,0,0.0,0.0,0.008785,0.02566,0.004264,0.01253,2.856e-05,0.0001029
