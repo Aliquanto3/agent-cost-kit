@@ -549,6 +549,7 @@ def test_fusion_bilan_mixte_et_opencode_seul_normalise_sans_toucher_aux_blocs_op
               "sortie": 5, "cout": {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.0}, "cout_sans_cache": 0.0,
               "impact": {g: [0.0, 0.0] for g in mc.GRANDEURS}, "prix_connu": False, "impact_connu": False}
     bilan_b["modeles"].append(ancien)
+    bilan_b.pop("sessions", None)  # ce bilan devient un « ancien » bilan, sans clé sessions
     fichier_b.write_text(json.dumps(bilan_b), encoding="utf-8")
     un = {m["modele"]: m for m in lire(a)["modeles"] if m.get("source") == "opencode"}
     out = tmp_path / "fusion"
