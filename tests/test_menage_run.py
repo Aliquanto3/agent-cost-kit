@@ -328,6 +328,137 @@ def test_worktree_non_fusionne_ou_recent_garde(monde, capsys):
     assert par == {"wt-travail": ("garder", "non fusionné"), "wt-frais": ("garder", "activité récente (commit)")}
 
 
+def lancer_liste(m, capsys, *args, prs=(), gh_ok=True, git=None):
+    def gh(_args, _cwd):
+        return (0, json.dumps(list(prs))) if gh_ok else (1, "gh: boom")
+
+    code = mr.main(["--depot", str(m.work), "--liste", *args], git=git or mr.git_reel, gh=gh)
+    return code, capsys.readouterr()
+
+
+def lignes_tableau(texte):
+    """Lignes du tableau Markdown de --liste : dicts des colonnes d'en-tête."""
+    lignes = [x for x in texte.splitlines() if x.startswith("|") and not set(x) <= set("|- ")]
+    entete = [c.strip() for c in lignes[0].strip("|").split("|")]
+    return [dict(zip(entete, [c.strip() for c in x.strip("|").split("|")])) for x in lignes[1:]]
+
+
+def chemin_wt(m, nom):
+    return next(l[9:] for l in m.g("worktree", "list", "--porcelain").splitlines()
+                if l.startswith("worktree ") and l.endswith(nom))
+
+
+def test_liste_tableau_une_ligne_par_branche_et_rien_supprime(branches, capsys):
+    m, tetes = branches
+    ajouter_wt(m, "wt-liste")
+    avant = m.refs()
+    code, sortie = lancer_liste(m, capsys, prs=prs_de(tetes))
+    assert code == 0 and m.refs() == avant
+    assert "# Inventaire (lecture seule)" in sortie.out
+    lignes = lignes_tableau(sortie.out)
+    par_nom = {l["Nom"].strip("`"): l for l in lignes}
+    assert set(par_nom) == {"main", "anc", "cher", "squash", "squash2", "openpr", "recent", "fresh", "unmerged",
+                           "wt-liste", chemin_wt(m, "wt-liste")}
+    assert par_nom["anc"]["Verdict"] == "retirable" and par_nom["anc"]["Raison"] == "ancêtre"
+    assert par_nom["recent"]["Verdict"] == "gardé" and par_nom["recent"]["Raison"] == "activité récente (commit)"
+    assert par_nom["openpr"]["PR"] == "#7 ouverte" and par_nom["openpr"]["Verdict"] == "gardé"
+    assert par_nom["main"]["Verdict"] == "gardé" and par_nom["main"]["Raison"] == "extraite dans le worktree principal"
+    wt = par_nom[chemin_wt(m, "wt-liste")]
+    assert wt["Type"] == "worktree" and wt["Verdict"] == "retirable" and wt["Raison"] == "ancêtre"
+    assert par_nom["squash"]["PR"] == "#8 fusionnée"
+    for l in lignes:
+        assert re.fullmatch(r"[0-9a-f]{7}", l["Tête"].strip("`")) and l["Dernière activité"] != ""
+    assert "rien n'a été modifié" in sortie.out
+
+
+def test_liste_refuse_appliquer_ou_fetch_code_2_et_aucun_fetch(branches, capsys):
+    m, tetes = branches
+    avant = m.refs()
+    appels = []
+
+    def git_espion(args):
+        appels.append(args)
+        return mr.git_reel(args)
+
+    code, sortie = lancer_liste(m, capsys, "--appliquer", prs=prs_de(tetes), git=git_espion)
+    assert code == 2 and "--liste" in sortie.err and "--appliquer" in sortie.err
+    assert not any("fetch" in a for a in appels)
+    code, sortie = lancer_liste(m, capsys, "--fetch", prs=prs_de(tetes), git=git_espion)
+    assert code == 2 and "--liste" in sortie.err and "--fetch" in sortie.err
+    assert not any("fetch" in a for a in appels)  # refusé avant tout fetch
+    assert m.refs() == avant
+
+
+def test_liste_json_meme_inventaire(branches, capsys):
+    m, tetes = branches
+    ajouter_wt(m, "wt-json")
+    avant = m.refs()
+    code, sortie = lancer_liste(m, capsys, "--json", prs=prs_de(tetes))
+    assert code == 0 and m.refs() == avant
+    donnees = json.loads(sortie.out)
+    inv = donnees["inventaire"]
+    assert donnees["reference"].endswith("/main")
+    assert len(inv) == 11  # 10 branches locales (wt-json comprise) + 1 worktree
+    par_nom = {l["nom"]: l for l in inv}
+    assert par_nom["anc"]["verdict"] == "retirable" and par_nom["anc"]["raison"] == "ancêtre"
+    assert par_nom["recent"] == {"type": "branche", "nom": "recent", "sha": par_nom["recent"]["sha"],
+                                 "activite": par_nom["recent"]["activite"], "pr": None,
+                                 "verdict": "gardé", "raison": "activité récente (commit)"}
+    assert par_nom["openpr"]["pr"] == "#7 ouverte"
+    assert par_nom[chemin_wt(m, "wt-json")]["type"] == "worktree"
+    # Mêmes lignes que le tableau Markdown.
+    _, sortie_md = lancer_liste(m, capsys, prs=prs_de(tetes))
+    assert {(l["Type"], l["Nom"].strip("`"), l["Verdict"], l["Raison"]) for l in lignes_tableau(sortie_md.out)} == {
+        (l["type"], l["nom"], l["verdict"], l["raison"]) for l in inv}
+
+
+def test_liste_sans_gh_avertissement_garde_tout_sans_pr(branches, capsys):
+    m, _ = branches
+    ajouter_wt(m, "wt-sansgh")
+    avant = m.refs()
+    code, sortie = lancer_liste(m, capsys, gh_ok=False)
+    assert code == 0 and m.refs() == avant  # lecture seule
+    assert "gh indisponible" in sortie.err  # message clair exigé par le contrat
+    lignes = lignes_tableau(sortie.out)
+    for l in lignes:
+        if l["Type"] == "branche" and l["Nom"].strip("`") == "main":
+            assert l["Verdict"] == "gardé" and l["Raison"] == "extraite dans le worktree principal"
+        elif l["Type"] == "branche":
+            assert l["Verdict"] == "gardé" and l["Raison"] == mr.SANS_GH
+        assert l["PR"] == "—"  # aucune PR connue sans gh
+    wt = next(l for l in lignes if l["Type"] == "worktree")
+    assert wt["Verdict"] == "retirable" and wt["Raison"] == "ancêtre"  # worktree propre, tête ancêtre
+    # --json : mêmes lignes, pr null partout.
+    code, sortie = lancer_liste(m, capsys, "--json", gh_ok=False)
+    assert code == 0
+    inv = json.loads(sortie.out)["inventaire"]
+    assert {l["nom"] for l in inv} == {l["Nom"].strip("`") for l in lignes}
+    assert all(l["pr"] is None for l in inv)
+    assert all(l["verdict"] == "gardé" for l in inv if l["type"] == "branche" and l["nom"] != "main")
+
+
+def test_liste_worktree_prunable_sans_crash_tete_des_metadonnees(branches, capsys):
+    m, tetes = branches
+    chemin = ajouter_wt(m, "wt-prunable")
+    tete = m.g("rev-parse", "wt-prunable")[:7]
+    shutil.rmtree(chemin)  # dossier disparu : worktree prunable, la tête vient des métadonnées
+    avant = m.refs()
+    code, sortie = lancer_liste(m, capsys, prs=prs_de(tetes))
+    assert code == 0 and m.refs() == avant  # rien n'est pruné en lecture seule
+    lignes = lignes_tableau(sortie.out)
+    par_nom = {l["Nom"].strip("`"): l for l in lignes}
+    wt = par_nom[chemin_wt(m, "wt-prunable")]
+    assert wt["Type"] == "worktree" and wt["Verdict"] == "retirable" and wt["Raison"] == "dossier disparu"
+    assert wt["Tête"].strip("`") == tete and wt["Dernière activité"] == "—"  # plus rien à lire dans le dossier
+    br = par_nom["wt-prunable"]  # la branche extraite suit le plan : retirable (ancêtre)
+    assert br["Type"] == "branche" and br["Verdict"] == "retirable" and br["Raison"] == "ancêtre"
+    # --json : mêmes valeurs.
+    code, sortie = lancer_liste(m, capsys, "--json", prs=prs_de(tetes))
+    assert code == 0
+    wtj = next(l for l in json.loads(sortie.out)["inventaire"] if l["type"] == "worktree")
+    assert (wtj["verdict"], wtj["raison"], wtj["sha"], wtj["activite"]) == ("retirable", "dossier disparu", tete, "—")
+
+
 def test_sortie_markdown_et_ligne_de_journal_lue_par_avancement(branches, capsys):
     m, tetes = branches
     mr.main(["--depot", str(m.work)], gh=lambda a, c: (0, json.dumps(prs_de(tetes))))

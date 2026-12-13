@@ -219,7 +219,7 @@ def test_option_sobre_modele_antigravity_inconnu(tmp_path):
     assert "Environmental impact not estimated for" in html_en
 
 
-def test_fusion_preserve_couverture_et_sources_antigravity(tmp_path):
+def test_fusion_preserve_couverture_et_sources_antigravity(tmp_path, capsys):
     racine = tmp_path / "brain"
     conv_antigravity(
         racine,
@@ -251,13 +251,15 @@ def test_fusion_preserve_couverture_et_sources_antigravity(tmp_path):
                 langues="fr",
             )
         ) == 0
+    # Les deux PC ont collecté la même conversation (dossier synchronisé) : comptée une seule fois.
     assert bt.commande_fusion(
         Namespace(fusionner=[str(out1 / "2026-12-pc1.json"), str(out2 / "2026-12-pc2.json")], out=out_f, langues="fr")
     ) == 0
+    assert "1 session en double (pc1, pc2)" in capsys.readouterr().out
     consolide = json.loads((out_f / "2026-12-consolide.json").read_text(encoding="utf-8"))
     assert consolide["sources"] == ["antigravity"]
-    assert consolide["couverture"]["impact_non_estime"]["tokens"] == 22_000
-    assert consolide["couverture"]["prix_inconnu"]["tokens"] == 22_000
+    assert consolide["couverture"]["impact_non_estime"]["tokens"] == 11_000
+    assert consolide["couverture"]["prix_inconnu"]["tokens"] == 11_000
     assert consolide["modeles"][0]["cout"] is None and consolide["modeles"][0]["impact"] is None
     assert all(m["cout"] is None and m["impact"] is None for m in consolide["par_machine"])
 

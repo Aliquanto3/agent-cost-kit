@@ -37,6 +37,30 @@ Plafond global : 5 agents actifs à la fois sous Windows (développement, revue 
 - Les skills user-invocable du plugin natif (`/file-prs`, `/relancer-run`, `/menage-run`, `/mesurer-couts`, `/avancement-run`, …) remplacent les commandes `/agent-cost-kit:*`.
 - Notification d'Anaël par le hook `notification` du plugin (journal `PLUGIN_DATA/notifications.jsonl` + visuel sous Windows) aux arrêts réservés : approbation demandée, question posée, tour en échec.
 - En run parallèle, la suite complète est jouée par la CI de branche, pas en local.
+- Politique d'approbation du headless (`vibe -p`), vérifiée en vibe 3.2.3 : sans réponse possible, une demande d'approbation fait échouer le tour (constat 1) ; `--smart-approve` refuse les commandes dont il ne sait pas si elles écrivent, par exemple la lecture de `chemins.toml` par le shell (constat 2). Les skills lisent donc `chemins.toml` avec `read_file`.
+- Décision d'Anaël (2026-12-13) : le run pilote se lance en `--auto-approve`, dans un clone dédié du dépôt (pas le dépôt principal, aucun worktree d'une autre session) ; les worktrees des stories sont créés sous ce clone, donc pas de `--add-dir`.
+- `AGENT_COST_KIT_HOME` pointe vers une copie propre de `master` (worktree du clone dédié), jamais vers le dépôt principal ni vers le clone dont les stories modifient les scripts.
+- Le run pilote headless (`--auto-approve`, décision d'Anaël ci-dessus) pousse ses branches et ouvre les PR (`gh pr create`), attend la CI verte (`gh run watch <id> --interval 60`), mais ne fusionne pas : Anaël fusionne. Pour ce run seulement, cette règle l'emporte sur les règles « Fusion » et « Clôture » ci-dessus (un run interactif, Claude Code ou Vibe, les suit telles quelles) : jamais de `gh pr merge`, `/file-prs` seulement en simulation (`--a-sec`, qui n'appelle ni merge ni rerun ; le script n'a pas de mode qui ouvre les PR), pas de `/menage-run` (il suit la dernière fusion). Aucun garde-fou technique ne l'impose (`--auto-approve` approuve aussi `gh pr merge`, et le jeton `gh` du poste a le droit de fusionner) : l'interdiction est écrite dans le brief du run.
+- Le brief du run nomme en clair le chemin de la copie propre (même valeur que `AGENT_COST_KIT_HOME`) et l'interdiction de fusionner. Après le run, Anaël fusionne ; documentation, version, tag et release se font ensuite hors run, après son accord.
+- Bornes toujours posées : `--time-limit` en secondes (sortie de code 3 au dépassement), seule borne réelle sous abonnement avec `--max-turns` quand on le pose ; `--max-price` (15 $ pour le run pilote, 2 $ pour une vérification) est posé aussi, mais n'agit qu'avec une clé API facturée (ci-dessous). `--auto-approve` est ignoré sans erreur si `enable_auto_approve` vaut `false` dans la configuration : vérifier avant de lancer qu'il n'est pas à `false` dans `~/.vibe/config.toml` (aucune commande `vibe config` ne montre la configuration effective ; `export.json` de `--output-dir` la consigne après coup).
+- `--max-price` ne borne que les modèles qui ont un prix : sous abonnement (authentification par le trousseau), Vibe les compte tous à 0 $ et le plafond n'agit pas (vérifié le 2026-12-13, `cost_usd` 0,0 dans `export.json`, modèles de la grille compris). Le run se borne alors par `--time-limit` (et `--max-turns` s'il est posé), et son coût en équivalent API se mesure après coup (`mesurer_couts.py --vibe`). `--max-price` reste posé : il mord avec une clé API facturée.
+- Lancement type (Git Bash ; `--prompt-file` suffit à lancer le mode headless) :
+
+```
+git clone <url-du-dépôt> <clone-dédié>            # ou, clone réutilisé : git -C <clone-dédié> fetch origin
+git -C <clone-dédié> worktree add --detach <kit-propre> origin/master   # copie d'un run précédent : git -C <clone-dédié> worktree remove <kit-propre> d'abord
+cd <clone-dédié>
+AGENT_COST_KIT_HOME=<kit-propre> vibe --auto-approve --trust --max-price 15 --time-limit 28800 --output json --output-dir <dossier-export> --prompt-file <brief>
+```
+
+- Même lancement sous PowerShell (la variable reste posée pour la suite de la console) :
+
+```
+git -C <clone-dédié> fetch origin
+git -C <clone-dédié> worktree add --detach <kit-propre> origin/master
+Set-Location <clone-dédié>
+$env:AGENT_COST_KIT_HOME = '<kit-propre>'; vibe --auto-approve --trust --max-price 15 --time-limit 28800 --output json --output-dir <dossier-export> --prompt-file <brief>
+```
 
 ## Sessions autorisées à modifier le périmètre
 

@@ -6,7 +6,7 @@ user-invocable: true
 
 Tu mesures le coût réel des agents sur le projet courant, puis tu commentes le résultat.
 
-0. **Chemin du dépôt.** Le dépôt agent-cost-kit se résout ainsi : la variable `AGENT_COST_KIT_HOME` si elle est posée, sinon la clé `depot` de `chemins.toml` à la racine de ce plugin, `~/.vibe/plugins/agent-cost-kit/` (dossier qui contient `plugin.json`, `ai.mistral.vibe/`, `skills/`). Fichier absent et variable non posée : arrête-toi et renvoie vers `scripts/installer_vibe.py` du dépôt du kit (jamais de chemin codé en dur, jamais de repli silencieux).
+0. **Chemin du dépôt.** Le dépôt agent-cost-kit se résout ainsi : la variable `AGENT_COST_KIT_HOME` si elle est posée, sinon la clé `depot` de `chemins.toml` à la racine de ce plugin, `~/.vibe/plugins/agent-cost-kit/` (dossier qui contient `plugin.json`, `ai.mistral.vibe/`, `skills/`). Pour savoir si la variable est posée, lis-la par le shell : `echo "$AGENT_COST_KIT_HOME"` (Git Bash ; `$env:AGENT_COST_KIT_HOME` sous PowerShell), commande sans écriture et seule commande shell de cette étape ; sortie vide : variable non posée. `chemins.toml` se lit avec l'outil de lecture de fichier (`read_file`), jamais par une commande shell (`cat`, `Get-Content`, `type`) : l'approbation intelligente la refuse (« couldn't tell whether this command writes … »). Jamais non plus de liste ni de lecture de `~/.vibe/logs` par le shell. Fichier absent et variable non posée : arrête-toi et renvoie vers `scripts/installer_vibe.py` du dépôt du kit (jamais de chemin codé en dur, jamais de repli silencieux).
 
 1. **Lance la mesure** sur le projet courant, la surface Vibe étant ciblée par défaut (`--vibe`), puis commente le résultat :
 
@@ -16,7 +16,7 @@ uv run --no-project python <depot>/scripts/mesurer_couts.py --projet . --vibe <a
 
 `<arguments>` : le texte tapé par l'utilisateur après `/mesurer-couts` (rien s'il n'a rien tapé). Vibe ne substitue aucune variable dans une skill : n'écris jamais `$ARGUMENTS` ni `<arguments>` tel quel dans la commande, le shell remplacerait `$ARGUMENTS` par une chaîne vide et ferait tomber les options de l'utilisateur sans le dire.
 
-Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--session <préfixe>`, `--filtre <motif>`, `--out <dossier>`, `--methode impactia|ecologits`, `--mix FRA|SWE|USA|WOR` ; les autres surfaces (`--antigravity`, `--opencode`, `--codex`) se lancent chacune seule.
+Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Options du script : `--session <préfixe>`, `--filtre <motif>`, `--agent <nom>` (un seul type d'agent, colonne `type` d'`agents.csv` : `agentType` Claude Code, `config_name` Vibe ; cumulable avec `--filtre`), `--out <dossier>`, `--methode impactia|ecologits`, `--mix FRA|SWE|USA|WOR` ; les autres surfaces (`--antigravity`, `--opencode`, `--codex`) se lancent chacune seule, sans `--agent`.
 
 2. **Commente le résultat.** Lis `mesures-couts/resume.md` et donne en 12 lignes au plus :
    1. le coût total, et la part des sessions principales ;
