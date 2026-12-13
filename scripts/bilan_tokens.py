@@ -132,7 +132,9 @@ def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dic
     """Appels des ``*.jsonl`` de ``projets`` (sous-agents compris), dédoublonnés par ``message.id``, et infos de fichiers.
 
     Chaque appel reçoit une clé ``session`` (identifiant repris tel quel dans la clé ``sessions`` du bilan) :
-    la valeur lue dans le fichier si ``--detail`` la fournit, sinon le nom du fichier (ou du dossier parent d'un sous-agent).
+    la valeur lue dans le fichier si ``--detail`` la fournit, sinon (ou si elle est absente ou vide) le nom du
+    fichier (ou du dossier parent d'un sous-agent). Un appel sans identifiant retombe donc dans la session de
+    son fichier : ``sessions`` couvre tous les appels, et la fusion n'en perd aucun.
     """
     bruts: list[dict] = []
     infos: dict[str, dict] = {}
@@ -144,7 +146,10 @@ def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dic
                 liste = mc.appels(chemin)
             session = session_de_fichier(chemin)
             for a in liste:
-                a.setdefault("session", session)
+                if not a.get("session"):
+                    # ``--detail`` peut laisser ``session`` à None (pas de ``sessionId`` dans le fichier) :
+                    # repli sur le nom du fichier, sinon l'appel serait hors de ``sessions`` et perdu à la fusion.
+                    a["session"] = session
             bruts.extend(liste)
     bruts = [a for a in bruts if a["id"] != "<synthetic>"]
     bruts.sort(key=lambda a: mc.instant(a["ts"]))

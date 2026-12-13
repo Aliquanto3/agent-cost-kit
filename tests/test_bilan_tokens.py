@@ -313,6 +313,64 @@ def test_collecte_ecrit_la_cle_sessions(racine, tmp_path):
         assert blocs[m["modele"]]["entree"] == m["entree"]
         assert blocs[m["modele"]]["appels"] == m["appels"]
 
+
+def test_collecte_detail_sans_sessionid_rabat_sur_le_fichier(racine, tmp_path):
+    """``--detail`` : un message sans ``sessionId`` a ``session: None`` lu dans le fichier ; la collecte le rabat
+    sur le nom du fichier, pour que ``sessions`` couvre tous les appels (rien de perdu à la fusion)."""
+    racine_, depot_a, _ = racine
+    dossier = mc.dossier_transcriptions(depot_a, racine_)
+    sans_session_id = json.dumps({
+        "timestamp": "2026-10-07T10:00:00Z",
+        "message": {"role": "assistant", "id": "msgSansSessionId", "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "x" * 220}],
+                    "usage": {"input_tokens": 700, "output_tokens": 10, "cache_creation_input_tokens": 0,
+                              "cache_read_input_tokens": 0, "inference_geo": "global"}},
+    })
+    (dossier / "session1.jsonl").write_text(
+        (dossier / "session1.jsonl").read_text(encoding="utf-8") + sans_session_id + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine="pc", out=out,
+                                   mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, detail=True))
+    bilan = json.loads((out / "2026-10-pc.json").read_text(encoding="utf-8"))
+    assert set(bilan["sessions"]) == {"session1"}
+    blocs = {m["modele"]: m for m in bilan["sessions"]["session1"]}
+    assert blocs["claude-opus-5-5"]["appels"] == 3  # msg1, msgDUP et msgSansSessionId, tous dans la session du fichier
+    for m in bilan["modeles"]:
+        assert blocs[m["modele"]]["entree"] == m["entree"]
+        assert blocs[m["modele"]]["appels"] == m["appels"]
+
+
+def test_fusion_detail_sans_sessionid_ne_perd_rien(racine, tmp_path, capsys):
+    """Deux PC en ``--detail`` sur le même dossier (un message sans ``sessionId``) : la session commune n'est
+    comptée qu'une fois et l'appel sans ``sessionId`` n'est pas perdu."""
+    racine_, depot_a, _ = racine
+    dossier = mc.dossier_transcriptions(depot_a, racine_)
+    sans_session_id = json.dumps({
+        "timestamp": "2026-10-07T10:00:00Z",
+        "message": {"role": "assistant", "id": "msgSansSessionId", "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "x" * 220}],
+                    "usage": {"input_tokens": 700, "output_tokens": 10, "cache_creation_input_tokens": 0,
+                              "cache_read_input_tokens": 0, "inference_geo": "global"}},
+    })
+    (dossier / "session1.jsonl").write_text(
+        (dossier / "session1.jsonl").read_text(encoding="utf-8") + sans_session_id + "\n", encoding="utf-8")
+    out1, out2, out_fusion = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "fusion"
+    for machine, out in (("pc1", out1), ("pc2", out2)):
+        bt.commande_collecte(Namespace(mois="2026-10", dossier=depot_a, racine=racine_, machine=machine, out=out,
+                                       mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT, detail=True))
+    j1, j2 = out1 / "2026-10-pc1.json", out2 / "2026-10-pc2.json"
+    seul = json.loads(j1.read_text(encoding="utf-8"))
+
+    assert bt.commande_fusion(Namespace(fusionner=[str(j1), str(j2)], out=out_fusion)) == 0
+    assert "1 session en double (pc1, pc2)" in capsys.readouterr().out
+    consolide = json.loads((out_fusion / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    fusionnes = {m["modele"]: m for m in consolide["modeles"]}
+    for nom, m in fusionnes.items():
+        seul_m = next(x for x in seul["modeles"] if x["modele"] == nom)
+        assert m["appels"] == seul_m["appels"]  # y compris l'appel sans sessionId : rien n'est perdu ni doublé
+        assert m["entree"] == seul_m["entree"]
+
+
 def test_fusion_refuse_mois_differents_et_machine_en_double(tmp_path):
     base = {
         "schema": 1, "machine": "pc1", "mois": "2026-10", "dossier": None,
