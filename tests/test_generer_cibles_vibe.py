@@ -80,9 +80,21 @@ def test_generation_ne_touche_rien_hors_de_vibe_skills(tmp_path):
     assert "vibe/plugin.json" in hors_skills and "vibe/OUTILS.md" in hors_skills
     assert any(k.startswith("vibe/hooks/") for k in hors_skills)
     assert any(k.startswith("vibe/ai.mistral.vibe/") for k in hors_skills)
-    assert gc.generer_vibe(tmp_path / "vibe" / "skills") == []
+    skills = tmp_path / "vibe" / "skills"
+    # Copie désynchronisée et orphelin : la génération doit écrire et supprimer, mais dans skills/ seulement.
+    (skills / "orienter" / "SKILL.md").write_text("désynchronisé\n", encoding="utf-8")
+    (skills / "orphelin").mkdir()
+    (skills / "orphelin" / "SKILL.md").write_text("---\nname: orphelin\n---\n", encoding="utf-8")
+    assert gc.generer_vibe(skills) == ["orienter/SKILL.md", "-orphelin/SKILL.md", "-orphelin/"]
+    apres = {
+        p.relative_to(tmp_path).as_posix()
+        for p in (tmp_path / "vibe").rglob("*")
+        if p.is_file() and "skills" not in p.relative_to(tmp_path / "vibe").parts[:1]
+    }
+    assert apres == set(hors_skills)
     for rel, contenu in hors_skills.items():
         assert (tmp_path / rel).read_bytes() == contenu, rel
+    assert gc.verifier_vibe(skills) == []
 
 
 def test_en_tete_vibe_nom_description_sur_une_ligne_user_invocable():
@@ -213,6 +225,18 @@ def test_gabarit_avec_marqueur_inconnu_refuse(arbre):
 def test_gabarit_arguments_d_une_autre_commande_refuse(arbre):
     _modifier_gabarit(arbre, "relancer-run", "{{ARGUMENTS:relancer-run}}", "{{ARGUMENTS:menage-run}}")
     with pytest.raises(RuntimeError, match=r"^sources/vibe/skills/relancer-run\.md : marqueur inconnu \{\{ARGUMENTS:menage-run\}\}$"):
+        gc.fichiers_vibe()
+
+
+@pytest.mark.parametrize(
+    ("injection", "motif"),
+    [("$ARGUMENTS", r"`\$ARGUMENTS` interdit"), ("{{ETAPE_0}}", r"marqueur \{\{ETAPE_0\}\} non pris en charge")],
+)
+def test_skill_adapte_avec_dollar_arguments_ou_marqueur_refuse(arbre, injection, motif):
+    source = arbre / "skills" / "orienter" / "SKILL.md"
+    texte = _lire(source)
+    source.write_text(texte.replace("Tu ne codes pas ici.", f"Tu ne codes pas ici. {injection}", 1), encoding="utf-8")
+    with pytest.raises(RuntimeError, match=rf"^skills/orienter/SKILL\.md : {motif}"):
         gc.fichiers_vibe()
 
 

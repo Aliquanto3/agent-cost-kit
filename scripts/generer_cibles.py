@@ -172,6 +172,12 @@ def _generer_skill_vibe_adapte(nom: str, conf: dict, utilises: set[int]) -> str:
             utilises.add(i)
             desc = desc.replace(ancien, nouveau)
             corps = corps.replace(ancien, nouveau)
+    # Même garde que les gabarits : Vibe ne substitue ni `$ARGUMENTS` ni un marqueur {{…}}.
+    if "$ARGUMENTS" in desc or "$ARGUMENTS" in corps:
+        raise RuntimeError(f"{chemin} : `$ARGUMENTS` interdit dans un skill Vibe (Vibe ne le substitue pas)")
+    marqueur = MARQUEUR_VIBE.search(desc) or MARQUEUR_VIBE.search(corps)
+    if marqueur:
+        raise RuntimeError(f"{chemin} : marqueur {marqueur.group(0)} non pris en charge en mode « adapte »")
     if conf.get("etape_0"):
         intro, sep, suite = corps.partition("\n\n")
         if not sep:

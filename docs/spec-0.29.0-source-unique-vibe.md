@@ -37,3 +37,16 @@ source: "Fiche affinée « Story 2 » du lot 0.29.0 (relecture de spec du 2026-1
 - TOML d'agents (`vibe-agents/`) laissés à la main, gardés par `DIVERGENCES` de `tests/test_vibe_plugin.py` ; story de suivi possible : déplacer `DIVERGENCES` dans le générateur.
 - Dérive connue : les options citées en dur dans les gabarits `mesurer-couts` et `avancement-run` ne sont pas comparées à l'argparse des scripts.
 - `REVIEW.md` : ligne de points d'accroche « un skill Vibe → modifier `sources/vibe/skills/` ou `skills/`, puis `generer_cibles.py` » à ajouter avec les stories 3 à 5, qui ajoutent les premiers skills par cette voie.
+
+## Revue
+
+### Passe 1 (2026-12-13, SHA revu 086b05f, CI verte)
+
+Base à jour (origin/master 9933f7c, aucun écart). Contrats tenus : `git diff origin/master...HEAD -- plugins/antigravity vibe` vide, régénération sans écriture, `--verifier` conforme (21 + 8), `verifier(cible=CIBLE_AG)` inchangée, suppression bornée à `vibe/skills/`.
+
+- Nit · low · second avis · corrigé · mode « adapte » sans garde `$ARGUMENTS` ni `{{…}}` (seuls les gabarits la portaient) : même garde ajoutée après les remplacements, test paramétré sur `skills/orienter/SKILL.md`.
+- Nit · low · second avis · corrigé · `test_generation_ne_touche_rien_hors_de_vibe_skills` ne prouvait rien (cible déjà à jour) : copie désynchronisée et orphelin ajoutés, puis comparaison octet pour octet et de l'ensemble des fichiers hors `skills/`.
+- Nit · low · second avis · rejeté · format des messages de `--verifier` changé : aucun consommateur (`git grep` des anciens libellés).
+- Nit · low · relecteur · reporté · `NOMS`, « 8 skills » et les listes du paragraphe `<arguments>` sont écrits en dur dans `tests/test_generer_cibles_vibe.py` : les stories 3 à 5 les mettent à jour en plus de l'entrée `SKILLS_VIBE` et du gabarit (voulu : oracle en dur). Le générateur, lui, n'exige qu'une entrée et un gabarit.
+- Pre-existing · low · relecteur · non corrigé · `ruff` récent signale FURB167 (`re.M`) dans `_separer_frontmatter`, hors diff.
+- Complexité : 0 constat.
