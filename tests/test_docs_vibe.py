@@ -95,3 +95,11 @@ def test_ligne_banc_vibe_dans_le_tableau_de_bancs_readme():
     bloc = bloc_table(lignes, i)
     assert len(bloc) == 12, f"tableau des bancs cassé : {len(bloc)} lignes au lieu de 12 (en-tête + séparateur + 10 questions)"
     assert any(l.startswith("| 10 |") for l in bloc), "la question 10 (banc Vibe) est sortie du tableau"
+
+
+def test_modele_run_autonome_politique_headless():
+    texte = lire("modeles/run-autonome.md")
+    section = texte.split("## Spécificités Mistral Vibe", 1)[1].split("\n## ", 1)[0]
+    for terme in ("--auto-approve", "--max-price", "--time-limit", "AGENT_COST_KIT_HOME", "clone dédié"):
+        assert terme in section, f"{terme} absent de la section Vibe de run-autonome.md"
+    assert "ne fusionne pas" in section, "l'interdiction de fusionner est absente"

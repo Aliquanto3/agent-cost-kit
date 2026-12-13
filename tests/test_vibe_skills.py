@@ -119,3 +119,20 @@ def test_skills_run_autonome_garde_fous_des_docs():
     _, corps_men, _ = _skill("menage-run")
     assert "--appliquer" in corps_men and "--distant" in corps_men
     assert "simulation" in corps_men.lower()  # simulation par défaut
+
+
+LECTURE_SHELL = re.compile(r"(?:\bcat|Get-Content|\btype)\s+\S*chemins\.toml", re.IGNORECASE)
+
+
+def test_chemins_toml_lu_par_read_file_jamais_par_le_shell():
+    # Constat 2 du headless : --smart-approve refuse la lecture shell de chemins.toml.
+    citent = []
+    for nom in NOMS:
+        _, _, texte = _skill(nom)
+        if "chemins.toml" not in texte:
+            continue
+        citent.append(nom)
+        assert "read_file" in texte, f"{nom} : chemins.toml sans read_file"
+        assert not LECTURE_SHELL.search(texte), f"{nom} : lecture shell de chemins.toml"
+        assert "~/.vibe/logs" in texte, f"{nom} : interdiction du shell sur ~/.vibe/logs absente"
+    assert len(citent) == 7, citent

@@ -37,6 +37,18 @@ Plafond global : 5 agents actifs à la fois sous Windows (développement, revue 
 - Les skills user-invocable du plugin natif (`/file-prs`, `/relancer-run`, `/menage-run`, `/mesurer-couts`, `/avancement-run`, …) remplacent les commandes `/agent-cost-kit:*`.
 - Notification d'Anaël par le hook `notification` du plugin (journal `PLUGIN_DATA/notifications.jsonl` + visuel sous Windows) aux arrêts réservés : approbation demandée, question posée, tour en échec.
 - En run parallèle, la suite complète est jouée par la CI de branche, pas en local.
+- Politique d'approbation du headless (`vibe -p`), vérifiée en vibe 3.2.3 : sans réponse possible, une demande d'approbation fait échouer le tour (constat 1) ; `--smart-approve` refuse les commandes dont il ne sait pas si elles écrivent, par exemple la lecture de `chemins.toml` par le shell (constat 2). Les skills lisent donc `chemins.toml` avec `read_file`.
+- Décision d'Anaël (2026-12-13) : le run pilote se lance en `--auto-approve`, dans un clone dédié du dépôt (pas le dépôt principal, aucun worktree d'une autre session) ; les worktrees des stories sont créés sous ce clone, donc pas de `--add-dir`.
+- `AGENT_COST_KIT_HOME` pointe vers une copie propre de `master` (worktree du clone dédié), jamais vers le dépôt principal ni vers le clone dont les stories modifient les scripts.
+- Le run pousse ses branches et ouvre les PR, attend la CI verte, mais ne fusionne pas : Anaël fusionne.
+- Plafonds toujours posés : `--max-price` (15 $ pour le run pilote, 2 $ pour une vérification) et `--time-limit` en secondes (sortie de code 3 au dépassement). `--auto-approve` est ignoré sans erreur si `enable_auto_approve` vaut `false` dans la configuration : vérifier qu'il n'est pas à `false` avant de lancer.
+- Lancement type :
+
+```
+git clone <url-du-dépôt> <clone-dédié>
+git -C <clone-dédié> worktree add <kit-propre> origin/master
+AGENT_COST_KIT_HOME=<kit-propre> vibe -p --auto-approve --trust --max-price 15 --time-limit 28800 --output json --prompt-file <brief>
+```
 
 ## Sessions autorisées à modifier le périmètre
 
