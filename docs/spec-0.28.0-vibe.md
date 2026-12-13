@@ -439,3 +439,16 @@ Relecture par Vibe, sans second avis (doc seule, deux lignes), croisée avec la 
 - Nits corrigés : codes de sortie des quatre sessions donnés ensemble ; résolution de `chemins.toml` par `read_file` pour `orienter` ; risque `chemins.toml` ajouté à « Risques et limites » ; critère de la politique d'approbation headless ajouté à la story 7 ; titre de section daté « à partir du 2026-12-11 ».
 
 Décision : un constat Important corrigé dans la passe ; doc seule, pas de passe 2.
+
+### Story 1.3 — passe 1 (2026-12-13, SHA revu a62bee5, CI absente : commit local non poussé)
+
+Relecture Vibe du diff `origin/master..a62bee5` (story 1.3, `menage_run.py --liste`), avec la liste du second avis triée ; sonde exécutée sur dépôt temporaire réel (gh en échec, worktree prunable) avant jugement. Branche en avance d'un commit sur `origin/master` à jour, aucun rebase nécessaire. `scripts/menage_run.py` inchangé dans cette passe : le constat medium était un gap de tests, pas un défaut de code. `uv run --no-project python scripts/generer_cibles.py --verifier` : OK (21 fichiers conformes). Tests ciblés : `uv run --no-project --with pytest python -m pytest -q --tb=short tests/test_menage_run.py` — 23 passed (21 avant la passe + 2 ajoutés).
+
+- Important, medium, second avis n° 1 : réel, corrigé. Gap de tests, pas de défaut de code : la sonde montre que `--liste` avec gh en échec renvoie 0 avec l'avertissement « gh indisponible… » sur stderr, toutes les branches « gardé » raison SANS_GH et PR « — » (null en JSON), et que le worktree prunable (dossier supprimé) affiche « retirable / dossier disparu » avec la tête reprise des métadonnées et l'activité « — », sans crash ni modification. Corrigé par deux tests : `test_liste_sans_gh_avertissement_garde_tout_sans_pr` et `test_liste_worktree_prunable_sans_crash_tete_des_metadonnees` (Markdown et JSON, lecture seule prouvée par `m.refs()` identique avant/après).
+- Nit, low, second avis n° 2 : réel, laissé. `pr_de` affiche la première PR trouvée par `headRefName` ; avec plusieurs PR sur une branche, la colonne PR peut montrer une PR fermée alors que le plan retient via une autre PR ouverte. Affichage seul — le verdict suit toujours le plan ; low, hors périmètre de correction de la passe.
+- Nit, low, second avis n° 3 : réel, laissé. `--liste --distant` est accepté en silence (sans effet dans le chemin `--liste`), alors que `--appliquer`/`--fetch` sont refusés code 2. Cosmétique, aucun risque de mutation.
+- Nit, low, second avis n° 4 : réel, laissé. `cellule` échappe `|` mais pas les backticks ; un nom de branche contenant un backtick (autorisé par `git check-ref-format`) casserait le code span de la colonne Nom.
+
+Vérifié sans défaut : refus de `--liste --appliquer`/`--liste --fetch` code 2 avant tout appel git (test à espion, aucun `fetch`) ; parité tableau Markdown / JSON ; verdicts identiques au plan (`retirable` ⇔ action `supprimer`/`retirer`/`prune`) ; la sortie sans `--liste` est inchangée (tests existants toujours verts) ; aucune commande git ou gh écrivante ajoutée.
+
+Décision : un constat Important (medium) corrigé dans la passe, par tests seuls ; aucun défaut de code sur les chemins relus.
