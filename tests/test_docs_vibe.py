@@ -38,17 +38,16 @@ def test_readme_nomme_les_huit_skills_et_renvoie_au_banc():
     assert "docs/banc-vibe.md" in texte, "renvoi à docs/banc-vibe.md absent du README"
 
 
-def test_changelog_entree_0280_plugin_natf_et_banc_en_preparation():
+def test_changelog_entree_0280_publiee_avec_run_pilote():
     texte = lire("CHANGELOG.md")
-    # La version 0.28.0 reste « en préparation » : la décision de version est
-    # réservée à Anaël (spec 0.28.0, hors périmètre), et le test de cohérence de
-    # version (`test_v024_skills_et_review.py::test_version`) exige que la
-    # version en tête du CHANGELOG soit celle de `.claude-plugin/plugin.json`.
-    assert "**0.28.0 — en préparation, non publiée**" in texte, "entrée 0.28.0 absente de CHANGELOG.md"
-    entree = texte.split("**0.28.0 — en préparation, non publiée**", 1)[1].split("- **0.27.0**", 1)[0].lower()
-    assert "plugin natif" in entree, "le plugin natif n'est pas mentionné dans l'entrée 0.28.0"
-    assert "banc" in entree and "aucun run joué" in entree, \
-        "le banc en préparation (aucun run joué) n'est pas mentionné dans l'entrée 0.28.0"
+    assert "- **0.28.0** (2026-12-12)" in texte, "entrée 0.28.0 datée absente de CHANGELOG.md"
+    entree = texte.split("- **0.28.0** (2026-12-12)", 1)[1].split("- **0.27.0**", 1)[0]
+    assert "en préparation" not in entree.lower(), "l'entrée 0.28.0 se dit encore en préparation"
+    assert "plugin natif" in entree.lower(), "le plugin natif n'est pas mentionné dans l'entrée 0.28.0"
+    assert "banc" in entree.lower() and "sept cellules" in entree, "l'état du banc n'est pas dans l'entrée 0.28.0"
+    for pr in ("#72", "#73", "#74", "#75"):
+        assert pr in entree, f"{pr} absente de l'entrée 0.28.0"
+    assert "run pilote" in entree.lower()
 
 
 def test_bancs_readme_renvoie_au_banc_vibe():
