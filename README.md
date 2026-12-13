@@ -87,7 +87,7 @@ Mesurez votre point de départ avant de changer de méthode : `/agent-cost-kit:m
 - [Aiguillage sans cadrage](docs/aiguillage-stories.md) (expérimental) : règle de l'orchestrateur pour les petites stories, chiffres de la veille (T13, T13 bis).
 - [Re-tester le kit à la sortie d'un modèle](bancs/README.md) : corpus, bancs et références datées ; le skill `/agent-cost-kit:new-model` vérifie s'il existe un modèle à évaluer, ou déroule l'évaluation pour un identifiant donné.
 
-- [Prise en charge de Mistral Vibe](docs/installation.md#mistral-vibe) : installation (alias `cost-kit-*`, consignes, plugin natif, hooks), cinq agents et huit skills ; [banc léger de calibration Vibe](docs/banc-vibe.md) (en préparation, aucun run joué).
+- [Prise en charge de Mistral Vibe](docs/installation.md#mistral-vibe) : installation (alias `cost-kit-*`, consignes, plugin natif, hooks), cinq agents et huit skills ; [banc léger de calibration Vibe](docs/banc-vibe.md) (sept cellules jouées, indications et non preuves).
 - [Historique des versions](CHANGELOG.md).
 
 **Contribuer** : la CI lance les tests sur Linux et Windows et valide le plugin (`claude plugin validate . --strict`) à chaque PR ; `master` est protégé, une PR ne fusionne que si la CI est verte.

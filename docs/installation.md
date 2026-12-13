@@ -45,6 +45,8 @@ Signalé sans être écrasé : une valeur déjà posée et différente de `defau
 
 Vérification : redémarrez Vibe (aucun avertissement de configuration au démarrage), puis `vibe config schema`.
 
+Run autonome en headless : `vibe -p` ne peut pas demander d'approbation. Le run pilote se lance en `--auto-approve`, dans un clone dédié du dépôt, avec `AGENT_COST_KIT_HOME` sur une copie propre de `master`, une borne `--time-limit` (`--max-price` est posé aussi, mais n'agit qu'avec une clé API facturée : sous abonnement, Vibe compte tout à 0 $), et sans fusion (Anaël fusionne). Détail et commande type : section « Spécificités Mistral Vibe » de `modeles/run-autonome.md`.
+
 Les skills user-invocable du plugin (barre `/` en Desktop et CLI) :
 
 | Skill | Rôle |
