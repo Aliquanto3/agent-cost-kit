@@ -872,13 +872,26 @@ def verifier_vibe(cible: Path = CIBLE_VIBE) -> list[str]:
 
 
 def _arbre(racine: Path) -> dict[str, Path]:
+    """Fichiers de racine, sous-liens et jonctions suivis comme le fait la sauvegarde (copytree) :
+    rglob ne les suit pas de la même façon selon l'OS et la version de Python. Un lien vers un
+    dossier déjà ouvert plus haut (boucle) n'est pas parcouru."""
     if not racine.is_dir():
         return {}
-    return {
-        p.relative_to(racine).as_posix(): p
-        for p in racine.rglob("*")
-        if p.is_file() and p.suffix != ".pyc" and "__pycache__" not in p.relative_to(racine).parts
-    }
+    arbre: dict[str, Path] = {}
+
+    def parcourir(dossier: Path, ouverts: frozenset[str]) -> None:
+        for p in sorted(dossier.iterdir()):
+            if p.name == "__pycache__":
+                continue
+            if p.is_dir():
+                reel = os.path.normcase(os.path.realpath(p))
+                if reel not in ouverts:
+                    parcourir(p, ouverts | {reel})
+            elif p.is_file() and p.suffix != ".pyc":
+                arbre[p.relative_to(racine).as_posix()] = p
+
+    parcourir(racine, frozenset({os.path.normcase(os.path.realpath(racine))}))
+    return arbre
 
 
 def plan_installation(dest: Path, source: Path = CIBLE_AG) -> dict[str, list[str]]:
@@ -934,11 +947,18 @@ def installer_local(
     lien = est_lien(dest)
     if lien and dest.exists():
         pointe = os.path.realpath(dest)
-        base_reelle = os.path.realpath(dest.parent.parent / "avant-cost-kit")
-        if _chevauche(pointe, os.path.realpath(source)) or _chevauche(pointe, base_reelle):
+        base = dest.parent.parent / "avant-cost-kit"
+        parent_reel = os.path.normcase(os.path.realpath(dest.parent))
+        ancetre = os.path.normcase(pointe)
+        if (
+            _chevauche(pointe, os.path.realpath(source))
+            or _chevauche(pointe, os.path.realpath(base))
+            or parent_reel == ancetre
+            or parent_reel.startswith(ancetre.rstrip(os.sep) + os.sep)
+        ):
             raise InstallationEchouee(
-                f"{dest} est un lien vers {pointe}, qui recouvre la source {source} ou la sauvegarde"
-                f" {base_reelle} : refus, rien n'est écrit"
+                f"{dest} est un lien vers {pointe}, qui recouvre la source {source}, la sauvegarde"
+                f" {base} ou un dossier parent de {dest} : refus, rien n'est écrit"
             )
     if not appliquer:
         return plan, None

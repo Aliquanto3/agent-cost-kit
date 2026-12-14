@@ -417,6 +417,40 @@ def test_dest_lien_qui_recouvre_la_source_refuse(tmp_path, vers):
     ]
 
 
+@pytest.mark.parametrize("vers", ["parent", "grand-parent"])
+def test_dest_lien_vers_un_ancetre_refuse(tmp_path, vers):
+    # Sans refus, la sauvegarde copierait dest dans lui-même jusqu'à la limite de longueur des chemins.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    (dest.parent / "voisin.txt").parent.mkdir(parents=True)
+    (dest.parent / "voisin.txt").write_text("V", encoding="utf-8")
+    faire_lien(dest, {"parent": dest.parent, "grand-parent": dest.parent.parent}[vers])
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee, match="refus, rien n'est écrit"):
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+    assert gc.est_lien(dest) and (dest.parent / "voisin.txt").read_text(encoding="utf-8") == "V"
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
+def test_dest_lien_vers_un_voisin_accepte(tmp_path):
+    src = source(tmp_path / "depot")
+    dest, sauvegarde_attendue, _ = chemins_dest(tmp_path)
+    voisin = dossier(dest.parent / "clone", temoin="T")
+    faire_lien(dest, voisin)
+    _, sauvegarde = gc.installer_local(dest, src, appliquer=True, jour="20261214")
+    assert sauvegarde == sauvegarde_attendue and not gc.est_lien(dest)
+    assert (voisin / "temoin.txt").read_text(encoding="utf-8") == "T"
+
+
+def test_plan_suit_les_sous_liens_sans_boucler(tmp_path):
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "lie", dossier(tmp_path / "E", temoin="TE"))
+    faire_lien(dest / "boucle", dest)
+    plan = gc.plan_installation(dest, source(tmp_path / "depot"))
+    assert plan["supprimé"] == ["lie/temoin.txt", "vieux.txt"]
+
+
 def test_cli_dest_lien_annonce_le_retrait(tmp_path, capsys):
     cible = dossier(tmp_path / "D", vieux="V")
     dest, _, _ = chemins_dest(tmp_path)
