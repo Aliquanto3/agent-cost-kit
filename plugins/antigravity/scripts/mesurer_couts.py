@@ -2065,10 +2065,10 @@ def resume(
         )
     gros_impact = [a for a in arbres if a["agents"] > 1]
     if gros_impact:
-        sortie += ["", "Médiane par arbre d'agents de plus d'un agent : "
+        sortie += ["", ("Médiane par arbre d'agents de plus d'un agent : "
                    f"{fourchette(mediane([a['energie_wh_min'] for a in gros_impact]), mediane([a['energie_wh_max'] for a in gros_impact]), 1)} Wh, "
                    f"{fourchette(mediane([a['gwp_gco2e_min'] for a in gros_impact]), mediane([a['gwp_gco2e_max'] for a in gros_impact]), 1)} gCO2e, "
-                   f"{fourchette(mediane([a['eau_l_min'] for a in gros_impact]), mediane([a['eau_l_max'] for a in gros_impact]), 2)} L."]
+                   f"{fourchette(mediane([a['eau_l_min'] for a in gros_impact]), mediane([a['eau_l_max'] for a in gros_impact]), 2)} L.")]
     total_gwp = sum(m["gwp_gco2e"]["max"] + m["gwp_gco2e"]["min"] for m in par_modele.values()) or 1e-9
     familles = sorted({fam for (_, fam) in par_modele})
     sortie += ["", "| Modèle | Part du GWP (moyenne min-max) | GWP |", "|---|---|---|"]
@@ -2082,11 +2082,11 @@ def resume(
         "",
         MISE_EN_GARDE_ENTREE[methode],
         "- La réflexion masquée n'est pas dans les tokens comptés : l'estimation est une borne basse.",
-        "- Les paramètres des modèles Anthropic ne sont pas publiés ; EcoLogits les estime et le signale "
+        ("- Les paramètres des modèles Anthropic ne sont pas publiés ; EcoLogits les estime et le signale "
         "(avertissement « architecture non publiée »), d'où la fourchette. "
-        "Latence : formule de repli ML.ENERGY (pas de mesure).",
-        f"- Mix électrique {mix} (USA : choix d'EcoLogits pour Anthropic) ; changez-le avec `--mix`. "
-        "La fabrication du matériel est incluse dans le GWP, pas dans l'eau.",
+        "Latence : formule de repli ML.ENERGY (pas de mesure)."),
+        (f"- Mix électrique {mix} (USA : choix d'EcoLogits pour Anthropic) ; changez-le avec `--mix`. "
+        "La fabrication du matériel est incluse dans le GWP, pas dans l'eau."),
     ]
     if replis:
         sortie.append(

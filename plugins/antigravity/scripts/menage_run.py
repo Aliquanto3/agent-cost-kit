@@ -375,8 +375,8 @@ def rapport_liste(ctx: Ctx, lignes: list[dict]) -> str:
     for l in lignes:
         L.append(f"| {l['type']} | `{cellule(l['nom'])}` | `{l['sha']}` | {cellule(l['activite'])} | "
                  f"{cellule(l['pr'] or '')} | {l['verdict']} | {cellule(l['raison'])} |")
-    L += ["", "Lecture seule : rien n'a été modifié. Sans `--liste` : le plan de ménage ; "
-               "avec `--appliquer` : son exécution."]
+    L += ["", ("Lecture seule : rien n'a été modifié. Sans `--liste` : le plan de ménage ; "
+               "avec `--appliquer` : son exécution.")]
     return "\n".join(L) + "\n"
 
 
