@@ -19,6 +19,7 @@ import generer_cibles as gc
 NOMS = [
     "audit-derive",
     "avancement-run",
+    "bilan-tokens",
     "cost-kit-install-vibe",
     "file-prs",
     "menage-run",
@@ -45,7 +46,8 @@ def arbre(tmp_path, monkeypatch):
     for rel in ("agents", "commands", "skills", "sources", "modeles", ".claude-plugin", "plugins/couts-session/donnees"):
         shutil.copytree(RACINE / rel, tmp_path / rel)
     (tmp_path / "scripts").mkdir()
-    for script in ("mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py"):
+    for script in ("mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
+                   "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py"):
         shutil.copy2(RACINE / "scripts" / script, tmp_path / "scripts" / script)
     monkeypatch.setattr(gc, "RACINE", tmp_path)
     monkeypatch.setattr(gc, "SOURCES_VIBE", tmp_path / "sources" / "vibe" / "skills")
@@ -61,7 +63,7 @@ def test_vibe_skills_du_depot_synchronises():
     assert gc.verifier_vibe(gc.CIBLE_VIBE) == []
 
 
-def test_huit_skills_generes_identiques_aux_fichiers_du_depot(tmp_path):
+def test_neuf_skills_generes_identiques_aux_fichiers_du_depot(tmp_path):
     cible = tmp_path / "skills"
     ecrits = gc.generer_vibe(cible)
     assert ecrits == [f"{nom}/SKILL.md" for nom in NOMS]
@@ -140,16 +142,16 @@ def test_skill_absent_signale_absent(tmp_path):
 
 def test_verifier_sans_ecart_code_0(capsys):
     assert gc.main(["--verifier"]) == 0
-    assert capsys.readouterr().out.strip() == "Cibles conformes : Antigravity (21 fichiers), Vibe (8 skills)."
+    assert capsys.readouterr().out.strip() == "Cibles conformes : Antigravity (28 fichiers), Vibe (9 skills)."
 
 
 # --- Critère 3 : l'étape 0 a une seule source -------------------------------------------------
 
 
-def test_etape_0_modifiee_change_les_sept_skills_ensemble(monkeypatch):
+def test_etape_0_modifiee_change_les_huit_skills_ensemble(monkeypatch):
     avant = gc.fichiers_vibe()
     ancien = gc.FRAGMENT_ETAPE_0_VIBE
-    assert sum("chemins.toml" in c for c in avant.values()) == 7
+    assert sum("chemins.toml" in c for c in avant.values()) == 8
     monkeypatch.setattr(gc, "FRAGMENT_ETAPE_0_VIBE", "0. **Chemin du dépôt.** Étape 0 modifiée pour le test.")
     apres = gc.fichiers_vibe()
     changes = sorted(rel.split("/")[0] for rel in avant if avant[rel] != apres[rel])

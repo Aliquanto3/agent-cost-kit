@@ -105,6 +105,7 @@ SOURCES_VIBE = RACINE / "sources" / "vibe" / "skills"
 SKILLS_VIBE: dict[str, dict] = {
     "audit-derive": {"mode": "adapte", "commande": "audit-derive", "etape_0": False},
     "avancement-run": {"mode": "gabarit", "commande": "avancement-run"},
+    "bilan-tokens": {"mode": "adapte", "commande": "bilan-tokens", "etape_0": True},
     "cost-kit-install-vibe": {"mode": "gabarit", "commande": "cost-kit-install-vibe"},
     "file-prs": {"mode": "gabarit", "commande": "file-prs"},
     "menage-run": {"mode": "gabarit", "commande": "menage-run"},
@@ -130,6 +131,10 @@ REMPLACEMENTS_SKILL_VIBE = (
     ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé) → `second-avis`",
      "`dev-story` → `second-avis`"),
     ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`<depot>/modeles/REVIEW.md`"),
+    # bilan-tokens : la surface Vibe est ciblée par défaut (--vibe), comme pour mesurer-couts.
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --mois AAAA-MM',
+     '"<depot>/scripts/bilan_tokens.py" --vibe --mois AAAA-MM'),
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"<depot>/scripts/bilan_tokens.py" --fusionner'),
 )
 
 FRAGMENT_ETAPE_0_VIBE = (
@@ -295,6 +300,26 @@ def _generer_skill_adapte(nom: str) -> str:
     desc = _appliquer(champs["description"].strip().strip('"'), REMPLACEMENTS_SKILL).strip()
     corps = _appliquer(corps, REMPLACEMENTS_SKILL)
     return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
+
+
+# bilan-tokens (Antigravity) : source skills/bilan-tokens/SKILL.md ; la surface Antigravity est ciblée
+# par défaut (--antigravity). Chaque paire doit trouver sa formulation, sinon la génération échoue.
+REMPLACEMENTS_BILAN_AG = (
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --mois AAAA-MM',
+     '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --antigravity --mois AAAA-MM'),
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --fusionner'),
+)
+
+
+def _generer_skill_bilan_tokens_antigravity() -> str:
+    src = (RACINE / "skills" / "bilan-tokens" / "SKILL.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    champs, corps = _separer_frontmatter(src)
+    for ancien, nouveau in REMPLACEMENTS_BILAN_AG:
+        if ancien not in corps:
+            raise RuntimeError(f"skills/bilan-tokens/SKILL.md : formulation absente (source reformulée ?) : {ancien}")
+        corps = corps.replace(ancien, nouveau)
+    desc = champs["description"].strip().strip('"')
+    return f"---\nname: bilan-tokens\ndescription: >-\n  {desc}\n---\n\n{corps}"
 
 
 def _generer_skill_depuis_commande(nom: str, script: str, extra_args: str) -> str:
@@ -679,7 +704,16 @@ def fichiers_antigravity() -> dict[str, str]:
         sortie[f"agents/{nom}.md"] = _generer_agent(nom)
     for nom in ("orienter", "audit-derive"):
         sortie[f"skills/{nom}/SKILL.md"] = _generer_skill_adapte(nom)
-    for script in ("mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py"):
+    # bilan_tokens.py résout gabarit.html et i18n/ en ../skills/bilan-tokens/ de son dossier : même disposition.
+    sortie["skills/bilan-tokens/SKILL.md"] = _generer_skill_bilan_tokens_antigravity()
+    for rel in ("gabarit.html", "i18n/en.json", "i18n/de.json"):
+        sortie[f"skills/bilan-tokens/{rel}"] = (
+            (RACINE / "skills" / "bilan-tokens" / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+        )
+    for script in (
+        "mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
+        "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py",
+    ):
         sortie[f"scripts/{script}"] = (RACINE / "scripts" / script).read_text(encoding="utf-8").replace("\r\n", "\n")
     return sortie
 

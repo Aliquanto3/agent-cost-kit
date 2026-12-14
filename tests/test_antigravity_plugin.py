@@ -80,7 +80,7 @@ def test_rules_agents_md_plafond_et_voie_legere():
 
 def test_skills_antigravity_frontmatter_et_proprete():
     dossiers = sorted(p for p in (CIBLE / "skills").iterdir() if p.is_dir())
-    assert {d.name for d in dossiers} == {"orienter", "audit-derive", "mesurer-couts", "avancement-run", "story-workflow"}
+    assert {d.name for d in dossiers} == {"orienter", "audit-derive", "mesurer-couts", "avancement-run", "story-workflow", "bilan-tokens"}
     for d in dossiers:
         texte = (d / "SKILL.md").read_text(encoding="utf-8")
         assert texte.startswith("---\n")
