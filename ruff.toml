@@ -1,0 +1,12 @@
+# Ruff est une porte de CI (0.30.0). Jeu ciblé : règles qui trouvent de vrais défauts, pas de style.
+target-version = "py311"
+extend-exclude = [".claude", ".agents", "_bmad", "_bmad-output"]
+
+[lint]
+select = ["F", "E9", "I", "FURB167", "ISC004"]
+
+[lint.per-file-ignores]
+# Ces fichiers tournent dans le langage de workflow d'Antigravity : noms injectés par l'exécuteur
+# (F821), `await`/`yield` au niveau module (F704, PLE1142). Ce ne sont pas des modules Python importables.
+"plugins/antigravity/workflows/story_chain.py" = ["F821", "F704", "PLE1142"]
+"bancs/banc_*_antigravity.py" = ["F821", "F704", "PLE1142"]

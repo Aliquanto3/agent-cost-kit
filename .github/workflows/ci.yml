@@ -30,6 +30,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
+      # Ruff ciblé (ruff.toml) : porte de CI depuis la 0.30.0. Version épinglée.
+      - name: Lint (ruff)
+        run: uvx ruff@0.17.7 check .
       # Une seule commande pour les deux cibles générées : plugins/antigravity/ et vibe/skills/.
       - name: Vérifier les cibles générées (Antigravity, Vibe)
         run: uv run --no-project python scripts/generer_cibles.py --verifier
