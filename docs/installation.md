@@ -62,6 +62,25 @@ Les skills user-invocable du plugin (barre `/` en Desktop et CLI) :
 
 Les hooks du plugin : `post_agent` sur `dev-story`/`dev-story-fort` et `reviewer` lancent le contrôle rapide du projet courant — `.claude/cost-kit/controle_rapide.py` s'il existe (résolu depuis le dossier de travail de la session, jamais depuis le dossier du plugin), sinon un message d'une ligne qui renvoie à `cost-kit-install-vibe`. `second-avis` et `lookup`, en lecture seule, ne déclenchent rien. Un hook `notification` journalise les arrêts réservés (approbation demandée, question posée, tour en échec) dans `PLUGIN_DATA/notifications.jsonl` et notifie visuellement sous Windows.
 
+## Google Antigravity
+
+Le kit existe aussi pour Antigravity : un plugin natif (`plugins/antigravity/`, généré depuis la source canonique) avec quatre sous-agents, les règles voie légère, cinq skills et le workflow `story_chain.py`.
+
+Prérequis : Antigravity installé et lancé au moins une fois (il crée `~/.gemini/`), un clone du kit à jour, `uv`. Le plugin versionné dans le dépôt est installé tel quel : si le doute existe, `uv run --no-project python scripts/generer_cibles.py --verifier` doit répondre « Cibles conformes ».
+
+```
+uv run --no-project python scripts/generer_cibles.py --installer-local             # aperçu, rien n'est écrit
+uv run --no-project python scripts/generer_cibles.py --installer-local --appliquer   # écrit
+```
+
+L'aperçu liste, fichier par fichier, ce qui serait `créé`, `remplacé` ou `supprimé` dans la destination. `--appliquer` remplace l'installation : si elle existe, elle est d'abord copiée, avec les fichiers que vous y auriez ajoutés, dans `~/.gemini/config/avant-cost-kit/agent-cost-kit-AAAAMMJJ` (suffixe `-2`, `-3`… si la sauvegarde du jour existe déjà ; jamais dans le dossier des plugins, pour qu'elle ne soit pas chargée comme plugin). Une installation déjà conforme n'est pas touchée : relancer la commande ne change rien et ne crée pas de sauvegarde. La nouvelle version est copiée avant que l'ancienne soit retirée : si la copie échoue, l'installation reste intacte ; si le remplacement échoue ensuite (fichier verrouillé par Antigravity ouvert), le message donne le chemin de la sauvegarde. `--appliquer` sans `--installer-local` est refusé, comme l'installation d'un plugin versionné qui ne correspond plus à la source.
+
+Chemin d'installation : `~/.gemini/config/plugins/agent-cost-kit/`. Un autre dossier se passe en argument (`--installer-local DOSSIER`) ; la sauvegarde va alors dans `DOSSIER/../../avant-cost-kit/` (dossier créé au besoin), soit deux niveaux au-dessus de `DOSSIER`.
+
+Vérification : relancez la commande sans `--appliquer`, elle doit répondre « déjà conforme » ; puis redémarrez Antigravity, le plugin `agent-cost-kit` et ses skills apparaissent.
+
+Désinstallation : supprimez `~/.gemini/config/plugins/agent-cost-kit/` (le script ne supprime jamais seul le plugin), puis redémarrez Antigravity. Les sauvegardes de `~/.gemini/config/avant-cost-kit/` se suppriment à la main.
+
 ## Contenu
 
 | Élément | Rôle |
