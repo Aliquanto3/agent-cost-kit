@@ -21,14 +21,15 @@ LANCEMENT_SCRIPT = re.compile(
 OPTION_CITEE = re.compile(r"(?<![\w-])--[A-Za-z][A-Za-z0-9_-]*")
 
 OPTIONS_UV = {"--no-project"}
-# Options d'autres CLI explicitement citées dans le texte de ces gabarits :
-# - file-prs.md : `gh run rerun --failed`
-# - menage-run.md : `git fetch --prune`, `git push --force-with-lease`
-# - relancer-run.md : `claude -p --max-budget-usd`, `vibe -p --trust`
-OPTIONS_AUTRES_OUTILS: dict[str, set[str]] = {
-    "file-prs.md": {"--failed"},
-    "menage-run.md": {"--prune", "--force-with-lease"},
-    "relancer-run.md": {"--max-budget-usd", "--trust"},
+# Options d'autres CLI citées dans le texte de ces gabarits, exclues par fragment
+# exact (et non par nom) : une même option citée ailleurs pour le script reste
+# vérifiée. Chaque fragment doit exister, sinon l'exclusion est périmée.
+# `gh` (--failed), `git` (--prune, --force-with-lease), `claude` (--max-budget-usd),
+# `vibe` (--trust).
+FRAGMENTS_AUTRES_OUTILS: dict[str, tuple[str, ...]] = {
+    "file-prs.md": ("gh run rerun --failed",),
+    "menage-run.md": ("git fetch --prune", "passe par `--force-with-lease`"),
+    "relancer-run.md": ("transmise à `--max-budget-usd`", "vibe -p --trust"),
 }
 
 GABARITS_ATTENDUS = {
@@ -78,8 +79,12 @@ def _verifier_dossier_gabarits(
         assert len(scripts) == 1, f"{gabarit.name} lance plusieurs scripts : {scripts}"
         script_nom = scripts[0]
         reelles = _options_argparse(dossier_scripts / script_nom)
-        exclues = OPTIONS_UV | OPTIONS_AUTRES_OUTILS.get(gabarit.name, set())
-        citees = set(OPTION_CITEE.findall(texte)) - exclues
+        for fragment in FRAGMENTS_AUTRES_OUTILS.get(gabarit.name, ()):
+            assert fragment in texte, (
+                f"{gabarit.name} : fragment exclu introuvable (exclusion périmée) : {fragment!r}"
+            )
+            texte = texte.replace(fragment, "")
+        citees = set(OPTION_CITEE.findall(texte)) - OPTIONS_UV
         assert citees, f"{gabarit.name} ({script_nom}) : aucune option détectée"
         inconnues = sorted(citees - reelles)
         assert not inconnues, (
@@ -119,19 +124,20 @@ def test_options_des_gabarits_existent_dans_argparse():
             "\nOption test : `--option-inventee`.\n",
         ),
         ("avancement-run.md", "--fausse-option", " --fausse-option"),
+        # Option d'une autre CLI citée pour le script lui-même : reste vérifiée.
+        ("file-prs.md", "--failed", "\nRelance : `file_prs.py 12 --failed`.\n"),
     ],
 )
 def test_option_inventee_dans_copie_echoue_en_nommant_gabarit_et_option(
-    tmp_path, monkeypatch, gabarit_nom, option_inventee, ajout
+    tmp_path, gabarit_nom, option_inventee, ajout
 ):
     copie = tmp_path / "sources" / "vibe" / "skills"
     shutil.copytree(RACINE / "sources" / "vibe" / "skills", copie)
     cible = copie / gabarit_nom
     cible.write_text(cible.read_text(encoding="utf-8") + ajout, encoding="utf-8")
 
-    monkeypatch.setattr(sys.modules[__name__], "DOSSIER_GABARITS", copie)
     with pytest.raises(AssertionError) as erreur:
-        test_options_des_gabarits_existent_dans_argparse()
+        _verifier_dossier_gabarits(copie, DOSSIER_SCRIPTS)
     message = str(erreur.value)
     assert gabarit_nom in message
     assert option_inventee in message
