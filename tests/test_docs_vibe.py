@@ -8,6 +8,7 @@ SKILLS = [
     "cost-kit-install-vibe",
     "mesurer-couts",
     "avancement-run",
+    "bilan-tokens",
     "orienter",
     "audit-derive",
     "file-prs",
@@ -71,7 +72,7 @@ def test_tableau_skills_installation_sans_ligne_vide():
     lignes = lire("docs/installation.md").splitlines()
     i = lignes.index("| Skill | Rôle |")
     bloc = bloc_table(lignes, i)
-    assert len(bloc) == 10, f"tableau des skills cassé ou incomplet : {len(bloc)} lignes au lieu de 10 (en-tête + séparateur + 8 skills)"
+    assert len(bloc) == 11, f"tableau des skills cassé ou incomplet : {len(bloc)} lignes au lieu de 11 (en-tête + séparateur + 9 skills)"
     for skill in SKILLS:
         assert any(skill in rangee for rangee in bloc), f"{skill} sorti du tableau des skills"
 

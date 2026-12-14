@@ -54,6 +54,7 @@ Les skills user-invocable du plugin (barre `/` en Desktop et CLI) :
 | `cost-kit-install-vibe` | Installation guidée : partie machine (alias, consignes, plugin natif) puis projet (contrôle rapide dans `.claude/cost-kit/`). |
 | `mesurer-couts` | Coût réel par agent et par story, surface Vibe incluse par défaut (`scripts/mesurer_couts.py --vibe`). |
 | `avancement-run` | Synthèse d'avancement d'un run autonome (`scripts/avancement_run.py`). |
+| `bilan-tokens` | Bilan mensuel des tokens Vibe et Claude Code, page HTML trilingue (`scripts/bilan_tokens.py --vibe`). |
 | `orienter` | Aiguillage d'entrée : voie légère, fiche courte, cadrage amont, `REVIEW.md`. |
 | `audit-derive` | Audit de la dérive doc ↔ code, en lecture seule. |
 | `file-prs` | Fusion d'une file de PR GitHub (`scripts/file_prs.py`). |
@@ -64,7 +65,7 @@ Les hooks du plugin : `post_agent` sur `dev-story`/`dev-story-fort` et `reviewer
 
 ## Google Antigravity
 
-Le kit existe aussi pour Antigravity : un plugin natif (`plugins/antigravity/`, généré depuis la source canonique) avec quatre sous-agents, les règles voie légère, cinq skills et le workflow `story_chain.py`.
+Le kit existe aussi pour Antigravity : un plugin natif (`plugins/antigravity/`, généré depuis la source canonique) avec quatre sous-agents, les règles voie légère, six skills (dont `bilan-tokens`) et le workflow `story_chain.py`.
 
 Prérequis : Antigravity installé et lancé au moins une fois (il crée `~/.gemini/`), un clone du kit à jour, `uv`. Le plugin versionné dans le dépôt est installé tel quel : si le doute existe, `uv run --no-project python scripts/generer_cibles.py --verifier` doit répondre « Cibles conformes ».
 
