@@ -177,3 +177,110 @@ def test_cli_appliquer_refuse_une_cible_perimee(tmp_path, capsys):
         gc.CIBLE_AG = avant
     assert "pas à jour" in capsys.readouterr().err
     assert not dest.exists()
+
+
+def test_interruption_clavier_apres_sauvegarde_donne_chemins_et_relance(tmp_path, capsys, monkeypatch):
+    import pytest
+
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    dest.mkdir(parents=True)
+    (dest / "a.txt").write_text("ancien", encoding="utf-8")
+    remplacer_reel = Path.replace
+
+    def interrompu(self, cible):
+        if self.name == ".agent-cost-kit-en-cours":
+            raise KeyboardInterrupt()
+        return remplacer_reel(self, cible)
+
+    monkeypatch.setattr(Path, "replace", interrompu)
+    with pytest.raises(KeyboardInterrupt):
+        gc.installer_local(dest, source(tmp_path), appliquer=True, jour="20261214")
+    monkeypatch.undo()
+    err = capsys.readouterr().err
+    sauvegarde = tmp_path / "g" / "c" / "avant-cost-kit" / "agent-cost-kit-20261214"
+    attente = tmp_path / "g" / "c" / "avant-cost-kit" / ".agent-cost-kit-en-cours"
+    assert str(sauvegarde) in err
+    assert str(attente) in err
+    assert not dest.exists()
+    assert (sauvegarde / "a.txt").read_text(encoding="utf-8") == "ancien"
+    assert (attente / "a.txt").read_text(encoding="utf-8") == "A"
+    assert (attente / "skills" / "b.txt").read_text(encoding="utf-8") == "B"
+
+
+def test_repli_shutil_move_si_replace_echoue(tmp_path, capsys, monkeypatch):
+    import errno
+
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    dest.mkdir(parents=True)
+    (dest / "vieux.txt").write_text("V", encoding="utf-8")
+    remplacer_reel = Path.replace
+    move_reel = gc.shutil.move
+    appels_move: list[tuple[Path, Path]] = []
+
+    def autre_volume(self, cible):
+        if self.name == ".agent-cost-kit-en-cours":
+            raise OSError(errno.EXDEV, "autre volume")
+        return remplacer_reel(self, cible)
+
+    def espion_move(src_path, dst_path, *a, **k):
+        appels_move.append((Path(src_path), Path(dst_path)))
+        return move_reel(src_path, dst_path, *a, **k)
+
+    monkeypatch.setattr(Path, "replace", autre_volume)
+    monkeypatch.setattr(gc.shutil, "move", espion_move)
+    assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 0
+    monkeypatch.undo()
+    sortie = capsys.readouterr().out
+    attente = tmp_path / "g" / "c" / "avant-cost-kit" / ".agent-cost-kit-en-cours"
+    assert "Sauvegarde : " in sortie and "Plugin Antigravity installé" in sortie
+    assert appels_move == [(attente, dest)]
+    assert not attente.exists()
+    assert (dest / "plugin.json").is_file() and not (dest / "vieux.txt").exists()
+    assert gc.plan_installation(dest) == {"créé": [], "remplacé": [], "supprimé": []}
+    assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 0
+    assert "déjà conforme" in capsys.readouterr().out
+
+
+def test_echec_repli_shutil_move_donne_la_sauvegarde(tmp_path, capsys, monkeypatch):
+    import errno
+    import pytest
+
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    dest.mkdir(parents=True)
+    (dest / "a.txt").write_text("ancien", encoding="utf-8")
+    remplacer_reel = Path.replace
+
+    def autre_volume(self, cible):
+        if self.name == ".agent-cost-kit-en-cours":
+            raise OSError(errno.EXDEV, "autre volume")
+        return remplacer_reel(self, cible)
+
+    def move_refuse(src_path, dst_path, *a, **k):
+        raise OSError("repli impossible")
+
+    monkeypatch.setattr(Path, "replace", autre_volume)
+    monkeypatch.setattr(gc.shutil, "move", move_refuse)
+    with pytest.raises(gc.InstallationEchouee) as exc:
+        gc.installer_local(dest, source(tmp_path), appliquer=True, jour="20261214")
+    monkeypatch.undo()
+    sauvegarde = tmp_path / "g" / "c" / "avant-cost-kit" / "agent-cost-kit-20261214"
+    attente = tmp_path / "g" / "c" / "avant-cost-kit" / ".agent-cost-kit-en-cours"
+    assert str(sauvegarde) in str(exc.value)
+    assert str(attente) in str(exc.value)
+    assert "repli impossible" in str(exc.value)
+    assert (sauvegarde / "a.txt").read_text(encoding="utf-8") == "ancien"
+    assert (attente / "a.txt").read_text(encoding="utf-8") == "A"
+
+    dest2 = tmp_path / "g2" / "c" / "plugins" / "agent-cost-kit"
+    dest2.mkdir(parents=True)
+    (dest2 / "vieux.txt").write_text("V", encoding="utf-8")
+
+    def move_erreur_shutil(src_path, dst_path, *a, **k):
+        raise gc.shutil.Error("copie échouée")
+
+    monkeypatch.setattr(Path, "replace", autre_volume)
+    monkeypatch.setattr(gc.shutil, "move", move_erreur_shutil)
+    assert gc.main(["--installer-local", str(dest2), "--appliquer"]) == 1
+    monkeypatch.undo()
+    err = capsys.readouterr().err
+    assert "Échec : " in err and "avant-cost-kit" in err and "copie échouée" in err

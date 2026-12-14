@@ -925,8 +925,18 @@ def installer_local(
         raise
     try:
         shutil.rmtree(dest)
-        attente.replace(dest)
-    except OSError as exc:
+        try:
+            attente.replace(dest)
+        except OSError:
+            shutil.move(attente, dest)
+    except KeyboardInterrupt:
+        print(
+            f"Installation interrompue ; l'ancienne installation est sauvegardée dans {sauvegarde}"
+            f" et la nouvelle version copiée dans {attente}",
+            file=sys.stderr,
+        )
+        raise
+    except (OSError, shutil.Error) as exc:
         raise InstallationEchouee(
             f"installation interrompue ({exc}) ; l'ancienne installation est sauvegardée dans {sauvegarde}"
             f" et la nouvelle version copiée dans {attente}"
