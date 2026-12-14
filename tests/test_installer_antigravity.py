@@ -248,6 +248,7 @@ def test_repli_shutil_move_si_replace_echoue(tmp_path, capsys, monkeypatch):
 
 def test_echec_repli_shutil_move_donne_la_sauvegarde(tmp_path, capsys, monkeypatch):
     import errno
+
     import pytest
 
     dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"

@@ -147,7 +147,7 @@ def test_appliquer(tmp_path, capsys):
 
 
 def test_remplacement_bloc_existant(tmp_path, capsys):
-    vieux = CONFIG_PERSONNEL + f"""
+    vieux = CONFIG_PERSONNEL + """
 # agent-cost-kit:debut
 [[models]]
 name = "mistral-large-4-0"
@@ -157,7 +157,7 @@ thinking = "low"
 # agent-cost-kit:fin
 """
     (tmp_path / "config.toml").write_text(vieux, encoding="utf-8")
-    consignes_vieilles = f"""Intro personnelle.
+    consignes_vieilles = """Intro personnelle.
 
 <!-- agent-cost-kit:debut -->
 ANCIEN BLOC
