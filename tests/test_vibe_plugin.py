@@ -75,7 +75,8 @@ def _attendu(ligne, nom):
 def test_plugin_json():
     manifeste = json.loads(_lire("vibe/plugin.json"))
     assert manifeste["name"] == "agent-cost-kit"
-    assert manifeste["version"] == "0.28.0"
+    # Même version que le manifeste Claude Code : un oubli de montée de version échoue ici.
+    assert manifeste["version"] == json.loads(_lire(".claude-plugin/plugin.json"))["version"]
     extension = manifeste["extensions"]["ai.mistral.vibe"]
     assert extension["schemaVersion"] == 1
     assert len(manifeste["description"]) > 40
