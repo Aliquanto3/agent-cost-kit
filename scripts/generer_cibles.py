@@ -3,12 +3,13 @@
 La racine du dépôt reste la source canonique (format Claude Code, rétrocompatible).
 Ce script génère de façon déterministe le plugin natif Antigravity sous ``plugins/antigravity/``
 à partir des agents, commandes, skills, tarifs et règles du dépôt, et les skills du plugin Vibe
-sous ``vibe/skills/`` (depuis ``skills/`` ou les gabarits ``sources/vibe/skills/<nom>.md``).
+sous ``vibe/skills/`` (depuis ``skills/`` ou les gabarits ``sources/vibe/skills/<nom>.md``), et les
+TOML d'agents Vibe sous ``vibe-agents/`` (depuis ``agents/*.md``).
 Modifier la source, jamais la copie générée.
 
 Usage :
-    uv run --no-project python scripts/generer_cibles.py                    # génère plugins/antigravity/ et vibe/skills/
-    uv run --no-project python scripts/generer_cibles.py --verifier         # échoue si une des deux cibles diverge (CI)
+    uv run --no-project python scripts/generer_cibles.py                    # génère plugins/antigravity/, vibe/skills/ et vibe-agents/
+    uv run --no-project python scripts/generer_cibles.py --verifier         # échoue si une des trois cibles diverge (CI)
     uv run --no-project python scripts/generer_cibles.py --installer-local  # aperçu de l'installation dans ~/.gemini/config/plugins/agent-cost-kit/
     uv run --no-project python scripts/generer_cibles.py --installer-local --appliquer  # écrit, avec sauvegarde de l'existant
 """
@@ -96,8 +97,8 @@ REMPLACEMENTS_SKILL = (
 
 
 # --- Cible Mistral Vibe : skills du plugin natif vibe/skills/<nom>/SKILL.md ---------------------
-# Seul vibe/skills/ est généré : plugin.json, hooks/, OUTILS.md et ai.mistral.vibe/ restent écrits
-# à la main, et les TOML d'agents (vibe-agents/) sont gardés par DIVERGENCES de test_vibe_plugin.py.
+# Dans vibe/, seul skills/ est généré : plugin.json, hooks/, OUTILS.md et ai.mistral.vibe/ restent écrits
+# à la main. Les TOML d'agents (vibe-agents/) forment la troisième cible, plus bas.
 CIBLE_VIBE = RACINE / "vibe" / "skills"
 SOURCES_VIBE = RACINE / "sources" / "vibe" / "skills"
 
@@ -871,6 +872,161 @@ def verifier_vibe(cible: Path = CIBLE_VIBE) -> list[str]:
     return ecarts
 
 
+# --- Cible Mistral Vibe : agents TOML vibe-agents/<nom>.toml (miroir ~/.vibe/agents/) ---------------
+# Corps d'instructions : agents/<source>.md passé par REMPLACEMENTS_AGENTS_VIBE (traductions de
+# vibe/OUTILS.md). Un TOML Vibe n'a ni `model` ni `tools` : alias, outils et délais de shell viennent
+# de la table AGENTS_VIBE ; « source » nomme l'agent dont le corps est repris (dev-story-fort).
+CIBLE_VIBE_AGENTS = RACINE / "vibe-agents"
+
+AGENTS_VIBE: dict[str, dict] = {
+    "dev-story": {
+        "alias": "cost-kit-dev",
+        "outils": ["read_file", "edit", "write_file", "bash", "git_bash"],
+        "delais_shell": True,
+        "description": (
+            "Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans "
+            "fusionner. À utiliser par l'orchestrateur pour le code courant ; pour une story transverse multi-"
+            "couches ou à risque, monter l'effort de l'alias `cost-kit-dev` dans `config.toml` avant le spawn "
+            "(grille du kit)."
+        ),
+    },
+    "dev-story-fort": {
+        "source": "dev-story",
+        "alias": "cost-kit-dev-fort",
+        "outils": ["read_file", "edit", "write_file", "bash", "git_bash"],
+        "delais_shell": True,
+        "description": (
+            "Implémente une story transverse multi-couches ou à risque dans un worktree, avec tests et commit, "
+            "sans fusionner. Même consigne que dev-story, sur l'alias cost-kit-dev-fort (mistral-large-4-0, "
+            "thinking high) : à utiliser quand relever l'effort de cost-kit-dev toucherait les dev-story déjà "
+            "lancés en run parallèle."
+        ),
+    },
+    "second-avis": {
+        "alias": "cost-kit-avis",
+        "outils": ["read_file", "bash", "git_bash"],
+        "delais_shell": False,
+        "description": (
+            "Relecture adversariale en lecture seule d'un diff de story, sur un modèle flash, pour quelques "
+            "centimes. À lancer par l'orchestrateur après dev-story et avant reviewer, à qui l'on transmet sa "
+            "liste. Il trouve des défauts que les autres relecteurs manquent (dépendance absente en CI, "
+            "branchement oublié). Ne corrige rien, ne décide pas seul."
+        ),
+    },
+    "reviewer": {
+        "alias": "cost-kit-review",
+        "outils": ["read_file", "edit", "write_file", "bash", "git_bash"],
+        "delais_shell": True,
+        "description": (
+            "Relit un commit ou un diff de story, corrige les constats Important (medium ou high) réels et "
+            "consigne la revue. À utiliser par l'orchestrateur après dev-story et second-avis, une passe par "
+            "story par défaut, relancée seulement après correction d'un constat Important, 3 passes au plus au "
+            "total, en lui transmettant la liste du second avis. Modèle et effort sont ceux de l'alias `cost-kit-"
+            "review` (grille du kit)."
+        ),
+    },
+    "lookup": {
+        "alias": "cost-kit-lookup",
+        "outils": ["read_file", "bash", "git_bash"],
+        "delais_shell": False,
+        "description": (
+            "Recherche ou lecture en lecture seule (où est défini un symbole, résumé d'un log ou d'une sortie de "
+            "tests, extraction d'une information d'un document du dépôt). À utiliser pour économiser le contexte "
+            "de l'orchestrateur ; jamais pour écrire du code, une spec ou une synthèse qui fonde une décision."
+        ),
+    },
+}
+
+# Une paire doit servir dans la source de son agent : une source reformulée fait échouer la génération
+# (RuntimeError qui nomme l'agent) au lieu de laisser passer une mention Claude Code dans le TOML.
+_SANS_SKILL = ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill")
+_SANS_PRIX_HAIKU = ("le prix de Haiku est multiplié par 5", "la lecture coûte cher sans besoin")
+REMPLACEMENTS_AGENTS_VIBE: dict[str, tuple[tuple[str, str], ...]] = {
+    "dev-story": (_SANS_SKILL,),
+    "dev-story-fort": (_SANS_SKILL,),
+    "reviewer": (
+        _SANS_SKILL,
+        ("outil lancé avec le délai maximal (600000 ms)",
+         "appelé avec le délai maximal disponible (600 s, réglé dans ce fichier)"),
+    ),
+    "second-avis": (_SANS_PRIX_HAIKU,),
+    "lookup": (_SANS_PRIX_HAIKU,),
+}
+
+
+def _generer_agent_vibe(nom: str) -> str:
+    conf = AGENTS_VIBE[nom]
+    chemin = f"agents/{conf.get('source', nom)}.md"
+    brut = (RACINE / chemin).read_text(encoding="utf-8").replace("\r\n", "\n")
+    _, corps = _separer_frontmatter(brut)
+    for ancien, nouveau in REMPLACEMENTS_AGENTS_VIBE.get(nom, ()):
+        if ancien not in corps:
+            raise RuntimeError(
+                f"agent Vibe {nom} ({chemin}) : formulation absente (source reformulée ?) : {ancien}"
+            )
+        corps = corps.replace(ancien, nouveau)
+    if "'''" in corps:
+        raise RuntimeError(f"agent Vibe {nom} ({chemin}) : ''' interdit dans le corps (chaîne littérale TOML)")
+    outils = ", ".join(json.dumps(t) for t in conf["outils"])
+    toml = (
+        f"description = {json.dumps(conf['description'], ensure_ascii=False)}\n"
+        'agent_type = "subagent"\n'
+        f"active_model = {json.dumps(conf['alias'])}\n"
+        f"enabled_tools = [{outils}]\n"
+        'disabled_skills = ["*"]\n'
+        "\n"
+        f"instructions = '''\n{corps}'''\n"
+    )
+    if conf["delais_shell"]:
+        # default_timeout est obligatoire dès que max_timeout_seconds est posé (rejet au spawn sans lui).
+        for shell in ("bash", "git_bash"):
+            toml += f"\n[tools.{shell}]\ndefault_timeout = 120.0\nmax_timeout_seconds = 600.0\n"
+    return toml
+
+
+def fichiers_vibe_agents() -> dict[str, str]:
+    """Retourne {<nom>.toml: contenu_utf8} complet de ``vibe-agents/``."""
+    return {f"{nom}.toml": _generer_agent_vibe(nom) for nom in sorted(AGENTS_VIBE)}
+
+
+def _tomls_presents(cible: Path) -> list[Path]:
+    return sorted(cible.glob("*.toml")) if cible.is_dir() else []
+
+
+def generer_vibe_agents(cible: Path = CIBLE_VIBE_AGENTS) -> list[str]:
+    """Écrit ``vibe-agents/*.toml`` en LF ; retire les TOML orphelins."""
+    attendus = fichiers_vibe_agents()
+    ecrits: list[str] = []
+    cible.mkdir(parents=True, exist_ok=True)
+    for rel, contenu in sorted(attendus.items()):
+        dest = cible / rel
+        actuel = dest.read_text(encoding="utf-8").replace("\r\n", "\n") if dest.is_file() else None
+        if actuel != contenu:
+            dest.write_text(contenu, encoding="utf-8", newline="\n")
+            ecrits.append(rel)
+    for p in _tomls_presents(cible):
+        if p.name not in attendus:
+            p.unlink()
+            ecrits.append(f"-{p.name}")
+    return ecrits
+
+
+def verifier_vibe_agents(cible: Path = CIBLE_VIBE_AGENTS) -> list[str]:
+    """Écarts de ``vibe-agents/`` sous la forme ``vibe-agents/<nom>.toml (différent|absent|inattendu)``."""
+    attendus = fichiers_vibe_agents()
+    ecarts: list[str] = []
+    for rel, contenu in sorted(attendus.items()):
+        dest = cible / rel
+        if not dest.is_file():
+            ecarts.append(f"vibe-agents/{rel} (absent)")
+        elif dest.read_text(encoding="utf-8").replace("\r\n", "\n") != contenu:
+            ecarts.append(f"vibe-agents/{rel} (différent)")
+    for p in _tomls_presents(cible):
+        if p.name not in attendus:
+            ecarts.append(f"vibe-agents/{p.name} (inattendu)")
+    return ecarts
+
+
 def _arbre(racine: Path) -> dict[str, Path]:
     """Fichiers de racine, sous-liens et jonctions suivis comme le fait la sauvegarde (copytree) :
     rglob ne les suit pas de la même façon selon l'OS et la version de Python. Un lien vers un
@@ -1031,11 +1187,11 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(flux, "reconfigure"):
             flux.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(
-        description="Génère ou vérifie les cibles Antigravity (plugins/antigravity/) et Vibe (vibe/skills/) "
+        description="Génère ou vérifie les cibles Antigravity (plugins/antigravity/) et Vibe (vibe/skills/, vibe-agents/) "
         "depuis la source canonique."
     )
     ap.add_argument(
-        "--verifier", action="store_true", help="vérifie la synchronisation des deux cibles sans rien écrire (CI)"
+        "--verifier", action="store_true", help="vérifie la synchronisation des trois cibles sans rien écrire (CI)"
     )
     ap.add_argument(
         "--installer-local",
@@ -1055,6 +1211,7 @@ def main(argv: list[str] | None = None) -> int:
             f"plugins/antigravity/{rel} ({etat})" for etat, _, rel in (e.partition(" : ") for e in verifier(CIBLE_AG))
         ]
         ecarts += verifier_vibe(CIBLE_VIBE)
+        ecarts += verifier_vibe_agents(CIBLE_VIBE_AGENTS)
         if ecarts:
             print("Cibles générées désynchronisées (relancer scripts/generer_cibles.py) :", file=sys.stderr)
             for e in ecarts:
@@ -1062,7 +1219,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             f"Cibles conformes : Antigravity ({len(fichiers_antigravity())} fichiers), "
-            f"Vibe ({len(fichiers_vibe())} skills)."
+            f"Vibe ({len(fichiers_vibe())} skills, {len(fichiers_vibe_agents())} agents)."
         )
         return 0
     if args.installer_local:
@@ -1105,6 +1262,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Génération Antigravity terminée ({len(ecrits)} fichier(s) mis à jour dans {CIBLE_AG}).")
     ecrits_vibe = generer_vibe(CIBLE_VIBE)
     print(f"Génération Vibe terminée ({len(ecrits_vibe)} fichier(s) mis à jour dans {CIBLE_VIBE}).")
+    ecrits_agents = generer_vibe_agents(CIBLE_VIBE_AGENTS)
+    print(f"Génération des agents Vibe terminée ({len(ecrits_agents)} fichier(s) mis à jour dans {CIBLE_VIBE_AGENTS}).")
     return 0
 
 

@@ -34,7 +34,7 @@ source: "Fiche affinée « Story 2 » du lot 0.29.0 (relecture de spec du 2026-1
 
 ## Reports
 
-- TOML d'agents (`vibe-agents/`) laissés à la main, gardés par `DIVERGENCES` de `tests/test_vibe_plugin.py` ; story de suivi possible : déplacer `DIVERGENCES` dans le générateur.
+- TOML d'agents (`vibe-agents/`) laissés à la main, gardés par `DIVERGENCES` de `tests/test_vibe_plugin.py` ; repris en 0.30.0 (story 3) : générés par `generer_cibles.py`.
 - Dérive connue : les options citées en dur dans les gabarits `mesurer-couts` et `avancement-run` ne sont pas comparées à l'argparse des scripts.
 - `REVIEW.md` : ligne de points d'accroche « un skill Vibe → modifier `sources/vibe/skills/` ou `skills/`, puis `generer_cibles.py` » à ajouter avec les stories 3 à 5, qui ajoutent les premiers skills par cette voie.
 
