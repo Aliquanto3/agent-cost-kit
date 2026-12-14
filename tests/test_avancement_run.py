@@ -712,7 +712,7 @@ def test_puce_menage_fait(tmp_path, monkeypatch):
 def test_puce_menage_a_faire_seulement_quand_tout_est_termine(tmp_path, monkeypatch):
     fini = " ".join(ar.rapport(ar.analyser(mini(tmp_path / "a", monkeypatch, {"1.1": "done"}, JOURNAL_FINI), NOW)).split())
     assert "Tous les développements prévus sont terminés" in fini
-    assert "Ménage de clôture à faire : `scripts/menage_run.py` en simulation, puis `--appliquer`." in fini
+    assert "Ménage de clôture à faire : `menage_run.py` (commande ou skill `menage-run`) en simulation, puis `--appliquer`." in fini
     enc = " ".join(ar.rapport(ar.analyser(mini(tmp_path / "b", monkeypatch, {"1.1": "done", "1.2": "backlog"},
                                                JOURNAL_FINI), NOW)).split())
     assert "Ménage de clôture" not in enc

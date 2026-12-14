@@ -111,6 +111,10 @@ def test_section_antigravity_du_modele_et_options_de_story_chain():
     for option in ("dev_model", "avec_second_avis", "second_avis_model", "reviewer_model", "max_passes", "base_branch"):
         assert f"`{option}`" in section, option
         assert f'args.get("{option}"' in chaine, option
+    # Chaque défaut écrit dans le modèle est celui du code (les défauts exécutés sont testés dans test_antigravity_plugin.py).
+    for option, defaut in re.findall(r"`([a-z_]+)` \([^)]*?défaut `?([A-Za-z0-9_]+)`?", section):
+        assert re.search(rf'args\.get\("{option}", "?{defaut}"?\)', chaine, re.IGNORECASE), (option, defaut)
+    assert "max(1, min(int(args.get(\"max_passes\", 2)), 3))" in chaine
     assert "Anaël fusionne" in section
     assert "n'a ni borne de durée ni borne de coût" in section
     assert "3 revues Carbon ont vidé le quota de 5 h" in section
