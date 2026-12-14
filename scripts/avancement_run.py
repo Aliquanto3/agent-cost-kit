@@ -1078,7 +1078,7 @@ def puces(a: dict) -> list[str]:
     if a.get("menage"):
         out.append(f"Ménage de clôture fait le {fmt_t(a['menage']['t'])} : {a['menage']['resultat'] or 'sans détail'}.")
     elif es["reste"] == 0 and not a["hors_suivi"]:
-        out.append("Ménage de clôture à faire : `scripts/menage_run.py` en simulation, puis `--appliquer`.")
+        out.append("Ménage de clôture à faire : `menage_run.py` (commande ou skill `menage-run`) en simulation, puis `--appliquer`.")
     src = a["sources_heures"]
     if es.get("fin") and src.get("interpolé", 0) * 2 > sum(src.values()):
         out.append("L'heure de fin est approximative : la plupart des lignes du journal n'ont pas d'heure "

@@ -47,7 +47,7 @@ def arbre(tmp_path, monkeypatch):
         shutil.copytree(RACINE / rel, tmp_path / rel)
     (tmp_path / "scripts").mkdir()
     for script in ("mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
-                   "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py"):
+                   "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py", "file_prs.py", "menage_run.py"):
         shutil.copy2(RACINE / "scripts" / script, tmp_path / "scripts" / script)
     monkeypatch.setattr(gc, "RACINE", tmp_path)
     monkeypatch.setattr(gc, "SOURCES_VIBE", tmp_path / "sources" / "vibe" / "skills")
@@ -142,7 +142,7 @@ def test_skill_absent_signale_absent(tmp_path):
 
 def test_verifier_sans_ecart_code_0(capsys):
     assert gc.main(["--verifier"]) == 0
-    assert capsys.readouterr().out.strip() == "Cibles conformes : Antigravity (28 fichiers), Vibe (9 skills)."
+    assert capsys.readouterr().out.strip() == "Cibles conformes : Antigravity (32 fichiers), Vibe (9 skills)."
 
 
 # --- Critère 3 : l'étape 0 a une seule source -------------------------------------------------

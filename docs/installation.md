@@ -65,7 +65,7 @@ Les hooks du plugin : `post_agent` sur `dev-story`/`dev-story-fort` et `reviewer
 
 ## Google Antigravity
 
-Le kit existe aussi pour Antigravity : un plugin natif (`plugins/antigravity/`, généré depuis la source canonique) avec quatre sous-agents, les règles voie légère, six skills (dont `bilan-tokens`) et le workflow `story_chain.py`.
+Le kit existe aussi pour Antigravity : un plugin natif (`plugins/antigravity/`, généré depuis la source canonique) avec quatre sous-agents, les règles voie légère, huit skills (dont `bilan-tokens`, `file-prs` et `menage-run`) et le workflow `story_chain.py`.
 
 Prérequis : Antigravity installé et lancé au moins une fois (il crée `~/.gemini/`), un clone du kit à jour, `uv`. Le plugin versionné dans le dépôt est installé tel quel : si le doute existe, `uv run --no-project python scripts/generer_cibles.py --verifier` doit répondre « Cibles conformes ».
 
