@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import stat
 import sys
 from datetime import date
 from pathlib import Path
@@ -889,6 +891,33 @@ def plan_installation(dest: Path, source: Path = CIBLE_AG) -> dict[str, list[str
     }
 
 
+def est_lien(chemin: Path) -> bool:
+    """Lien symbolique ou jonction Windows, même cassé (sans Path.is_junction, absent de Python 3.11)."""
+    if os.path.islink(chemin):
+        return True
+    if os.name != "nt":
+        return False
+    try:
+        st = os.lstat(chemin)
+    except OSError:
+        return False
+    return getattr(st, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
+def cible_lien(chemin: Path) -> str:
+    """Cible déclarée d'un lien ou d'une jonction (sans le préfixe Windows \\\\?\\)."""
+    try:
+        cible = os.readlink(chemin)
+    except OSError:
+        return "?"
+    return cible[4:] if cible.startswith("\\\\?\\") else cible
+
+
+def _chevauche(a: str, b: str) -> bool:
+    a, b = os.path.normcase(a), os.path.normcase(b)
+    return a == b or b.startswith(a.rstrip(os.sep) + os.sep) or a.startswith(b.rstrip(os.sep) + os.sep)
+
+
 def installer_local(
     dest: Path, source: Path = CIBLE_AG, appliquer: bool = False, jour: str | None = None
 ) -> tuple[dict[str, list[str]], Path | None]:
@@ -896,12 +925,27 @@ def installer_local(
     plugins, pour qu'elle ne soit jamais chargée comme plugin) avant de le remplacer.
     Rend (plan, dossier de sauvegarde ou None). Installation déjà conforme : rien n'est touché.
     La nouvelle version est d'abord copiée à côté de la sauvegarde : un échec de copie laisse dest
-    intact. Échec après la sauvegarde : InstallationEchouee, dont le message donne la sauvegarde."""
+    intact. Échec après la sauvegarde : InstallationEchouee, dont le message donne la sauvegarde.
+    dest lien ou jonction non conforme : la sauvegarde copie le contenu pointé, puis le lien seul est
+    retiré (jamais rmtree à travers lui) et remplacé par un vrai dossier ; la cible reste intacte."""
     plan = plan_installation(dest, source)
-    if not appliquer or not any(plan.values()):
+    if not any(plan.values()):
+        return plan, None
+    lien = est_lien(dest)
+    if lien and dest.exists():
+        pointe = os.path.realpath(dest)
+        base_reelle = os.path.realpath(dest.parent.parent / "avant-cost-kit")
+        if _chevauche(pointe, os.path.realpath(source)) or _chevauche(pointe, base_reelle):
+            raise InstallationEchouee(
+                f"{dest} est un lien vers {pointe}, qui recouvre la source {source} ou la sauvegarde"
+                f" {base_reelle} : refus, rien n'est écrit"
+            )
+    if not appliquer:
         return plan, None
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
-    if not dest.exists():
+    if lien and not dest.exists():
+        os.unlink(dest)  # lien cassé : rien à sauvegarder, on retire le lien seul
+    if not os.path.lexists(dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(source, dest, ignore=ignore)
         return plan, None
@@ -923,29 +967,43 @@ def installer_local(
         shutil.rmtree(attente, ignore_errors=True)
         shutil.rmtree(sauvegarde, ignore_errors=True)
         raise
+    chemins = f"dest incomplet : {dest} ; l'ancienne installation est sauvegardée dans {sauvegarde}" \
+        f" et la nouvelle version copiée dans {attente}"
     try:
-        shutil.rmtree(dest)
+        if lien:
+            os.unlink(dest)  # retire le lien ou la jonction, jamais son contenu
+        else:
+            shutil.rmtree(dest)
         try:
             attente.replace(dest)
         except OSError:
-            shutil.move(attente, dest)
+            if os.path.lexists(dest):  # sinon shutil.move emboîterait attente dans dest
+                raise InstallationEchouee(f"{dest} existe encore après son retrait ; {chemins}") from None
+            try:
+                shutil.move(attente, dest)
+            except (OSError, shutil.Error) as exc:
+                if not _conforme(dest, source):
+                    raise
+                print(
+                    f"Avertissement : {dest} est conforme, mais le dossier en attente {attente} n'a pas pu"
+                    f" être retiré ({exc}) ; à supprimer à la main",
+                    file=sys.stderr,
+                )
     except KeyboardInterrupt:
-        print(
-            f"Installation interrompue ; l'ancienne installation est sauvegardée dans {sauvegarde}"
-            f" et la nouvelle version copiée dans {attente}",
-            file=sys.stderr,
-        )
+        print(f"Installation interrompue ; {chemins}", file=sys.stderr)
         raise
     except (OSError, shutil.Error) as exc:
-        raise InstallationEchouee(
-            f"installation interrompue ({exc}) ; l'ancienne installation est sauvegardée dans {sauvegarde}"
-            f" et la nouvelle version copiée dans {attente}"
-        ) from exc
+        raise InstallationEchouee(f"installation interrompue ({exc}) ; {chemins}") from exc
     return plan, sauvegarde
 
 
+def _conforme(dest: Path, source: Path) -> bool:
+    return dest.is_dir() and not est_lien(dest) and not any(plan_installation(dest, source).values())
+
+
 class InstallationEchouee(RuntimeError):
-    """Échec après la sauvegarde : dest peut être incomplet, la sauvegarde est intacte."""
+    """Refus avant toute écriture (lien qui recouvre la source), ou échec après la sauvegarde :
+    dest peut alors être incomplet, la sauvegarde est intacte."""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -998,6 +1056,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if args.appliquer:
                 return 1
+        lien = cible_lien(dest) if est_lien(dest) else None
         try:
             plan, sauvegarde = installer_local(dest, CIBLE_AG, appliquer=args.appliquer)
         except InstallationEchouee as exc:
@@ -1009,6 +1068,11 @@ def main(argv: list[str] | None = None) -> int:
         for etat, rels in plan.items():
             for rel in rels:
                 print(f"  {etat} : {rel}")
+        if lien and any(plan.values()):
+            if args.appliquer:
+                print(f"{dest} était un lien vers {lien} ; lien retiré, cible intacte")
+            else:
+                print(f"{dest} est un lien vers {lien} : il sera retiré (cible intacte) et remplacé par un vrai dossier")
         if not args.appliquer:
             print("Aperçu seulement : rien n'est écrit. Relancer avec --appliquer.")
             return 0
