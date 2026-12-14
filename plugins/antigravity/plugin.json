@@ -1,7 +1,7 @@
 {
   "name": "agent-cost-kit",
   "displayName": "Agent Cost Kit",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "Développement par agents à coût maîtrisé sur Antigravity : 4 sous-agents sans imbrication (dev-story, second-avis, reviewer, lookup), voie légère (REVIEW.md, orienter, audit-derive), workflow de story sans surcoût d'orchestration et mesure locale des coûts.",
   "author": {
     "name": "Anaël Yahi"
