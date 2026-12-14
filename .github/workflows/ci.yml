@@ -30,7 +30,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
-      - name: Vérifier la cible Antigravity
+      # Une seule commande pour les deux cibles générées : plugins/antigravity/ et vibe/skills/.
+      - name: Vérifier les cibles générées (Antigravity, Vibe)
         run: uv run --no-project python scripts/generer_cibles.py --verifier
       # cosmic-ray (test_mutation_story.py) est installé à la demande par 'uv run --with'.
       - name: Suite complète
