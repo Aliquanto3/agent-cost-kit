@@ -140,8 +140,8 @@ REMPLACEMENTS_SKILL_VIBE = (
     ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"<depot>/scripts/bilan_tokens.py" --fusionner'),
     ("Refait le bilan mensuel des tokens Claude Code (", "Refait le bilan mensuel des tokens Mistral Vibe et Claude Code ("),
     ("   `--methode` : `impactia` par défaut",
-     "   `--vibe` ajoute les sessions Vibe au bilan de Claude Code (compté lui aussi si `~/.claude/projects` existe) : "
-     "le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut"),
+     ("   `--vibe` ajoute les sessions Vibe au bilan de Claude Code (compté lui aussi si `~/.claude/projects` existe) : "
+      "le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut")),
     ("l'exemple de `docs/bilan-tokens.md`", "l'exemple de `<depot>/docs/bilan-tokens.md`"),
     ("(`plugins/couts-session/donnees/tarifs-openai.json`", "(`<depot>/plugins/couts-session/donnees/tarifs-openai.json`"),
     ("Détail : `docs/mesurer-couts.md`.", "Détail : `<depot>/docs/mesurer-couts.md`."),
@@ -254,7 +254,7 @@ def _separer_frontmatter(texte: str) -> tuple[dict[str, str], str]:
     if not texte.startswith("---\n"):
         return {}, texte
     entete, corps = texte[4:].split("\n---\n", 1)
-    champs = dict(re.findall(r"^([\w-]+):\s*(.+)$", entete, re.M))
+    champs = dict(re.findall(r"^([\w-]+):\s*(.+)$", entete, re.MULTILINE))
     return champs, corps.strip() + "\n"
 
 
@@ -323,8 +323,8 @@ REMPLACEMENTS_BILAN_AG = (
     ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --fusionner'),
     ("Refait le bilan mensuel des tokens Claude Code (", "Refait le bilan mensuel des tokens Antigravity et Claude Code ("),
     ("   `--methode` : `impactia` par défaut",
-     "   `--antigravity` ajoute les sessions Antigravity au bilan de Claude Code (compté lui aussi si `~/.claude/projects` "
-     "existe) : le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut"),
+     ("   `--antigravity` ajoute les sessions Antigravity au bilan de Claude Code (compté lui aussi si `~/.claude/projects` "
+      "existe) : le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut")),
     ("l'exemple de `docs/bilan-tokens.md`", f"l'exemple de `docs/bilan-tokens.md` du dépôt du kit ({DEPOT_KIT})"),
     ("(`plugins/couts-session/donnees/tarifs-openai.json`", "(`$PLUGIN_ROOT/donnees/tarifs-openai.json`"),
     ("Détail : `docs/mesurer-couts.md`.", f"Détail : `docs/mesurer-couts.md` du dépôt du kit ({DEPOT_KIT})."),

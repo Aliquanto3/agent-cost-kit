@@ -57,8 +57,8 @@ def test_agents_antigravity_frontmatter_et_anti_imbrication(nom, lecture_seule):
     assert f"name: {nom}" in entete
     assert "subagent: true" in entete
     assert "mainAgent: false" in entete
-    assert not re.search(r"^(model|effort):", entete, re.M)
-    outils = set(re.findall(r"^\s*-\s+([\w-]+)\s*$", entete, re.M))
+    assert not re.search(r"^(model|effort):", entete, re.MULTILINE)
+    outils = set(re.findall(r"^\s*-\s+([\w-]+)\s*$", entete, re.MULTILINE))
     assert outils, f"tools absent pour {nom}"
     assert outils.isdisjoint(OUTILS_IMBRICATION)
     if lecture_seule:
@@ -184,10 +184,10 @@ def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
         [
             sys.executable,
             "-c",
-            "import sys; sys.path.insert(0, sys.argv[1]);"
-            "import mesure_codex as mcx, mesure_opencode as mo;"
-            "assert mcx.GRILLE.is_file() and mo.FICHIER_IMPACT.is_file();"
-            "mcx.lire_grille(); mo._lire_impact(str(mo.FICHIER_IMPACT)); print('ok')",
+            ("import sys; sys.path.insert(0, sys.argv[1]);"
+             "import mesure_codex as mcx, mesure_opencode as mo;"
+             "assert mcx.GRILLE.is_file() and mo.FICHIER_IMPACT.is_file();"
+             "mcx.lire_grille(); mo._lire_impact(str(mo.FICHIER_IMPACT)); print('ok')"),
             str(dest / "scripts"),
         ],
         capture_output=True,
