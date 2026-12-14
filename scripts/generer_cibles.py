@@ -131,10 +131,19 @@ REMPLACEMENTS_SKILL_VIBE = (
     ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé) → `second-avis`",
      "`dev-story` → `second-avis`"),
     ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`<depot>/modeles/REVIEW.md`"),
-    # bilan-tokens : la surface Vibe est ciblée par défaut (--vibe), comme pour mesurer-couts.
+    # bilan-tokens : --vibe AJOUTE les sessions Vibe au bilan de Claude Code (~/.claude/projects reste lu
+    # s'il existe) : bilan mensuel tous outils du poste, dit dans la description et l'étape 1.
     ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --mois AAAA-MM',
      '"<depot>/scripts/bilan_tokens.py" --vibe --mois AAAA-MM'),
     ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"<depot>/scripts/bilan_tokens.py" --fusionner'),
+    ("Refait le bilan mensuel des tokens Claude Code (", "Refait le bilan mensuel des tokens Mistral Vibe et Claude Code ("),
+    ("   `--methode` : `impactia` par défaut",
+     "   `--vibe` ajoute les sessions Vibe au bilan de Claude Code (compté lui aussi si `~/.claude/projects` existe) : "
+     "le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut"),
+    ("l'exemple de `docs/bilan-tokens.md`", "l'exemple de `<depot>/docs/bilan-tokens.md`"),
+    ("(`plugins/couts-session/donnees/tarifs-openai.json`", "(`<depot>/plugins/couts-session/donnees/tarifs-openai.json`"),
+    ("Détail : `docs/mesurer-couts.md`.", "Détail : `<depot>/docs/mesurer-couts.md`."),
+    ("mets à jour `skills/bilan-tokens/i18n/en.json`", "mets à jour `<depot>/skills/bilan-tokens/i18n/en.json`"),
 )
 
 FRAGMENT_ETAPE_0_VIBE = (
@@ -302,23 +311,33 @@ def _generer_skill_adapte(nom: str) -> str:
     return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
 
 
-# bilan-tokens (Antigravity) : source skills/bilan-tokens/SKILL.md ; la surface Antigravity est ciblée
-# par défaut (--antigravity). Chaque paire doit trouver sa formulation, sinon la génération échoue.
+# bilan-tokens (Antigravity) : source skills/bilan-tokens/SKILL.md ; --antigravity AJOUTE les sessions
+# Antigravity au bilan de Claude Code (~/.claude/projects reste lu s'il existe). Le plugin n'embarque pas
+# docs/ : renvoi au dépôt. Chaque paire doit trouver sa formulation, sinon la génération échoue.
+DEPOT_KIT = "https://github.com/Aliquanto3/agent-cost-kit"
 REMPLACEMENTS_BILAN_AG = (
     ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --mois AAAA-MM',
      '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --antigravity --mois AAAA-MM'),
     ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --fusionner'),
+    ("Refait le bilan mensuel des tokens Claude Code (", "Refait le bilan mensuel des tokens Antigravity et Claude Code ("),
+    ("   `--methode` : `impactia` par défaut",
+     "   `--antigravity` ajoute les sessions Antigravity au bilan de Claude Code (compté lui aussi si `~/.claude/projects` "
+     "existe) : le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut"),
+    ("l'exemple de `docs/bilan-tokens.md`", f"l'exemple de `docs/bilan-tokens.md` du dépôt du kit ({DEPOT_KIT})"),
+    ("(`plugins/couts-session/donnees/tarifs-openai.json`", "(`$PLUGIN_ROOT/donnees/tarifs-openai.json`"),
+    ("Détail : `docs/mesurer-couts.md`.", f"Détail : `docs/mesurer-couts.md` du dépôt du kit ({DEPOT_KIT})."),
+    ("mets à jour `skills/bilan-tokens/i18n/en.json`", "mets à jour `$PLUGIN_ROOT/skills/bilan-tokens/i18n/en.json`"),
 )
 
 
 def _generer_skill_bilan_tokens_antigravity() -> str:
     src = (RACINE / "skills" / "bilan-tokens" / "SKILL.md").read_text(encoding="utf-8").replace("\r\n", "\n")
     champs, corps = _separer_frontmatter(src)
-    for ancien, nouveau in REMPLACEMENTS_BILAN_AG:
-        if ancien not in corps:
-            raise RuntimeError(f"skills/bilan-tokens/SKILL.md : formulation absente (source reformulée ?) : {ancien}")
-        corps = corps.replace(ancien, nouveau)
     desc = champs["description"].strip().strip('"')
+    for ancien, nouveau in REMPLACEMENTS_BILAN_AG:
+        if ancien not in corps and ancien not in desc:
+            raise RuntimeError(f"skills/bilan-tokens/SKILL.md : formulation absente (source reformulée ?) : {ancien}")
+        desc, corps = desc.replace(ancien, nouveau), corps.replace(ancien, nouveau)
     return f"---\nname: bilan-tokens\ndescription: >-\n  {desc}\n---\n\n{corps}"
 
 

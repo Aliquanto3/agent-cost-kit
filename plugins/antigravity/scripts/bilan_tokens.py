@@ -894,6 +894,11 @@ def main() -> int:
     if options.mois and (options.du or options.au):
         analyseur.error("--mois est exclusif avec --du/--au.")
     if options.fusionner:
+        # La fusion relit des JSON déjà collectés : une option de collecte serait ignorée en silence.
+        ignorees = [f"--{nom.replace('_', '-')}" for nom in ("mois", "du", "au", "dossier", "racine", "vibe", "antigravity", "codex", "opencode")
+                    if getattr(options, nom) is not None]
+        if ignorees:
+            analyseur.error(f"--fusionner relit des bilans déjà collectés, option(s) de collecte refusée(s) : {', '.join(ignorees)}.")
         return commande_fusion(options)
     return commande_collecte(options)
 

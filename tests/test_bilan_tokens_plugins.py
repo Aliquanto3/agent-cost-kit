@@ -12,14 +12,20 @@ AG = RACINE / "plugins" / "antigravity" / "skills" / "bilan-tokens" / "SKILL.md"
 SOURCE = RACINE / "skills" / "bilan-tokens" / "SKILL.md"
 OPTION = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 FUITES = ("${CLAUDE_PLUGIN_ROOT}", "/agent-cost-kit:", "$ARGUMENTS")
+# Chemins relatifs au dépôt du kit, introuvables depuis le poste de l'utilisateur Vibe ou Antigravity.
+CHEMINS_DEPOT = re.compile(r"`(?:docs|plugins|skills)/[^`]+`")
 
 
 def _options_argparse() -> set[str]:
+    """Options déclarées au parser : seule la section des options de ``--help`` est lue (ni l'usage ni la
+    docstring, qui peut citer une option sans qu'elle existe), et seulement en tête de ligne."""
     sortie = subprocess.run(
         [sys.executable, str(RACINE / "scripts" / "bilan_tokens.py"), "--help"],
         capture_output=True, text=True, encoding="utf-8", check=True,
     ).stdout
-    return set(OPTION.findall(sortie))
+    morceaux = re.split(r"^(?:options|optional arguments):$", sortie, maxsplit=1, flags=re.M)
+    assert len(morceaux) == 2, "section des options introuvable dans --help"
+    return set(re.findall(r"^\s{2}(--[a-z][a-z0-9-]*)", morceaux[1], re.M))
 
 
 def test_les_deux_skills_sont_generes_avec_leur_option_de_surface():
@@ -67,3 +73,26 @@ def test_antigravity_embarque_script_gabarit_et_catalogues():
     res = subprocess.run([sys.executable, str(plugin / "scripts" / "bilan_tokens.py"), "--help"],
                          capture_output=True, text=True, encoding="utf-8", check=False)
     assert res.returncode == 0 and "--antigravity" in res.stdout, res.stderr
+
+
+def test_chemins_du_depot_resolus_et_surface_additive_dite():
+    vibe, ag = VIBE.read_text(encoding="utf-8"), AG.read_text(encoding="utf-8")
+    for nom, texte in (("vibe", vibe), ("antigravity", ag)):
+        nus = [m.start() for m in CHEMINS_DEPOT.finditer(texte)
+               if "du dépôt du kit" not in texte[m.start():m.start() + 80]]
+        assert not nus, f"{nom} : chemin relatif au dépôt du kit : {[texte[i:i + 50] for i in nus]}"
+    assert "`<depot>/docs/bilan-tokens.md`" in vibe and "`$PLUGIN_ROOT/donnees/tarifs-openai.json`" in ag
+    assert (RACINE / "plugins" / "antigravity" / "donnees" / "tarifs-openai.json").is_file()
+    assert "tokens Mistral Vibe et Claude Code" in vibe and "tokens Antigravity et Claude Code" in ag
+    assert "`--vibe` ajoute les sessions Vibe au bilan de Claude Code" in vibe
+    assert "`--antigravity` ajoute les sessions Antigravity au bilan de Claude Code" in ag
+
+
+def test_fusionner_refuse_les_options_de_collecte(tmp_path):
+    script = RACINE / "scripts" / "bilan_tokens.py"
+    for options in (["--vibe"], ["--antigravity", str(tmp_path)], ["--mois", "2026-12"], ["--du", "2026-12-01", "--au", "2026-12-02"]):
+        res = subprocess.run([sys.executable, str(script), "--fusionner", str(tmp_path / "a.json"), *options,
+                              "--out", str(tmp_path)], capture_output=True, text=True, encoding="utf-8", check=False)
+        assert res.returncode == 2, (options, res.stderr)
+        assert "option(s) de collecte refusée(s)" in res.stderr and options[0] in res.stderr
+    assert not list(tmp_path.iterdir())
