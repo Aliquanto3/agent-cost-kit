@@ -308,14 +308,18 @@ def test_ligne_modifiee_dans_reviewer_et_dev_story_arrive_dans_les_toml(arbre):
     assert attendus["dev-story-fort.toml"].split("instructions", 1)[1] == attendus["dev-story.toml"].split("instructions", 1)[1]
 
 
-@pytest.mark.parametrize("nom", ["reviewer", "lookup", "dev-story"])
-def test_remplacement_agent_vibe_sans_effet_nomme_l_agent(arbre, nom):
+@pytest.mark.parametrize(
+    ("nom", "ancien"),
+    [(nom, ancien) for nom, paires in sorted(gc.REMPLACEMENTS_AGENTS_VIBE.items()) for ancien, _ in paires],
+)
+def test_remplacement_agent_vibe_sans_effet_nomme_l_agent(arbre, nom, ancien):
     source = arbre / "agents" / f"{gc.AGENTS_VIBE[nom].get('source', nom)}.md"
-    ancien = gc.REMPLACEMENTS_AGENTS_VIBE[nom][0][0]
     texte = _lire(source)
     assert ancien in texte
     source.write_text(texte.replace(ancien, "Formulation reformulée", 1), encoding="utf-8")
     with pytest.raises(RuntimeError, match=rf"agent Vibe {nom} \(agents/.*\.md\) : formulation absente.*{re.escape(ancien)}"):
+        gc._generer_agent_vibe(nom)  # dev-story-fort partage sa source : fichiers_vibe_agents nommerait dev-story
+    with pytest.raises(RuntimeError, match="formulation absente"):
         gc.fichiers_vibe_agents()
 
 
