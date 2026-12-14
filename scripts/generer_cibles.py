@@ -871,13 +871,15 @@ def verifier_vibe(cible: Path = CIBLE_VIBE) -> list[str]:
     return ecarts
 
 
-def _arbre(racine: Path) -> dict[str, Path]:
+def _parcourir(racine: Path) -> tuple[dict[str, Path], list[str]]:
     """Fichiers de racine, sous-liens et jonctions suivis comme le fait la sauvegarde (copytree) :
     rglob ne les suit pas de la même façon selon l'OS et la version de Python. Un lien vers un
-    dossier déjà ouvert plus haut (boucle) n'est pas parcouru."""
-    if not racine.is_dir():
-        return {}
+    dossier déjà ouvert plus haut ou vers l'un de ses parents (boucle, que copytree suivrait sans
+    fin) n'est pas parcouru : il est rendu dans la seconde liste."""
     arbre: dict[str, Path] = {}
+    boucles: list[str] = []
+    if not racine.is_dir():
+        return arbre, boucles
 
     def parcourir(dossier: Path, ouverts: frozenset[str]) -> None:
         for p in sorted(dossier.iterdir()):
@@ -885,13 +887,19 @@ def _arbre(racine: Path) -> dict[str, Path]:
                 continue
             if p.is_dir():
                 reel = os.path.normcase(os.path.realpath(p))
-                if reel not in ouverts:
+                if any(o == reel or o.startswith(reel.rstrip(os.sep) + os.sep) for o in ouverts):
+                    boucles.append(p.relative_to(racine).as_posix())
+                else:
                     parcourir(p, ouverts | {reel})
             elif p.is_file() and p.suffix != ".pyc":
                 arbre[p.relative_to(racine).as_posix()] = p
 
     parcourir(racine, frozenset({os.path.normcase(os.path.realpath(racine))}))
-    return arbre
+    return arbre, boucles
+
+
+def _arbre(racine: Path) -> dict[str, Path]:
+    return _parcourir(racine)[0]
 
 
 def plan_installation(dest: Path, source: Path = CIBLE_AG) -> dict[str, list[str]]:
@@ -960,6 +968,12 @@ def installer_local(
                 f"{dest} est un lien vers {pointe}, qui recouvre la source {source}, la sauvegarde"
                 f" {base} ou un dossier parent de {dest} : refus, rien n'est écrit"
             )
+    boucles = _parcourir(dest)[1] if dest.exists() else []
+    if boucles:
+        raise InstallationEchouee(
+            f"{dest} contient un lien vers l'un de ses dossiers parents ({', '.join(boucles)}) : la sauvegarde"
+            " le recopierait sans fin ; refus, rien n'est écrit"
+        )
     if not appliquer:
         return plan, None
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
