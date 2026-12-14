@@ -107,6 +107,7 @@ SOURCES_VIBE = RACINE / "sources" / "vibe" / "skills"
 SKILLS_VIBE: dict[str, dict] = {
     "audit-derive": {"mode": "adapte", "commande": "audit-derive", "etape_0": False},
     "avancement-run": {"mode": "gabarit", "commande": "avancement-run"},
+    "bilan-tokens": {"mode": "adapte", "commande": "bilan-tokens", "etape_0": True},
     "cost-kit-install-vibe": {"mode": "gabarit", "commande": "cost-kit-install-vibe"},
     "file-prs": {"mode": "gabarit", "commande": "file-prs"},
     "menage-run": {"mode": "gabarit", "commande": "menage-run"},
@@ -132,6 +133,19 @@ REMPLACEMENTS_SKILL_VIBE = (
     ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé) → `second-avis`",
      "`dev-story` → `second-avis`"),
     ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`<depot>/modeles/REVIEW.md`"),
+    # bilan-tokens : --vibe AJOUTE les sessions Vibe au bilan de Claude Code (~/.claude/projects reste lu
+    # s'il existe) : bilan mensuel tous outils du poste, dit dans la description et l'étape 1.
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --mois AAAA-MM',
+     '"<depot>/scripts/bilan_tokens.py" --vibe --mois AAAA-MM'),
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"<depot>/scripts/bilan_tokens.py" --fusionner'),
+    ("Refait le bilan mensuel des tokens Claude Code (", "Refait le bilan mensuel des tokens Mistral Vibe et Claude Code ("),
+    ("   `--methode` : `impactia` par défaut",
+     "   `--vibe` ajoute les sessions Vibe au bilan de Claude Code (compté lui aussi si `~/.claude/projects` existe) : "
+     "le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut"),
+    ("l'exemple de `docs/bilan-tokens.md`", "l'exemple de `<depot>/docs/bilan-tokens.md`"),
+    ("(`plugins/couts-session/donnees/tarifs-openai.json`", "(`<depot>/plugins/couts-session/donnees/tarifs-openai.json`"),
+    ("Détail : `docs/mesurer-couts.md`.", "Détail : `<depot>/docs/mesurer-couts.md`."),
+    ("mets à jour `skills/bilan-tokens/i18n/en.json`", "mets à jour `<depot>/skills/bilan-tokens/i18n/en.json`"),
 )
 
 FRAGMENT_ETAPE_0_VIBE = (
@@ -297,6 +311,36 @@ def _generer_skill_adapte(nom: str) -> str:
     desc = _appliquer(champs["description"].strip().strip('"'), REMPLACEMENTS_SKILL).strip()
     corps = _appliquer(corps, REMPLACEMENTS_SKILL)
     return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
+
+
+# bilan-tokens (Antigravity) : source skills/bilan-tokens/SKILL.md ; --antigravity AJOUTE les sessions
+# Antigravity au bilan de Claude Code (~/.claude/projects reste lu s'il existe). Le plugin n'embarque pas
+# docs/ : renvoi au dépôt. Chaque paire doit trouver sa formulation, sinon la génération échoue.
+DEPOT_KIT = "https://github.com/Aliquanto3/agent-cost-kit"
+REMPLACEMENTS_BILAN_AG = (
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --mois AAAA-MM',
+     '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --antigravity --mois AAAA-MM'),
+    ('"${CLAUDE_PLUGIN_ROOT}/scripts/bilan_tokens.py" --fusionner', '"$PLUGIN_ROOT/scripts/bilan_tokens.py" --fusionner'),
+    ("Refait le bilan mensuel des tokens Claude Code (", "Refait le bilan mensuel des tokens Antigravity et Claude Code ("),
+    ("   `--methode` : `impactia` par défaut",
+     "   `--antigravity` ajoute les sessions Antigravity au bilan de Claude Code (compté lui aussi si `~/.claude/projects` "
+     "existe) : le bilan couvre tous les outils du poste.\n\n   `--methode` : `impactia` par défaut"),
+    ("l'exemple de `docs/bilan-tokens.md`", f"l'exemple de `docs/bilan-tokens.md` du dépôt du kit ({DEPOT_KIT})"),
+    ("(`plugins/couts-session/donnees/tarifs-openai.json`", "(`$PLUGIN_ROOT/donnees/tarifs-openai.json`"),
+    ("Détail : `docs/mesurer-couts.md`.", f"Détail : `docs/mesurer-couts.md` du dépôt du kit ({DEPOT_KIT})."),
+    ("mets à jour `skills/bilan-tokens/i18n/en.json`", "mets à jour `$PLUGIN_ROOT/skills/bilan-tokens/i18n/en.json`"),
+)
+
+
+def _generer_skill_bilan_tokens_antigravity() -> str:
+    src = (RACINE / "skills" / "bilan-tokens" / "SKILL.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    champs, corps = _separer_frontmatter(src)
+    desc = champs["description"].strip().strip('"')
+    for ancien, nouveau in REMPLACEMENTS_BILAN_AG:
+        if ancien not in corps and ancien not in desc:
+            raise RuntimeError(f"skills/bilan-tokens/SKILL.md : formulation absente (source reformulée ?) : {ancien}")
+        desc, corps = desc.replace(ancien, nouveau), corps.replace(ancien, nouveau)
+    return f"---\nname: bilan-tokens\ndescription: >-\n  {desc}\n---\n\n{corps}"
 
 
 def _generer_skill_depuis_commande(nom: str, script: str, extra_args: str) -> str:
@@ -681,7 +725,16 @@ def fichiers_antigravity() -> dict[str, str]:
         sortie[f"agents/{nom}.md"] = _generer_agent(nom)
     for nom in ("orienter", "audit-derive"):
         sortie[f"skills/{nom}/SKILL.md"] = _generer_skill_adapte(nom)
-    for script in ("mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py"):
+    # bilan_tokens.py résout gabarit.html et i18n/ en ../skills/bilan-tokens/ de son dossier : même disposition.
+    sortie["skills/bilan-tokens/SKILL.md"] = _generer_skill_bilan_tokens_antigravity()
+    for rel in ("gabarit.html", "i18n/en.json", "i18n/de.json"):
+        sortie[f"skills/bilan-tokens/{rel}"] = (
+            (RACINE / "skills" / "bilan-tokens" / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+        )
+    for script in (
+        "mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
+        "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py",
+    ):
         sortie[f"scripts/{script}"] = (RACINE / "scripts" / script).read_text(encoding="utf-8").replace("\r\n", "\n")
     return sortie
 

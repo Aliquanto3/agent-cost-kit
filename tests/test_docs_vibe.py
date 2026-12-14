@@ -8,6 +8,7 @@ SKILLS = [
     "cost-kit-install-vibe",
     "mesurer-couts",
     "avancement-run",
+    "bilan-tokens",
     "orienter",
     "audit-derive",
     "file-prs",
@@ -71,7 +72,7 @@ def test_tableau_skills_installation_sans_ligne_vide():
     lignes = lire("docs/installation.md").splitlines()
     i = lignes.index("| Skill | Rôle |")
     bloc = bloc_table(lignes, i)
-    assert len(bloc) == 10, f"tableau des skills cassé ou incomplet : {len(bloc)} lignes au lieu de 10 (en-tête + séparateur + 8 skills)"
+    assert len(bloc) == 11, f"tableau des skills cassé ou incomplet : {len(bloc)} lignes au lieu de 11 (en-tête + séparateur + 9 skills)"
     for skill in SKILLS:
         assert any(skill in rangee for rangee in bloc), f"{skill} sorti du tableau des skills"
 
@@ -83,7 +84,7 @@ def test_lignes_vibe_du_readme_dans_le_tableau_existant():
     i = lignes.index("| Quoi | Pour quoi faire |")
     bloc = bloc_table(lignes, i)
     assert len(bloc) == 15, f"tableau « Ce que vous obtenez » cassé : {len(bloc)} lignes au lieu de 15 (en-tête + séparateur + 13 rangées)"
-    for marqueur in ("| 5 agents Mistral Vibe", "| 8 skills du plugin Vibe"):
+    for marqueur in ("| 5 agents Mistral Vibe", "| 9 skills du plugin Vibe"):
         assert any(l.startswith(marqueur) for l in bloc), f"{marqueur!r} sorti du tableau du README"
 
 

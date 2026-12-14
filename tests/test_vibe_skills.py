@@ -13,6 +13,7 @@ DOSSIER_SKILLS = RACINE / "vibe" / "skills"
 NOMS = [
     "audit-derive",
     "avancement-run",
+    "bilan-tokens",
     "cost-kit-install-vibe",
     "file-prs",
     "menage-run",
@@ -138,4 +139,4 @@ def test_chemins_toml_lu_par_read_file_jamais_par_le_shell():
         assert not LECTURE_SHELL.search(texte), f"{nom} : lecture shell de chemins.toml"
         assert "~/.vibe/logs" in texte, f"{nom} : interdiction du shell sur ~/.vibe/logs absente"
         assert 'echo "$AGENT_COST_KIT_HOME"' in texte, f"{nom} : lecture de la variable non décrite"
-    assert len(citent) == 7, citent
+    assert len(citent) == 8, citent
