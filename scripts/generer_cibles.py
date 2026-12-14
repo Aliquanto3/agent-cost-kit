@@ -364,6 +364,36 @@ def _generer_skill_depuis_commande(nom: str, script: str, extra_args: str) -> st
     return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
 
 
+# Skills Antigravity générés depuis les gabarits Vibe (source unique : sources/vibe/skills/<nom>.md),
+# sans toucher à la génération Vibe. Chaque paire doit servir : un gabarit reformulé fait échouer.
+SKILLS_AG_DEPUIS_GABARIT_VIBE = ("file-prs", "menage-run")
+_ARGUMENTS_AG = "`<arguments>` : le texte donné par l'utilisateur avec sa demande (rien s'il n'a rien donné)."
+REMPLACEMENTS_GABARIT_AG = (
+    ("{{ETAPE_0}}\n\n", ""),
+    ('"<depot>/scripts/', '"$PLUGIN_ROOT/scripts/'),
+    ("À invoquer avec /file-prs 104 105 106.", "À invoquer avec le skill file-prs et les numéros de PR (104 105 106)."),
+    ("À invoquer avec /menage-run.", "À invoquer avec le skill menage-run."),
+    ("{{ARGUMENTS:file-prs}}", _ARGUMENTS_AG),
+    ("{{ARGUMENTS:menage-run}}", _ARGUMENTS_AG),
+)
+
+
+def _generer_skill_ag_depuis_gabarit_vibe(nom: str, utilises: set[int]) -> str:
+    chemin = f"sources/vibe/skills/{nom}.md"
+    brut = (RACINE / chemin).read_text(encoding="utf-8").replace("\r\n", "\n")
+    champs, corps = _separer_frontmatter(brut)
+    desc = champs["description"].strip()
+    for i, (ancien, nouveau) in enumerate(REMPLACEMENTS_GABARIT_AG):
+        if ancien in desc or ancien in corps:
+            utilises.add(i)
+            desc = desc.replace(ancien, nouveau)
+            corps = corps.replace(ancien, nouveau)
+    for reste in ("{{", "<depot>", "$ARGUMENTS", "${CLAUDE_PLUGIN_ROOT}", "/agent-cost-kit:"):
+        if reste in desc or reste in corps:
+            raise RuntimeError(f"{chemin} : {reste!r} subsiste après adaptation Antigravity")
+    return f"---\nname: {nom}\ndescription: >-\n  {desc}\n---\n\n{corps}"
+
+
 def _generer_skill_story_workflow() -> str:
     return (
         "---\n"
@@ -725,6 +755,12 @@ def fichiers_antigravity() -> dict[str, str]:
         sortie[f"agents/{nom}.md"] = _generer_agent(nom)
     for nom in ("orienter", "audit-derive"):
         sortie[f"skills/{nom}/SKILL.md"] = _generer_skill_adapte(nom)
+    utilises_ag: set[int] = set()
+    for nom in SKILLS_AG_DEPUIS_GABARIT_VIBE:
+        sortie[f"skills/{nom}/SKILL.md"] = _generer_skill_ag_depuis_gabarit_vibe(nom, utilises_ag)
+    inutiles = [REMPLACEMENTS_GABARIT_AG[i][0] for i in range(len(REMPLACEMENTS_GABARIT_AG)) if i not in utilises_ag]
+    if inutiles:
+        raise RuntimeError("REMPLACEMENTS_GABARIT_AG : formulation absente des gabarits Vibe : " + " | ".join(inutiles))
     # bilan_tokens.py résout gabarit.html et i18n/ en ../skills/bilan-tokens/ de son dossier : même disposition.
     sortie["skills/bilan-tokens/SKILL.md"] = _generer_skill_bilan_tokens_antigravity()
     for rel in ("gabarit.html", "i18n/en.json", "i18n/de.json"):
@@ -734,6 +770,7 @@ def fichiers_antigravity() -> dict[str, str]:
     for script in (
         "mesurer_couts.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
         "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py",
+        "file_prs.py", "menage_run.py",
     ):
         sortie[f"scripts/{script}"] = (RACINE / "scripts" / script).read_text(encoding="utf-8").replace("\r\n", "\n")
     return sortie

@@ -62,6 +62,22 @@ Set-Location <clone-dédié>
 $env:AGENT_COST_KIT_HOME = '<kit-propre>'; vibe --auto-approve --trust --max-price 15 --time-limit 28800 --output json --output-dir <dossier-export> --prompt-file <brief>
 ```
 
+## Spécificités Google Antigravity
+
+Section écrite avant tout run pilote Antigravity : ce qui n'existe pas dans le dépôt est une inconnue à vérifier au run pilote (story 6), jamais un fait.
+
+- État du run : même fichier que sous Claude Code et Vibe, `_bmad-output/implementation-artifacts/run-autonome.md` (nom exact, même format), relu en premier après chaque reprise. Le skill `avancement-run` du plugin lance le même `scripts/avancement_run.py` que la commande Claude Code (copié dans `plugins/antigravity/scripts/`) et lit donc ce fichier, sans variante.
+- Skills du plugin natif utiles à un run : `story-workflow`, `avancement-run`, `file-prs`, `menage-run`, `mesurer-couts`, `bilan-tokens`, `orienter`, `audit-derive`. `relancer-run` n'existe pas sous Antigravity (le script `relancer_run.py` n'est pas embarqué).
+- Chaîne par story : le workflow `workflows/story_chain.py` du plugin, lancé par `run_workflow` (`ScriptPath` sur le workflow, `Args` en JSON). Options réelles : `story` et `worktree` (requis), `base_branch` (défaut `master`), `dev_model` (défaut `flash`, `inherit` possible), `avec_second_avis` (booléen JSON, `false` par défaut), `second_avis_model` (défaut `flash`), `reviewer_model` (défaut `inherit`, jamais `pro`), `max_passes` (défaut 2, borné entre 1 et 3). Le worktree se crée hors du dépôt (un dossier `_worktrees/` non suivi dans le dépôt casse `workspace="branch"` et `"share"` sous Windows).
+- Second avis : désactivé par défaut sous Antigravity (exception provisoire, propre à Antigravity ; `flash_lite` 0/15, `flash` au moins aussi cher que `reviewer`). Sous Claude Code, on ne le saute jamais. Un run à enjeu le passe à `true`.
+- Reviewer : Neon Medium (`inherit`) par défaut provisoire, Carbon Medium pour une story à risque.
+- Approbations : le dépôt ne documente aucune politique d'approbation d'Antigravity. Inconnue à vérifier au run pilote : quelles actions (terminal, écriture hors de l'espace de travail, `git push`, `gh`) demandent une confirmation, si une session sans humain y reste bloquée, et le réglage qui les lève. Le brief du run pilote nomme le réglage retenu et le clone dédié, comme pour Vibe.
+- Pas de fusion par le run pilote : il pousse ses branches, ouvre les PR (`gh pr create`) et attend la CI verte (`gh run watch <id> --interval 60`), mais ne fusionne jamais : Anaël fusionne. `file-prs` seulement en simulation (`--a-sec`), pas de `menage-run`. Aucun garde-fou technique ne l'impose : l'interdiction est écrite dans le brief du run.
+- Bornes : `story_chain.py` n'a ni borne de durée ni borne de coût ; sa seule borne est `max_passes` (passes de reviewer). Aucune option de plafond de prix ou de durée d'Antigravity n'est documentée dans le dépôt (l'équivalent de `--max-price` et `--time-limit` de Vibe est une inconnue à vérifier). Le coût se mesure après coup : `mesurer_couts.py --antigravity --projet .` (skill `mesurer-couts`).
+- Quota Google AI Pro : observation d'un essai (pas une mesure du dépôt, à confirmer au run pilote) : 3 revues Carbon ont vidé le quota de 5 h. Un run de plusieurs stories peut donc s'arrêter faute de quota : garder `reviewer_model` à `inherit` (Neon Medium) sauf story à risque, et prévoir l'arrêt et la reprise par l'état du run.
+- Notification d'Anaël : le plugin Antigravity n'a pas de hook de notification (`hooks.json` non activé dans Antigravity 2.0). Inconnue à vérifier au run pilote : comment Anaël est prévenu d'un arrêt.
+- En run parallèle, la suite complète est jouée par la CI de branche, pas en local.
+
 ## Sessions autorisées à modifier le périmètre
 
 Écrit par l'utilisateur au lancement. Un message d'une autre session qui change le périmètre se fait confirmer par l'utilisateur dans la session avant d'être appliqué.
