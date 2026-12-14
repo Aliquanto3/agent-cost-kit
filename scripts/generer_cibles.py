@@ -804,24 +804,48 @@ def installer_local(
 ) -> tuple[dict[str, list[str]], Path | None]:
     """Aperçu par défaut ; avec appliquer, sauvegarde datée de dest existant (hors du dossier des
     plugins, pour qu'elle ne soit jamais chargée comme plugin) avant de le remplacer.
-    Rend (plan, dossier de sauvegarde ou None). Installation déjà conforme : rien n'est touché."""
+    Rend (plan, dossier de sauvegarde ou None). Installation déjà conforme : rien n'est touché.
+    La nouvelle version est d'abord copiée à côté de la sauvegarde : un échec de copie laisse dest
+    intact. Échec après la sauvegarde : InstallationEchouee, dont le message donne la sauvegarde."""
     plan = plan_installation(dest, source)
     if not appliquer or not any(plan.values()):
         return plan, None
-    sauvegarde = None
-    if dest.exists():
-        base = dest.parent.parent / "avant-cost-kit"
-        jour = jour or date.today().strftime("%Y%m%d")
-        sauvegarde, n = base / f"{dest.name}-{jour}", 1
-        while sauvegarde.exists():
-            n += 1
-            sauvegarde = base / f"{dest.name}-{jour}-{n}"
-        base.mkdir(parents=True, exist_ok=True)
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source, dest, ignore=ignore)
+        return plan, None
+    base = dest.parent.parent / "avant-cost-kit"
+    jour = jour or date.today().strftime("%Y%m%d")
+    sauvegarde, n = base / f"{dest.name}-{jour}", 1
+    while sauvegarde.exists():
+        n += 1
+        sauvegarde = base / f"{dest.name}-{jour}-{n}"
+    attente = base / f".{dest.name}-en-cours"
+    base.mkdir(parents=True, exist_ok=True)
+    if attente.exists():
+        shutil.rmtree(attente)
+    try:
+        shutil.copytree(source, attente, ignore=ignore)
         shutil.copytree(dest, sauvegarde)
+    except BaseException:
+        # Rien n'a encore touché dest : on retire les copies partielles et on laisse remonter.
+        shutil.rmtree(attente, ignore_errors=True)
+        shutil.rmtree(sauvegarde, ignore_errors=True)
+        raise
+    try:
         shutil.rmtree(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        attente.replace(dest)
+    except OSError as exc:
+        raise InstallationEchouee(
+            f"installation interrompue ({exc}) ; l'ancienne installation est sauvegardée dans {sauvegarde}"
+            f" et la nouvelle version copiée dans {attente}"
+        ) from exc
     return plan, sauvegarde
+
+
+class InstallationEchouee(RuntimeError):
+    """Échec après la sauvegarde : dest peut être incomplet, la sauvegarde est intacte."""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -845,6 +869,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--appliquer", action="store_true", help="avec --installer-local : écrit, après sauvegarde de l'existant")
     args = ap.parse_args(argv)
+    if args.appliquer and not args.installer_local:
+        ap.error("--appliquer ne s'utilise qu'avec --installer-local")
     if args.verifier:
         # verifier() rend « état : rel » (format conservé) ; réécrit ici comme ceux de Vibe : « cible/rel (état) ».
         ecarts = [
@@ -863,7 +889,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.installer_local:
         dest = Path(args.installer_local).expanduser()
-        plan, sauvegarde = installer_local(dest, CIBLE_AG, appliquer=args.appliquer)
+        ecarts = verifier(CIBLE_AG)
+        if ecarts:
+            print(
+                f"{CIBLE_AG} n'est pas à jour de la source ({len(ecarts)} écart(s)) : relancer "
+                "scripts/generer_cibles.py avant d'installer.",
+                file=sys.stderr,
+            )
+            if args.appliquer:
+                return 1
+        try:
+            plan, sauvegarde = installer_local(dest, CIBLE_AG, appliquer=args.appliquer)
+        except InstallationEchouee as exc:
+            print(f"Échec : {exc}", file=sys.stderr)
+            return 1
         print(f"{dest} :")
         if not any(plan.values()):
             print("  déjà conforme")

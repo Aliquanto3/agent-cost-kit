@@ -73,9 +73,9 @@ uv run --no-project python scripts/generer_cibles.py --installer-local          
 uv run --no-project python scripts/generer_cibles.py --installer-local --appliquer   # écrit
 ```
 
-L'aperçu liste, fichier par fichier, ce qui serait `créé`, `remplacé` ou `supprimé` dans la destination. `--appliquer` remplace l'installation : si elle existe, elle est d'abord copiée, avec les fichiers que vous y auriez ajoutés, dans `~/.gemini/config/avant-cost-kit/agent-cost-kit-AAAAMMJJ` (suffixe `-2`, `-3`… si la sauvegarde du jour existe déjà ; jamais dans le dossier des plugins, pour qu'elle ne soit pas chargée comme plugin). Une installation déjà conforme n'est pas touchée : relancer la commande ne change rien et ne crée pas de sauvegarde.
+L'aperçu liste, fichier par fichier, ce qui serait `créé`, `remplacé` ou `supprimé` dans la destination. `--appliquer` remplace l'installation : si elle existe, elle est d'abord copiée, avec les fichiers que vous y auriez ajoutés, dans `~/.gemini/config/avant-cost-kit/agent-cost-kit-AAAAMMJJ` (suffixe `-2`, `-3`… si la sauvegarde du jour existe déjà ; jamais dans le dossier des plugins, pour qu'elle ne soit pas chargée comme plugin). Une installation déjà conforme n'est pas touchée : relancer la commande ne change rien et ne crée pas de sauvegarde. La nouvelle version est copiée avant que l'ancienne soit retirée : si la copie échoue, l'installation reste intacte ; si le remplacement échoue ensuite (fichier verrouillé par Antigravity ouvert), le message donne le chemin de la sauvegarde. `--appliquer` sans `--installer-local` est refusé, comme l'installation d'un plugin versionné qui ne correspond plus à la source.
 
-Chemin d'installation : `~/.gemini/config/plugins/agent-cost-kit/`. Un autre dossier se passe en argument (`--installer-local DOSSIER`) ; la sauvegarde se place alors à côté de `DOSSIER/../..`.
+Chemin d'installation : `~/.gemini/config/plugins/agent-cost-kit/`. Un autre dossier se passe en argument (`--installer-local DOSSIER`) ; la sauvegarde va alors dans `DOSSIER/../../avant-cost-kit/` (dossier créé au besoin), soit deux niveaux au-dessus de `DOSSIER`.
 
 Vérification : relancez la commande sans `--appliquer`, elle doit répondre « déjà conforme » ; puis redémarrez Antigravity, le plugin `agent-cost-kit` et ses skills apparaissent.
 

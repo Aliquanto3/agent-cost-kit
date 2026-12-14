@@ -98,3 +98,82 @@ def test_vraie_cible_installable(tmp_path):
     plan, _ = gc.installer_local(dest, appliquer=True)
     assert plan["créé"] and (dest / "plugin.json").is_file()
     assert gc.installer_local(dest)[0] == {"créé": [], "remplacé": [], "supprimé": []}
+
+
+# Revue passe 1 (second avis) : garde de --appliquer, échecs de copie, sortie CLI, cible périmée.
+
+
+def test_appliquer_sans_installer_local_refuse(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as exc:
+        gc.main(["--appliquer"])
+    assert exc.value.code == 2
+    assert "--installer-local" in capsys.readouterr().err
+
+
+def test_echec_de_copie_laisse_l_installation_intacte(tmp_path):
+    import pytest
+
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    dest.mkdir(parents=True)
+    (dest / "a.txt").write_text("ancien", encoding="utf-8")
+    with pytest.raises(OSError):
+        gc.installer_local(dest, tmp_path / "source-absente", appliquer=True, jour="20261214")
+    assert (dest / "a.txt").read_text(encoding="utf-8") == "ancien"
+    assert list((tmp_path / "g" / "c" / "avant-cost-kit").iterdir()) == []  # ni sauvegarde ni copie partielles
+
+
+def test_echec_apres_sauvegarde_donne_le_chemin(tmp_path, monkeypatch):
+    import pytest
+
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    dest.mkdir(parents=True)
+    (dest / "a.txt").write_text("ancien", encoding="utf-8")
+
+    def verrouille(chemin, *a, **k):  # fichier verrouillé sous Windows (Antigravity ouvert)
+        raise PermissionError("verrouillé")
+
+    src = source(tmp_path)
+    monkeypatch.setattr(gc.shutil, "rmtree", verrouille)
+    with pytest.raises(gc.InstallationEchouee) as exc:
+        gc.installer_local(dest, src, appliquer=True, jour="20261214")
+    monkeypatch.undo()
+    sauvegarde = tmp_path / "g" / "c" / "avant-cost-kit" / "agent-cost-kit-20261214"
+    assert str(sauvegarde) in str(exc.value)
+    assert (sauvegarde / "a.txt").read_text(encoding="utf-8") == "ancien"
+
+
+def test_fichiers_caches_sauvegardes(tmp_path):
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    (dest / ".local").mkdir(parents=True)
+    (dest / ".local" / "reglage.json").write_text("{}", encoding="utf-8")
+    (dest / ".cache").write_text("c", encoding="utf-8")
+    _, sauvegarde = gc.installer_local(dest, source(tmp_path), appliquer=True, jour="20261214")
+    assert (sauvegarde / ".local" / "reglage.json").read_text(encoding="utf-8") == "{}"
+    assert (sauvegarde / ".cache").read_text(encoding="utf-8") == "c"
+    assert not (dest / ".cache").exists()
+
+
+def test_cli_appliquer_affiche_la_sauvegarde(tmp_path, capsys):
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    dest.mkdir(parents=True)
+    (dest / "vieux.txt").write_text("V", encoding="utf-8")
+    assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 0
+    sortie = capsys.readouterr().out
+    assert "Sauvegarde : " in sortie and "avant-cost-kit" in sortie
+    assert "Plugin Antigravity installé" in sortie
+    assert (dest / "plugin.json").is_file() and not (dest / "vieux.txt").exists()
+    assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 0
+    assert "déjà conforme" in capsys.readouterr().out
+
+
+def test_cli_appliquer_refuse_une_cible_perimee(tmp_path, capsys):
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    gc.CIBLE_AG, avant = source(tmp_path), gc.CIBLE_AG  # ne correspond pas à la source canonique
+    try:
+        assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 1
+    finally:
+        gc.CIBLE_AG = avant
+    assert "pas à jour" in capsys.readouterr().err
+    assert not dest.exists()
