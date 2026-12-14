@@ -9,7 +9,8 @@ Modifier la source, jamais la copie générée.
 Usage :
     uv run --no-project python scripts/generer_cibles.py                    # génère plugins/antigravity/ et vibe/skills/
     uv run --no-project python scripts/generer_cibles.py --verifier         # échoue si une des deux cibles diverge (CI)
-    uv run --no-project python scripts/generer_cibles.py --installer-local  # copie vers ~/.gemini/config/plugins/agent-cost-kit/
+    uv run --no-project python scripts/generer_cibles.py --installer-local  # aperçu de l'installation dans ~/.gemini/config/plugins/agent-cost-kit/
+    uv run --no-project python scripts/generer_cibles.py --installer-local --appliquer  # écrit, avec sauvegarde de l'existant
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import json
 import re
 import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -830,12 +832,73 @@ def verifier_vibe(cible: Path = CIBLE_VIBE) -> list[str]:
     return ecarts
 
 
-def installer_local(dest: Path, cible: Path = CIBLE_AG) -> None:
-    generer(cible)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
+def _arbre(racine: Path) -> dict[str, Path]:
+    if not racine.is_dir():
+        return {}
+    return {
+        p.relative_to(racine).as_posix(): p
+        for p in racine.rglob("*")
+        if p.is_file() and p.suffix != ".pyc" and "__pycache__" not in p.relative_to(racine).parts
+    }
+
+
+def plan_installation(dest: Path, source: Path = CIBLE_AG) -> dict[str, list[str]]:
+    """Ce qu'une installation créerait, remplacerait ou supprimerait dans dest (rien n'est écrit)."""
+    voulus, presents = _arbre(source), _arbre(dest)
+    return {
+        "créé": sorted(set(voulus) - set(presents)),
+        "remplacé": sorted(r for r in set(voulus) & set(presents) if voulus[r].read_bytes() != presents[r].read_bytes()),
+        "supprimé": sorted(set(presents) - set(voulus)),
+    }
+
+
+def installer_local(
+    dest: Path, source: Path = CIBLE_AG, appliquer: bool = False, jour: str | None = None
+) -> tuple[dict[str, list[str]], Path | None]:
+    """Aperçu par défaut ; avec appliquer, sauvegarde datée de dest existant (hors du dossier des
+    plugins, pour qu'elle ne soit jamais chargée comme plugin) avant de le remplacer.
+    Rend (plan, dossier de sauvegarde ou None). Installation déjà conforme : rien n'est touché.
+    La nouvelle version est d'abord copiée à côté de la sauvegarde : un échec de copie laisse dest
+    intact. Échec après la sauvegarde : InstallationEchouee, dont le message donne la sauvegarde."""
+    plan = plan_installation(dest, source)
+    if not appliquer or not any(plan.values()):
+        return plan, None
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source, dest, ignore=ignore)
+        return plan, None
+    base = dest.parent.parent / "avant-cost-kit"
+    jour = jour or date.today().strftime("%Y%m%d")
+    sauvegarde, n = base / f"{dest.name}-{jour}", 1
+    while sauvegarde.exists():
+        n += 1
+        sauvegarde = base / f"{dest.name}-{jour}-{n}"
+    attente = base / f".{dest.name}-en-cours"
+    base.mkdir(parents=True, exist_ok=True)
+    if attente.exists():
+        shutil.rmtree(attente)
+    try:
+        shutil.copytree(source, attente, ignore=ignore)
+        shutil.copytree(dest, sauvegarde)
+    except BaseException:
+        # Rien n'a encore touché dest : on retire les copies partielles et on laisse remonter.
+        shutil.rmtree(attente, ignore_errors=True)
+        shutil.rmtree(sauvegarde, ignore_errors=True)
+        raise
+    try:
         shutil.rmtree(dest)
-    shutil.copytree(cible, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        attente.replace(dest)
+    except OSError as exc:
+        raise InstallationEchouee(
+            f"installation interrompue ({exc}) ; l'ancienne installation est sauvegardée dans {sauvegarde}"
+            f" et la nouvelle version copiée dans {attente}"
+        ) from exc
+    return plan, sauvegarde
+
+
+class InstallationEchouee(RuntimeError):
+    """Échec après la sauvegarde : dest peut être incomplet, la sauvegarde est intacte."""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -855,9 +918,12 @@ def main(argv: list[str] | None = None) -> int:
         const=str(Path.home() / ".gemini" / "config" / "plugins" / "agent-cost-kit"),
         default=None,
         metavar="DOSSIER",
-        help="installe le plugin généré dans ~/.gemini/config/plugins/agent-cost-kit (ou DOSSIER)",
+        help="aperçu de l'installation du plugin généré dans ~/.gemini/config/plugins/agent-cost-kit (ou DOSSIER)",
     )
+    ap.add_argument("--appliquer", action="store_true", help="avec --installer-local : écrit, après sauvegarde de l'existant")
     args = ap.parse_args(argv)
+    if args.appliquer and not args.installer_local:
+        ap.error("--appliquer ne s'utilise qu'avec --installer-local")
     if args.verifier:
         # verifier() rend « état : rel » (format conservé) ; réécrit ici comme ceux de Vibe : « cible/rel (état) ».
         ecarts = [
@@ -876,8 +942,33 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.installer_local:
         dest = Path(args.installer_local).expanduser()
-        installer_local(dest, CIBLE_AG)
-        print(f"Plugin Antigravity installé : {dest}")
+        ecarts = verifier(CIBLE_AG)
+        if ecarts:
+            print(
+                f"{CIBLE_AG} n'est pas à jour de la source ({len(ecarts)} écart(s)) : relancer "
+                "scripts/generer_cibles.py avant d'installer.",
+                file=sys.stderr,
+            )
+            if args.appliquer:
+                return 1
+        try:
+            plan, sauvegarde = installer_local(dest, CIBLE_AG, appliquer=args.appliquer)
+        except InstallationEchouee as exc:
+            print(f"Échec : {exc}", file=sys.stderr)
+            return 1
+        print(f"{dest} :")
+        if not any(plan.values()):
+            print("  déjà conforme")
+        for etat, rels in plan.items():
+            for rel in rels:
+                print(f"  {etat} : {rel}")
+        if not args.appliquer:
+            print("Aperçu seulement : rien n'est écrit. Relancer avec --appliquer.")
+            return 0
+        if sauvegarde:
+            print(f"Sauvegarde : {sauvegarde}")
+        if any(plan.values()):
+            print(f"Plugin Antigravity installé : {dest}")
         return 0
     ecrits = generer(CIBLE_AG)
     print(f"Génération Antigravity terminée ({len(ecrits)} fichier(s) mis à jour dans {CIBLE_AG}).")
