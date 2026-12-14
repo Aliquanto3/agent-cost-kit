@@ -174,7 +174,7 @@ def test_hooks_desactive_et_execution_cout_live(tmp_path):
 
 def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
     dest = tmp_path / "agent-cost-kit"
-    gc.installer_local(dest, CIBLE)
+    gc.installer_local(dest, CIBLE, appliquer=True)
     assert (dest / "plugin.json").is_file()
     assert (dest / "donnees" / "tarifs.json").is_file()
     # Grilles embarquées : mesure_codex / mesure_opencode copiés dans le plugin y retombent hors dépôt.
