@@ -3,7 +3,7 @@ target-version = "py311"
 extend-exclude = [".claude", ".agents", "_bmad", "_bmad-output"]
 
 [lint]
-select = ["F", "E9", "I", "FURB167", "ISC004"]
+select = ["F", "E9", "I", "FURB167", "ISC004", "PLE", "B006", "B008", "B023", "E711", "E712", "E721", "E722"]
 
 [lint.per-file-ignores]
 # Ces fichiers tournent dans le langage de workflow d'Antigravity : noms injectés par l'exécuteur

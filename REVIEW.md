@@ -24,6 +24,7 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 ## 3. Tests exclus de la boucle rapide
 
 - Python : `uv run --no-project --with pytest python -m pytest -q --tb=short` (suite complète avant intégration ; ciblé pendant le travail).
+- Lint : `uvx ruff@0.17.7 check .` (règles ciblées dans `ruff.toml`, porte de CI ; garder la version alignée avec `.github/workflows/ci.yml`).
 - Mods : `claude plugin validate plugins/<mod> --strict` et `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test plugins/<mod>`, sous la version de la CI et la version locale.
 - Quand un parser d'`avancement_run` change : `git grep` de la fonction dans `tests/`, relancer les tests de fixtures (`avancement`, `avancement-sprints`, `avancement-hors-epics`).
 
