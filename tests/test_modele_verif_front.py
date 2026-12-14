@@ -14,7 +14,7 @@ def _parties():
 
 
 def _champ(entete, nom):
-    m = re.search(rf"^{nom}:\s*(.+)$", entete, re.M)
+    m = re.search(rf"^{nom}:\s*(.+)$", entete, re.MULTILINE)
     assert m, nom
     return m.group(1).strip()
 

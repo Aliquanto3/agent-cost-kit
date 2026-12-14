@@ -453,7 +453,7 @@ def test_page_html_antigravity_inconnu_consolide_executee_sous_node(tmp_path):
         fusionner=[str(out1 / "2026-12-pc1.json"), str(out2 / "2026-12-pc2.json")], out=out_f, langues="fr",
     )) == 0
     html = (out_f / "2026-12-consolide.html").read_text(encoding="utf-8")
-    script = re.findall(r"<script>(.*?)</script>", html, re.S)[0]
+    script = re.findall(r"<script>(.*?)</script>", html, re.DOTALL)[0]
     harness = """
 const els = {};
 const el = id => (els[id] ||= { id, innerHTML: "", textContent: "", hidden: false, style: {}, dataset: {}, setAttribute(){} });

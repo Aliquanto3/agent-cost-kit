@@ -100,7 +100,7 @@ ROLE_REVIEWER = PREFIXE_KIT + "reviewer"
 ROLE_GENERALISTE = "general-purpose"
 CONFIG_DEFAUT = Path.home() / ".claude" / "cost-kit" / "bilan-config.json"
 MOTIF_EXPERIENCES_DEFAUT = r"^(T\d|Banc|banc|Test W)"
-MOTIF_RELECTEURS = re.compile(r"hunter|intent alignment|acceptance auditor|adversarial lens", re.I)
+MOTIF_RELECTEURS = re.compile(r"hunter|intent alignment|acceptance auditor|adversarial lens", re.IGNORECASE)
 DELAI_GH_S = 30
 
 # --- Agrégation ---
@@ -266,14 +266,14 @@ def lire_etats(portfolio: dict, executer=None) -> dict[str, dict]:
 # --- Classement ---
 def groupe_skill(skill: str | None) -> str | None:
     for motif, groupe in SKILLS:
-        if re.search(motif, skill or "", re.I):
+        if re.search(motif, skill or "", re.IGNORECASE):
             return groupe
     return None
 
 
 def groupe_desc(texte: str) -> str | None:
     for motif, groupe in DESC:
-        if re.search(motif, texte, re.I):
+        if re.search(motif, texte, re.IGNORECASE):
             return groupe
     return None
 

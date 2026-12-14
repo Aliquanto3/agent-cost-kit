@@ -20,7 +20,7 @@ def _skill(nom):
     texte = _lire(f"skills/{nom}/SKILL.md")
     assert texte.startswith("---\n")
     entete, corps = texte[4:].split("\n---\n", 1)
-    champs = dict(re.findall(r"^([\w-]+):\s*(.+)$", entete, re.M))
+    champs = dict(re.findall(r"^([\w-]+):\s*(.+)$", entete, re.MULTILINE))
     return entete, champs, corps
 
 
@@ -59,7 +59,7 @@ def test_orienter_regles_cles():
 def test_review_modele():
     texte = _lire("modeles/REVIEW.md")
     assert _lignes("modeles/REVIEW.md") <= 60
-    titres = re.findall(r"^## (\d)\. (.+)$", texte, re.M)
+    titres = re.findall(r"^## (\d)\. (.+)$", texte, re.MULTILINE)
     assert [n for n, _ in titres] == ["1", "2", "3", "4", "5"]
     assert "Invariants" in titres[0][1]
     assert "Points d'accroche" in titres[1][1]
