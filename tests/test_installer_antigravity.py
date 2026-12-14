@@ -451,6 +451,20 @@ def test_plan_suit_les_sous_liens_sans_boucler(tmp_path):
     assert plan["supprimé"] == ["lie/temoin.txt", "vieux.txt"]
 
 
+@pytest.mark.parametrize("vers", ["dest", "grand-parent"])
+def test_sous_lien_en_boucle_refuse(tmp_path, vers):
+    # Sans refus, copytree recopierait la boucle sans fin pendant la sauvegarde (RecursionError ou chemin trop long).
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "boucle", {"dest": dest, "grand-parent": dest.parent.parent}[vers])
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee, match=r"boucle.*refus, rien n'est écrit"):
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+    assert (dest / "vieux.txt").read_text(encoding="utf-8") == "V" and gc.est_lien(dest / "boucle")
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
 def test_cli_dest_lien_annonce_le_retrait(tmp_path, capsys):
     cible = dossier(tmp_path / "D", vieux="V")
     dest, _, _ = chemins_dest(tmp_path)
