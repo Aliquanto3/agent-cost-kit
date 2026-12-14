@@ -18,7 +18,7 @@ DOSSIER_SCRIPTS = RACINE / "scripts"
 LANCEMENT_SCRIPT = re.compile(
     r"(?:uv run|python3?)\b[^\n`]*scripts/([A-Za-z0-9_]+\.py)"
 )
-OPTION_CITEE = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
+OPTION_CITEE = re.compile(r"(?<![\w-])--[A-Za-z][A-Za-z0-9_-]*")
 
 OPTIONS_UV = {"--no-project"}
 # Options d'autres CLI explicitement citées dans le texte de ces gabarits :

@@ -21,3 +21,11 @@ Couvre la dérive signalée en story 2 du lot 0.29.0 : vérifier par test que ch
 1. `test_options_des_gabarits_existent_dans_argparse` : vérifie les 6 gabarits et les options listées de `mesurer-couts.md` et `avancement-run.md`.
 2. `test_option_inventee_dans_copie_echoue_en_nommant_gabarit_et_option` : copie `sources/vibe/skills/` dans `tmp_path`, ajoute une option inventée (avec et sans backticks), redirige `DOSSIER_GABARITS` via `monkeypatch`, et vérifie que le test échoue en nommant le gabarit et l'option.
 3. `uv run --no-project python scripts/generer_cibles.py --verifier` : cibles Antigravity et Vibe conformes.
+
+## Revue
+
+### Passe 1 (2026-12-14, SHA revu e5a0564, CI absente)
+
+- **Nit** (low, reviewer, corrigé) : `tests/test_gabarits_vibe_options.py:21` — `OPTION_CITEE` ne capturait ni `_` ni majuscules (`--mix_local` était tronqué en `--mix` et passait silencieusement) ; motif étendu à `(?<![\w-])--[A-Za-z][A-Za-z0-9_-]*`.
+- Complexité : 0 constat.
+
