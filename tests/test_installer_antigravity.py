@@ -5,8 +5,13 @@ Destination toujours dans tmp_path, jamais le vrai ~/.gemini.
 
 from __future__ import annotations
 
+import errno
+import os
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "scripts"))
@@ -284,3 +289,297 @@ def test_echec_repli_shutil_move_donne_la_sauvegarde(tmp_path, capsys, monkeypat
     monkeypatch.undo()
     err = capsys.readouterr().err
     assert "Échec : " in err and "avant-cost-kit" in err and "copie échouée" in err
+
+
+# 0.30.0 story 1 : dest lien ou jonction (même cassé), repli après échec de replace, interruptions.
+# Jonction par mklink /J sous Windows (pas de skip), lien symbolique ailleurs.
+
+PLAN_VIDE = {"créé": [], "remplacé": [], "supprimé": []}
+
+
+def faire_lien(lien: Path, cible: Path, genre: str = "jonction") -> None:
+    lien.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt" and genre == "jonction":
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(lien), str(cible)], capture_output=True)
+        assert r.returncode == 0, r
+        return
+    try:
+        os.symlink(cible, lien, target_is_directory=True)
+    except OSError as exc:  # Windows sans le mode développeur : lien symbolique refusé
+        if os.name == "nt":
+            pytest.skip(f"lien symbolique impossible : {exc}")
+        raise
+
+
+def dossier(racine: Path, **fichiers: str) -> Path:
+    racine.mkdir(parents=True, exist_ok=True)
+    for nom, contenu in fichiers.items():
+        (racine / f"{nom}.txt").write_text(contenu, encoding="utf-8")
+    return racine
+
+
+def chemins_dest(tmp_path: Path) -> tuple[Path, Path, Path]:
+    dest = tmp_path / "g" / "c" / "plugins" / "agent-cost-kit"
+    base = tmp_path / "g" / "c" / "avant-cost-kit"
+    return dest, base / "agent-cost-kit-20261214", base / ".agent-cost-kit-en-cours"
+
+
+@pytest.mark.parametrize("genre", ["jonction", "symlink"])
+def test_dest_lien_remplace_par_vrai_dossier_cible_intacte(tmp_path, genre):
+    cible = dossier(tmp_path / "D", temoin="T", a="ancien")
+    faire_lien(cible / "sous", dossier(tmp_path / "E", temoin="TE"), genre)
+    dest, sauvegarde_attendue, attente = chemins_dest(tmp_path)
+    faire_lien(dest, cible, genre)
+    assert gc.est_lien(dest)
+    src = source(tmp_path)
+    plan, sauvegarde = gc.installer_local(dest, src, appliquer=True, jour="20261214")
+    assert plan == {"créé": ["skills/b.txt"], "remplacé": ["a.txt"], "supprimé": ["sous/temoin.txt", "temoin.txt"]}
+    assert sauvegarde == sauvegarde_attendue
+    assert not gc.est_lien(dest) and dest.is_dir()
+    assert gc.plan_installation(dest, src) == PLAN_VIDE
+    assert (cible / "temoin.txt").read_text(encoding="utf-8") == "T"
+    assert (cible / "a.txt").read_text(encoding="utf-8") == "ancien"
+    assert (tmp_path / "E" / "temoin.txt").read_text(encoding="utf-8") == "TE"
+    assert not gc.est_lien(sauvegarde) and not gc.est_lien(sauvegarde / "sous")  # vrais dossiers
+    assert (sauvegarde / "temoin.txt").read_text(encoding="utf-8") == "T"
+    assert (sauvegarde / "sous" / "temoin.txt").read_text(encoding="utf-8") == "TE"
+    assert not attente.exists()
+
+
+def test_sous_dossier_jonction_de_dest_garde_sa_cible(tmp_path):
+    dest, sauvegarde_attendue, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    externe = dossier(tmp_path / "E", temoin="TE")
+    faire_lien(dest / "lie", externe)
+    _, sauvegarde = gc.installer_local(dest, source(tmp_path), appliquer=True, jour="20261214")
+    assert sauvegarde == sauvegarde_attendue
+    assert (externe / "temoin.txt").read_text(encoding="utf-8") == "TE"
+    assert not (dest / "lie").exists() and not os.path.lexists(dest / "lie")
+    assert not gc.est_lien(sauvegarde / "lie")
+    assert (sauvegarde / "lie" / "temoin.txt").read_text(encoding="utf-8") == "TE"
+
+
+def test_dest_lien_conforme_jamais_touche(tmp_path):
+    src = source(tmp_path)
+    copie = tmp_path / "copie"
+    gc.shutil.copytree(src, copie)
+    dest, _, _ = chemins_dest(tmp_path)
+    faire_lien(dest, copie)
+    assert gc.installer_local(dest, src, appliquer=True) == (PLAN_VIDE, None)
+    assert gc.est_lien(dest)
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
+def test_dest_lien_casse_retire_sans_sauvegarde(tmp_path):
+    cible = dossier(tmp_path / "D", a="ancien")
+    dest, _, _ = chemins_dest(tmp_path)
+    faire_lien(dest, cible)
+    gc.shutil.rmtree(cible)
+    assert gc.est_lien(dest) and not dest.exists()
+    src = source(tmp_path)
+    plan, sauvegarde = gc.installer_local(dest, src)  # aperçu : rien n'est écrit
+    assert plan == {"créé": ["a.txt", "skills/b.txt"], "remplacé": [], "supprimé": []} and sauvegarde is None
+    assert gc.est_lien(dest)
+    plan, sauvegarde = gc.installer_local(dest, src, appliquer=True, jour="20261214")
+    assert sauvegarde is None
+    assert not gc.est_lien(dest) and dest.is_dir()
+    assert gc.plan_installation(dest, src) == PLAN_VIDE
+    assert not cible.exists()
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
+def test_dest_lien_vers_la_source_conforme_jamais_touche(tmp_path):
+    src = source(tmp_path)
+    dest, _, _ = chemins_dest(tmp_path)
+    faire_lien(dest, src)
+    assert gc.installer_local(dest, src, appliquer=True) == (PLAN_VIDE, None)
+    assert gc.est_lien(dest) and (src / "a.txt").read_text(encoding="utf-8") == "A"
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
+@pytest.mark.parametrize("vers", ["parent", "dedans"])
+def test_dest_lien_qui_recouvre_la_source_refuse(tmp_path, vers):
+    depot = tmp_path / "depot"
+    src = source(depot)
+    (depot / "autre.txt").write_text("X", encoding="utf-8")
+    (src / "skills" / "extra.txt").write_text("Y", encoding="utf-8")
+    cible = {"parent": depot, "dedans": src / "skills"}[vers]
+    dest, _, _ = chemins_dest(tmp_path)
+    faire_lien(dest, cible)
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee) as exc:
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+        assert "refus, rien n'est écrit" in str(exc.value) and str(dest) in str(exc.value)
+    assert gc.est_lien(dest)
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+    assert sorted(p.relative_to(depot).as_posix() for p in depot.rglob("*") if p.is_file()) == [
+        "autre.txt", "src/a.txt", "src/skills/b.txt", "src/skills/extra.txt"
+    ]
+
+
+@pytest.mark.parametrize("vers", ["parent", "grand-parent"])
+def test_dest_lien_vers_un_ancetre_refuse(tmp_path, vers):
+    # Sans refus, la sauvegarde copierait dest dans lui-même jusqu'à la limite de longueur des chemins.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    (dest.parent / "voisin.txt").parent.mkdir(parents=True)
+    (dest.parent / "voisin.txt").write_text("V", encoding="utf-8")
+    faire_lien(dest, {"parent": dest.parent, "grand-parent": dest.parent.parent}[vers])
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee, match="refus, rien n'est écrit"):
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+    assert gc.est_lien(dest) and (dest.parent / "voisin.txt").read_text(encoding="utf-8") == "V"
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
+def test_dest_lien_vers_un_voisin_accepte(tmp_path):
+    src = source(tmp_path / "depot")
+    dest, sauvegarde_attendue, _ = chemins_dest(tmp_path)
+    voisin = dossier(dest.parent / "clone", temoin="T")
+    faire_lien(dest, voisin)
+    _, sauvegarde = gc.installer_local(dest, src, appliquer=True, jour="20261214")
+    assert sauvegarde == sauvegarde_attendue and not gc.est_lien(dest)
+    assert (voisin / "temoin.txt").read_text(encoding="utf-8") == "T"
+
+
+def test_plan_suit_les_sous_liens_sans_boucler(tmp_path):
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "lie", dossier(tmp_path / "E", temoin="TE"))
+    faire_lien(dest / "boucle", dest)
+    plan = gc.plan_installation(dest, source(tmp_path / "depot"))
+    assert plan["supprimé"] == ["lie/temoin.txt", "vieux.txt"]
+
+
+@pytest.mark.parametrize("vers", ["dest", "grand-parent"])
+def test_sous_lien_en_boucle_refuse(tmp_path, vers):
+    # Sans refus, copytree recopierait la boucle sans fin pendant la sauvegarde (RecursionError ou chemin trop long).
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "boucle", {"dest": dest, "grand-parent": dest.parent.parent}[vers])
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee, match=r"boucle.*refus, rien n'est écrit"):
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+    assert (dest / "vieux.txt").read_text(encoding="utf-8") == "V" and gc.est_lien(dest / "boucle")
+    assert not (tmp_path / "g" / "c" / "avant-cost-kit").exists()
+
+
+def test_cli_dest_lien_annonce_le_retrait(tmp_path, capsys):
+    cible = dossier(tmp_path / "D", vieux="V")
+    dest, _, _ = chemins_dest(tmp_path)
+    faire_lien(dest, cible)
+    cible_lue = gc.cible_lien(dest)
+    assert os.path.samefile(cible_lue, cible)
+    assert gc.main(["--installer-local", str(dest)]) == 0
+    sortie = capsys.readouterr().out
+    assert f"{dest} est un lien vers {cible_lue} : il sera retiré (cible intacte)" in sortie
+    assert gc.est_lien(dest)
+    assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 0
+    sortie = capsys.readouterr().out
+    assert f"{dest} était un lien vers {cible_lue} ; lien retiré, cible intacte" in sortie
+    assert not gc.est_lien(dest) and (dest / "plugin.json").is_file()
+    assert (cible / "vieux.txt").read_text(encoding="utf-8") == "V"
+    assert gc.main(["--installer-local", str(dest), "--appliquer"]) == 0
+    sortie = capsys.readouterr().out
+    assert "déjà conforme" in sortie and "un lien vers" not in sortie
+
+
+def _replace_autre_volume(monkeypatch):
+    remplacer_reel = Path.replace
+
+    def autre_volume(self, cible):
+        if self.name == ".agent-cost-kit-en-cours":
+            raise OSError(errno.EXDEV, "autre volume")
+        return remplacer_reel(self, cible)
+
+    monkeypatch.setattr(Path, "replace", autre_volume)
+
+
+def test_repli_conforme_mais_attente_restante_avertit(tmp_path, capsys, monkeypatch):
+    dest, sauvegarde_attendue, attente = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    copier_reel = gc.shutil.copytree
+
+    def move_copie_puis_echoue(src_path, dst_path, *a, **k):
+        copier_reel(src_path, dst_path)
+        raise OSError("attente verrouillée")
+
+    _replace_autre_volume(monkeypatch)
+    monkeypatch.setattr(gc.shutil, "move", move_copie_puis_echoue)
+    src = source(tmp_path)
+    plan, sauvegarde = gc.installer_local(dest, src, appliquer=True, jour="20261214")
+    monkeypatch.undo()
+    assert sauvegarde == sauvegarde_attendue
+    assert gc.plan_installation(dest, src) == PLAN_VIDE
+    err = capsys.readouterr().err
+    assert f"Avertissement : {dest} est conforme" in err
+    assert str(attente) in err and "attente verrouillée" in err
+    assert "incomplet" not in err
+
+
+def test_dest_encore_present_apres_retrait_pas_de_move(tmp_path, monkeypatch):
+    dest, sauvegarde, attente = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    rmtree_reel = gc.shutil.rmtree
+    appels_move = []
+
+    def rmtree_sans_effet_sur_dest(chemin, *a, **k):
+        if Path(chemin) != dest:
+            rmtree_reel(chemin, *a, **k)
+
+    _replace_autre_volume(monkeypatch)
+    monkeypatch.setattr(gc.shutil, "rmtree", rmtree_sans_effet_sur_dest)
+    monkeypatch.setattr(gc.shutil, "move", lambda *a, **k: appels_move.append(a))
+    with pytest.raises(gc.InstallationEchouee) as exc:
+        gc.installer_local(dest, source(tmp_path), appliquer=True, jour="20261214")
+    monkeypatch.undo()
+    message = str(exc.value)
+    assert f"{dest} existe encore après son retrait" in message
+    assert str(sauvegarde) in message and str(attente) in message
+    assert appels_move == []
+    assert not (dest / attente.name).exists()  # attente jamais emboîtée dans dest
+    assert (attente / "a.txt").read_text(encoding="utf-8") == "A"
+
+
+@pytest.mark.parametrize("etape", ["rmtree", "move", "unlink"])
+@pytest.mark.parametrize("erreur", [KeyboardInterrupt, OSError])
+def test_interruption_ou_echec_apres_retrait_dit_dest_incomplet(tmp_path, capsys, monkeypatch, etape, erreur):
+    dest, sauvegarde, attente = chemins_dest(tmp_path)
+    if etape == "unlink":
+        faire_lien(dest, dossier(tmp_path / "D", vieux="V"))
+        unlink_reel = os.unlink
+
+        def unlink_coupe(chemin, *a, **k):
+            if Path(chemin) == dest:
+                raise erreur()
+            return unlink_reel(chemin, *a, **k)
+
+        monkeypatch.setattr(gc.os, "unlink", unlink_coupe)
+    else:
+        dossier(dest, vieux="V")
+        if etape == "rmtree":
+            rmtree_reel = gc.shutil.rmtree
+
+            def rmtree_coupe(chemin, *a, **k):
+                if Path(chemin) == dest:
+                    raise erreur()
+                return rmtree_reel(chemin, *a, **k)
+
+            monkeypatch.setattr(gc.shutil, "rmtree", rmtree_coupe)
+        else:
+            _replace_autre_volume(monkeypatch)
+
+            def move_coupe(*a, **k):
+                raise erreur()
+
+            monkeypatch.setattr(gc.shutil, "move", move_coupe)
+    attendu = KeyboardInterrupt if erreur is KeyboardInterrupt else gc.InstallationEchouee
+    with pytest.raises(attendu) as exc:
+        gc.installer_local(dest, source(tmp_path), appliquer=True, jour="20261214")
+    monkeypatch.undo()
+    message = capsys.readouterr().err if erreur is KeyboardInterrupt else str(exc.value)
+    assert f"dest incomplet : {dest}" in message
+    assert str(sauvegarde) in message and str(attente) in message
+    assert (sauvegarde / "vieux.txt").read_text(encoding="utf-8") == "V"
+    assert (attente / "a.txt").read_text(encoding="utf-8") == "A"
