@@ -6,6 +6,7 @@ dépôt n'est jamais touché.
 
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -142,7 +143,7 @@ def test_skill_absent_signale_absent(tmp_path):
 
 def test_verifier_sans_ecart_code_0(capsys):
     assert gc.main(["--verifier"]) == 0
-    assert capsys.readouterr().out.strip() == "Cibles conformes : Antigravity (32 fichiers), Vibe (9 skills)."
+    assert capsys.readouterr().out.strip() == "Cibles conformes : Antigravity (32 fichiers), Vibe (9 skills, 5 agents)."
 
 
 # --- Critère 3 : l'étape 0 a une seule source -------------------------------------------------
@@ -275,3 +276,71 @@ def test_readme_section_cibles_generees():
     for attendu in ("`plugins/antigravity/`", "`vibe/skills/`", "`sources/vibe/skills/<nom>.md`", "--verifier"):
         assert attendu in section, attendu
     assert "modifier la source, jamais la copie" in section.lower()
+
+
+# --- 0.30.0 story 3 : vibe-agents/*.toml générés depuis agents/*.md ---------------------------
+
+AGENTS_VIBE = ["dev-story-fort", "dev-story", "lookup", "reviewer", "second-avis"]  # ordre de tri des fichiers
+
+
+def test_agents_vibe_du_depot_synchronises_et_en_lf(tmp_path):
+    assert gc.verifier_vibe_agents(gc.CIBLE_VIBE_AGENTS) == []
+    cible = tmp_path / "vibe-agents"
+    assert gc.generer_vibe_agents(cible) == [f"{nom}.toml" for nom in AGENTS_VIBE]
+    for nom in AGENTS_VIBE:
+        assert b"\r\n" not in (cible / f"{nom}.toml").read_bytes(), nom
+        assert _lire(cible / f"{nom}.toml") == _lire(RACINE / "vibe-agents" / f"{nom}.toml"), nom
+    assert gc.generer_vibe_agents(cible) == []
+
+
+def test_ligne_modifiee_dans_reviewer_et_dev_story_arrive_dans_les_toml(arbre):
+    for nom, ligne in (("reviewer", "- Ne fusionne pas."), ("dev-story", "- Lis seulement les extraits utiles")):
+        source = arbre / "agents" / f"{nom}.md"
+        texte = _lire(source)
+        assert ligne in texte
+        source.write_text(texte.replace(ligne, ligne + " NOUVEAU", 1), encoding="utf-8")
+    attendus = gc.fichiers_vibe_agents()
+    assert "- Ne fusionne pas. NOUVEAU\n" in attendus["reviewer.toml"]
+    assert "NOUVEAU" not in attendus["lookup.toml"]
+    for nom in ("dev-story", "dev-story-fort"):
+        assert "- Lis seulement les extraits utiles NOUVEAU" in attendus[f"{nom}.toml"], nom
+    assert "instructions" in attendus["dev-story-fort.toml"]
+    assert attendus["dev-story-fort.toml"].split("instructions", 1)[1] == attendus["dev-story.toml"].split("instructions", 1)[1]
+
+
+@pytest.mark.parametrize(
+    ("nom", "ancien"),
+    [(nom, ancien) for nom, paires in sorted(gc.REMPLACEMENTS_AGENTS_VIBE.items()) for ancien, _ in paires],
+)
+def test_remplacement_agent_vibe_sans_effet_nomme_l_agent(arbre, nom, ancien):
+    source = arbre / "agents" / f"{gc.AGENTS_VIBE[nom].get('source', nom)}.md"
+    texte = _lire(source)
+    assert ancien in texte
+    source.write_text(texte.replace(ancien, "Formulation reformulée", 1), encoding="utf-8")
+    with pytest.raises(RuntimeError, match=rf"agent Vibe {nom} \(agents/.*\.md\) : formulation absente.*{re.escape(ancien)}"):
+        gc._generer_agent_vibe(nom)  # dev-story-fort partage sa source : fichiers_vibe_agents nommerait dev-story
+    with pytest.raises(RuntimeError, match="formulation absente"):
+        gc.fichiers_vibe_agents()
+
+
+def test_octet_modifie_dans_lookup_toml_signale_different(tmp_path, monkeypatch, capsys):
+    cible = tmp_path / "vibe-agents"
+    shutil.copytree(RACINE / "vibe-agents", cible)
+    fichier = cible / "lookup.toml"
+    fichier.write_bytes(fichier.read_bytes().replace(b"Tu r", b"Tu R", 1))
+    assert gc.verifier_vibe_agents(cible) == ["vibe-agents/lookup.toml (différent)"]
+    monkeypatch.setattr(gc, "CIBLE_VIBE_AGENTS", cible)
+    assert gc.main(["--verifier"]) == 1
+    err = capsys.readouterr().err
+    assert "  - vibe-agents/lookup.toml (différent)\n" in err
+    assert "vibe/skills" not in err and "plugins/antigravity/" not in err
+
+
+def test_agent_vibe_absent_ou_inattendu(tmp_path):
+    cible = tmp_path / "vibe-agents"
+    shutil.copytree(RACINE / "vibe-agents", cible)
+    (cible / "second-avis.toml").unlink()
+    (cible / "autre.toml").write_text("x = 1\n", encoding="utf-8")
+    assert gc.verifier_vibe_agents(cible) == ["vibe-agents/second-avis.toml (absent)", "vibe-agents/autre.toml (inattendu)"]
+    assert gc.generer_vibe_agents(cible) == ["second-avis.toml", "-autre.toml"]
+    assert gc.verifier_vibe_agents(cible) == []

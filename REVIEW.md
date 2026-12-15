@@ -18,6 +18,7 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 | une version de Claude Code en CI | `plugins.yml` (matrice des mods) et `ci.yml` (validation du kit), chaque mod validé sous chaque version |
 | un mod | `plugins/<mod>/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `docs/<mod>.md`, README (tableau et installation), `plugins.yml` |
 | une clé JSON d'`avancement_run` | commande `commands/avancement-run.md`, `docs/avancement-run.md`, consommateurs (mod `suivi-run`) |
+| un agent Vibe | modifier `agents/*.md` (ou `AGENTS_VIBE` / `REMPLACEMENTS_AGENTS_VIBE` du générateur), puis `uv run --no-project python scripts/generer_cibles.py` ; jamais `vibe-agents/*.toml` à la main |
 | un skill ou un agent | README, `cost-kit-install`, tests `tests/test_v0*_*.py` qui listent skills et agents |
 
 ## 3. Tests exclus de la boucle rapide
