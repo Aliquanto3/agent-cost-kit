@@ -23,9 +23,9 @@ def _options_argparse() -> set[str]:
         [sys.executable, str(RACINE / "scripts" / "bilan_tokens.py"), "--help"],
         capture_output=True, text=True, encoding="utf-8", check=True,
     ).stdout
-    morceaux = re.split(r"^(?:options|optional arguments):$", sortie, maxsplit=1, flags=re.M)
+    morceaux = re.split(r"^(?:options|optional arguments):$", sortie, maxsplit=1, flags=re.MULTILINE)
     assert len(morceaux) == 2, "section des options introuvable dans --help"
-    return set(re.findall(r"^\s{2}(--[a-z][a-z0-9-]*)", morceaux[1], re.M))
+    return set(re.findall(r"^\s{2}(--[a-z][a-z0-9-]*)", morceaux[1], re.MULTILINE))
 
 
 def test_les_deux_skills_sont_generes_avec_leur_option_de_surface():

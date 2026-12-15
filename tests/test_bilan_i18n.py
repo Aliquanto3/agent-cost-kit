@@ -35,7 +35,7 @@ def test_scripts_de_la_page_valides(langue, tmp_path):
     if not shutil.which("node"):
         pytest.skip("node absent")
     page = i18n.traduire_page(GABARIT.read_text(encoding="utf-8"), langue, LIENS)
-    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+    scripts = re.findall(r"<script>(.*?)</script>", page, re.DOTALL)
     assert scripts
     for n, code in enumerate(scripts):
         fichier = tmp_path / f"s{n}.js"

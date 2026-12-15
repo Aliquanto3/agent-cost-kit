@@ -387,9 +387,9 @@ _ACCENTS = re.compile(r"[éèêàçùûôîœ«»]")
 
 def texte_visible(html: str) -> str:
     """Texte et chaînes du gabarit hors styles, commentaires et point d'injection des données."""
-    html = re.sub(r"<style>.*?</style>", " ", html, flags=re.S)
-    html = re.sub(r"<!--.*?-->", " ", html, flags=re.S)
-    html = re.sub(r"/\*.*?\*/", " ", html, flags=re.S)
+    html = re.sub(r"<style>.*?</style>", " ", html, flags=re.DOTALL)
+    html = re.sub(r"<!--.*?-->", " ", html, flags=re.DOTALL)
+    html = re.sub(r"/\*.*?\*/", " ", html, flags=re.DOTALL)
     return "\n".join(l for l in html.splitlines() if not l.strip().startswith("//"))
 
 

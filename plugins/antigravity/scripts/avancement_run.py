@@ -797,12 +797,12 @@ def rapport_detail(a: dict) -> str:
     S, plan = a["stories"], a["plan"]
     L = ["## Détails de l'estimation", ""]
     f, c, r, pct = agregat(list(S.values()))
-    L += [f"**{f} terminées, {c} en cours, {r} à faire sur {len(S)} stories ({pct:.0f} %).** "
+    L += [(f"**{f} terminées, {c} en cours, {r} à faire sur {len(S)} stories ({pct:.0f} %).** "
           f"Créneaux de développement : {sum(1 for x in S.values() if x['etat'] == 'en cours' and x['pct'] <= 30)}"
-          f"/{plan['parallelisme']} occupés (les stories en second-avis ou en review n'en occupent pas).", ""]
+          f"/{plan['parallelisme']} occupés (les stories en second-avis ou en review n'en occupent pas)."), ""]
     if a["hors_run"]:
-        L += [f"Hors périmètre : {'epics' if all(isinstance(x, int) for x in a['hors_run']) else 'epics et stories'} "
-              f"{', '.join(map(str, a['hors_run']))}.", ""]
+        L += [(f"Hors périmètre : {'epics' if all(isinstance(x, int) for x in a['hors_run']) else 'epics et stories'} "
+              f"{', '.join(map(str, a['hors_run']))}."), ""]
     L += ["Barème d'un en-cours (dernière étape journalisée) : "
           + " ; ".join(f"{j} -> {e} {p} %" for j, e, p in BAREME) + ".", ""]
     L += ["### Par vague", "", "| Vague | Stories | Avancement |", "|---|---|---|"]
@@ -819,10 +819,10 @@ def rapport_detail(a: dict) -> str:
         L.append(f"- {sid} ({s['vague']}) : {s['etape']}, ~{s['pct']} %{depuis}")
     ry, es = a["rythme"], a["estimation"]
     L += ["", "### Rythme", "",
-          f"- {ry['fusionnees']} stories fusionnées ; {ry['dans_fenetre']} dans les {ry['fenetre_h']:g} dernières heures "
-          f"({ry['par_heure']:.1f} par heure) ;",
-          f"- durée « dev lancé -> fusion » : médiane {fmt_d(ry['mediane_min'])}, 75e centile {fmt_d(ry['p75_min'])} "
-          f"({ry['echantillon']} stories mesurées)."]
+          (f"- {ry['fusionnees']} stories fusionnées ; {ry['dans_fenetre']} dans les {ry['fenetre_h']:g} dernières heures "
+          f"({ry['par_heure']:.1f} par heure) ;"),
+          (f"- durée « dev lancé -> fusion » : médiane {fmt_d(ry['mediane_min'])}, 75e centile {fmt_d(ry['p75_min'])} "
+          f"({ry['echantillon']} stories mesurées).")]
     if ry.get("pr_fusion_mediane_min") is not None:
         L.append(f"- durée « PR ouverte -> fusion » : médiane {fmt_d(ry['pr_fusion_mediane_min'])} "
                  f"({ry['pr_fusion_echantillon']} PR mesurées) ; les fusions sont en série.")
@@ -836,10 +836,10 @@ def rapport_detail(a: dict) -> str:
         L += [f"- **Centrale : {fmt_t(fin['centrale'])}** ; optimiste {fmt_t(fin['optimiste'])}, pessimiste {fmt_t(fin['pessimiste'])}.",
               f"- Reste {es['reste']} stories (~{es['effort']:.1f} en équivalent story) ; contrainte dominante : {es['bornant']}.",
               f"- Débit à {plan['parallelisme']} en parallèle : {fmt_d(es['debit']['optimiste_min'])} à {fmt_d(es['debit']['pessimiste_min'])}.",
-              f"- Chemin critique ({es['longueur']:.1f} stories) : {' -> '.join(es['chemin'])} : "
-              f"{fmt_d(es['critique']['optimiste_min'])} à {fmt_d(es['critique']['pessimiste_min'])}."]
-    L += ["- Non compté : étapes humaines (stories `mixte`/`humaine`, vérifications sur poste réel, accord pour couper "
-          "une story), limites d'usage, ressources à activer (Ollama, GPU), CI rouges et reprises Opus, pauses."]
+              (f"- Chemin critique ({es['longueur']:.1f} stories) : {' -> '.join(es['chemin'])} : "
+              f"{fmt_d(es['critique']['optimiste_min'])} à {fmt_d(es['critique']['pessimiste_min'])}.")]
+    L += [("- Non compté : étapes humaines (stories `mixte`/`humaine`, vérifications sur poste réel, accord pour couper "
+          "une story), limites d'usage, ressources à activer (Ollama, GPU), CI rouges et reprises Opus, pauses.")]
     L += ["", "### Alertes", ""]
     bloq = [sid for sid, s in S.items() if "bloquée" in s["drapeaux"]]
     att = [sid for sid, s in S.items() if "attente humaine" in s["drapeaux"]]

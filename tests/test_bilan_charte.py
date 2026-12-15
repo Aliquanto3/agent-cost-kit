@@ -121,7 +121,7 @@ def test_aucun_hex_hors_des_jetons():
     page = _page()
     reste = page[: page.index(DEBUT)] + page[page.index(FIN) :]
     assert re.findall(r"#[0-9A-Fa-f]{6,8}\b", reste) == []
-    for style in re.findall(r"<style>(.*?)</style>", reste, re.S):
+    for style in re.findall(r"<style>(.*?)</style>", reste, re.DOTALL):
         assert re.findall(r"#[0-9A-Fa-f]{3,4}\b", style) == []
     assert not re.search(r"\b(?:rgb|rgba|hsl|hsla)\(", reste)
 
@@ -137,7 +137,7 @@ def test_aucune_variable_de_l_ancienne_charte():
 
 def test_le_bleu_n_est_jamais_un_aplat_de_bouton():
     page = _page()
-    css = re.sub(r"/\*.*?\*/", "", "\n".join(re.findall(r"<style>(.*?)</style>", page, re.S)), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", "\n".join(re.findall(r"<style>(.*?)</style>", page, re.DOTALL)), flags=re.DOTALL)
     regles = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
     bleu = re.compile(r"var\(--primaire(?:-vif)?\)")
     trouves = []
@@ -198,7 +198,7 @@ def test_impression_en_clair_et_marques_gardees():
 def test_au_plus_quatre_series_avec_motif():
     """Graphiques : séries cat-1 à cat-4 seulement, un motif par groupe d'étapes, parts écrites à côté de la barre."""
     page = _page()
-    script = "\n".join(re.findall(r"<script>(.*?)</script>", page, re.S))
+    script = "\n".join(re.findall(r"<script>(.*?)</script>", page, re.DOTALL))
     # graphiques à plusieurs séries : anneau de coût (const parts) et piles d'étapes (COL_GROUPES)
     graphiques = [ligne for ligne in script.splitlines() if ligne.startswith(("const parts=", "const COL_GROUPES="))]
     assert len(graphiques) == 2
