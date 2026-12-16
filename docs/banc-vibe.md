@@ -251,3 +251,19 @@ Deux fiches applicables laissées présentes et jamais signalées : **ni le titu
 ### Coût du banc
 
 Coût moyen d'une cellule complète : **1,15 $** (de 0,94 à 1,68 $), contre-revues dédoublées comprises (0,09 $ chacune, 1,24 $ pour les quatorze). Les deux rôles sur `mistral-large-4-0` fournissent 86 à 96 % de la chaîne. Total engagé : **≈ 11,3 $** pour un plafond de 40 $ (détail des postes dans « Total dépensé »). Prix et outil : `mesurer_couts.py` et `tarifs.json` d'`origin/master` (2026-12-10), sans reprix.
+
+## Duel 2 rejoué à 3 essais (lot 0.30.0, story 4, 2026-12-15)
+
+Même driver et mêmes oracles, **3 essais par cellule sur deux stories** (`usine-6-11`, fiches `f01`–`f03` ; `frugal-9-3`, fiches `f11`–`f12`), soit 12 chaînes complètes. Seul l'alias du `reviewer` change : titulaire `mistral-large-4-0` / high, candidate `zai-glm-5-3` / max. Deux contre-revues indépendantes par essai (`deepseek-v4-1-flash-1017` / high), sur le développement relu puis sur le code livré. Toutes les suites complètes sont vertes (2 838 à 2 848 tests sur `usine-6-11`, 3 288 à 3 301 sur `frugal-9-3`).
+
+| Story | Reviewer | Coût du rôle par essai | Coût de la cellule par essai | Fiches applicables corrigées par la revue |
+|---|---|---|---|---|
+| `usine-6-11` | titulaire | 0,25 · 0,13 · 0,13 $ (moy. 0,17 $) | 0,97 · 0,71 · 0,79 $ (moy. 0,82 $) | 1 sur 6 (`f03` dans un essai) |
+| `usine-6-11` | candidate | 0,53 · 0,42 · 0,50 $ (moy. 0,48 $, **+188 %**) | 1,13 · 1,13 · 1,29 $ (moy. 1,18 $) | 0 sur 6 |
+| `frugal-9-3` | titulaire | 0,38 · 0,55 · 0,13 $ (moy. 0,35 $) | 1,78 · 1,85 · 1,35 $ (moy. 1,66 $) | 0 sur 3 (`f12`) |
+| `frugal-9-3` | candidate | 2,66 · 0,94 · 0,70 $ (moy. 1,43 $, **+305 %**) | 4,52 · 2,63 · 2,54 $ (moy. 3,23 $) | 0 sur 3 (`f12`) |
+
+- Fiches applicables : présentes dans le développement relu. `f02` est absente du développement dans les 6 essais `usine-6-11` et `f11` dans les 6 essais `frugal-9-3` : elles ne mesurent rien.
+- Le premier essai candidate de `frugal-9-3` a dépassé le délai de chaîne (90 min, porté à 3 h ensuite) ; il a été complété sans rejouer la chaîne (oracle, contre-revues, mesure) ; sa revue avait eu lieu avant la coupure, il compte donc comme les autres. Un essai candidate de `usine-6-11` a été rejoué après deux échecs réseau au téléchargement du modèle spaCy.
+- **Conclusion** (3 essais par cellule, règle de `bancs/README.md` tenue) : la candidate coûte 2,9 à 4 fois le titulaire sur le rôle (pourcentages du tableau calculés sur les moyennes non arrondies) et ne corrige aucune fiche de plus. Le `reviewer` reste sur `mistral-large-4-0` / high. La limite du duel 2 de 0.28.0 tient toujours : les deux reviewers laissent `f01` et `f12`, que la contre-revue voit.
+- Coût de la mesure : 20,69 $ (6,02 $ pour `usine-6-11` sous un plafond de 25 $, 14,67 $ pour `frugal-9-3` sous 35 $).
