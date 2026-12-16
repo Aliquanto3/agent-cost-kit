@@ -197,7 +197,8 @@ def lire_plan(texte: str) -> dict:
                 m = ID.search(part)
                 if not m:
                     brut = part.strip()
-                    if brut.strip("—–- \t") and brut not in plan["rejetees"]:
+                    # un morceau fait seulement de « ★ », d'une note entre parenthèses ou de ponctuation n'est pas un id
+                    if (re.sub(r"\([^)]*\)|[★\W_]", "", brut) and brut not in plan["rejetees"]):
                         plan["rejetees"].append(brut)
                     continue
                 sid = m[0]
@@ -830,7 +831,11 @@ def rapport_detail(a: dict) -> str:
         L.append(f"- durée « PR ouverte -> fusion » : médiane {fmt_d(ry['pr_fusion_mediane_min'])} "
                  f"({ry['pr_fusion_echantillon']} PR mesurées) ; les fusions sont en série.")
     L += ["", "### Calcul de la fin", ""]
-    if es["reste"] == 0:
+    if not S and plan.get("rejetees"):
+        L.append("Aucune story reconnue dans les vagues : rien à estimer.")
+    elif es["reste"] == 0 and (a.get("hors_suivi") or plan.get("rejetees")):
+        L.append("Développements du périmètre terminés, mais le suivi est incomplet.")
+    elif es["reste"] == 0:
         L.append("Tout est terminé.")
     elif not es["fin"]:
         L.append(f"Reste {es['reste']} stories ; pas assez de stories terminées pour estimer une durée.")
@@ -1024,7 +1029,8 @@ def puces(a: dict) -> list[str]:
     pr_att = [k for k, s in S.items() if "PR ouverte" in s["drapeaux"] or "fusion attendue" in s["drapeaux"]]
     if pr_att:
         fm += f" {len(pr_att)} en attente de fusion (PR ouverte ou revue faite) : {', '.join(pr_att)}."
-    out.append(fm)
+    if S:  # sans story reconnue, « 0 stories sur 0 » n'apprend rien
+        out.append(fm)
     sans = [k for k, s in S.items() if "sans fusion journalisée" in s["drapeaux"]]
     if sans:
         pl = "s" if len(sans) > 1 else ""
@@ -1068,7 +1074,8 @@ def puces(a: dict) -> list[str]:
     futures = sorted({s for fu in a["futures"] for s in fu["stories"]}, key=cle_id)
     if a["futures"]:
         att.append("heure future au journal" + (f" pour {', '.join(futures)}" if futures else ""))
-    out.append("Points d'attention : " + ("; ".join(att) if att else "rien de bloquant") + ".")
+    out.append("Points d'attention : " + ("; ".join(att) if att else "rien de bloquant" if S else "aucune story suivie")
+               + ".")
     dec = [court(d, 110) for d in a["decisions"]]
     verif = [k for k, s in S.items() if "vérification humaine due" in s["drapeaux"]]
     mixtes = [k for k, s in S.items() if s["type"] != "dev" and s["etat"] != "fait" and not hors_run(s)]

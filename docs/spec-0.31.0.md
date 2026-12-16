@@ -39,6 +39,19 @@ Critères :
 - Étant donné un projet sans worktree d'état, alors la sortie est identique à aujourd'hui, avec `dossier_etat` égal à la racine.
 - Côté panneau : modifier le fichier du worktree relance le script sans attendre 5 minutes, et l'en-tête nomme le worktree.
 
+### Revue de la story 1
+
+#### Passe 1 (2026-12-16, SHA revu 9c41f6d, CI absente : branche locale, tests ciblés en local)
+
+- Important · medium · second avis 1 · corrigé : `--detail` disait « Tout est terminé. » sans story reconnue ou avec des rejets (et avec `hors_suivi`) ; dit désormais « Aucune story reconnue dans les vagues : rien à estimer. » ou « … terminés, mais le suivi est incomplet. ». Tests `test_detail_et_puces_sans_story_reconnue`, `test_detail_rejet_partiel_suivi_incomplet`.
+- Nit · low · second avis 2 · corrigé : sans story reconnue, plus de puce « 0 stories sur 0 » ; « Points d'attention : aucune story suivie » au lieu de « rien de bloquant ».
+- Pre-existing · low · second avis 3 · reporté : `1.1, 1.2` ou `1.1 ; 1.2` dans un morceau ne garde que `1.1`, sans alerte. Pas de correctif trivial sûr (une note « (mixte, après 1.1) » donnerait de fausses alertes) ; à traiter avec la grammaire des cellules.
+- Nit · low · second avis 4 · corrigé : morceau fait seulement de `★`, d'une note entre parenthèses ou de ponctuation ignoré ; `3 (epic 3)` reste rejeté (nombre nu). Test `test_rejetees_ignore_pivot_note_et_ponctuation`.
+- Nit · low · second avis 5 · rejeté : `modeles/CLAUDE.global.md` ne décrit pas la table des vagues, la règle reste dans `modeles/run-autonome.md`.
+- Nit · low · second avis 6 · rejeté : raison de météo et puce en double, même schéma que `hors_suivi`.
+- Nit · low · second avis 7 · corrigé : cas 0 story couvert pour `--detail` et les puces (le JSON l'était par `synthese`).
+- Complexité : 0 constat (`rejetees` testé par `in` sur une liste de quelques morceaux, une fois par lecture du plan).
+
 ## Hors lot
 
 - Les préversions par epic (point 42).

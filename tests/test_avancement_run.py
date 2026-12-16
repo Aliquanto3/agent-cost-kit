@@ -1261,3 +1261,28 @@ def test_identifiants_non_reconnus_avec_story_finie(tmp_path, monkeypatch):
     assert "Développements du périmètre terminés, mais le suivi est incomplet" in md
     assert "Tous les développements prévus sont terminés" not in md
     assert "Ménage de clôture à faire" not in "\n".join(s["puces"])
+
+
+def test_rejetees_ignore_pivot_note_et_ponctuation():
+    plan = ar.lire_plan("| V0 | 1.1 · ★ · (mixte) · ; · 3 (epic 3) | — |\n")
+    assert plan["vagues"]["V0"] == ["1.1"] and plan["rejetees"] == ["3 (epic 3)"]
+
+
+def test_detail_et_puces_sans_story_reconnue(tmp_path, monkeypatch):
+    a = ar.analyser(projet_vagues(tmp_path, monkeypatch, "4a · 3a", {}), NOW)
+    detail = ar.rapport(a, detail=True)
+    assert "Tout est terminé." not in detail
+    assert "Aucune story reconnue dans les vagues : rien à estimer." in detail
+    puces = ar.synthese(a)["puces"]
+    assert not any("0 stories sur 0" in x for x in puces)
+    assert "Points d'attention : aucune story suivie." in puces
+    assert not any("rien de bloquant" in x for x in puces)
+
+
+def test_detail_rejet_partiel_suivi_incomplet(tmp_path, monkeypatch):
+    p = projet_vagues(tmp_path, monkeypatch, "4.1 · 4a", {"4.1": "done"},
+                      ["- 2026-10-19 09:00 · 4.1 · dev · lancé · —",
+                       "- 2026-10-19 09:50 · 4.1 · fusion · PR #13 fusionnée · abc1235"])
+    detail = ar.rapport(ar.analyser(p, NOW), detail=True)
+    assert "Tout est terminé." not in detail
+    assert "Développements du périmètre terminés, mais le suivi est incomplet." in detail
