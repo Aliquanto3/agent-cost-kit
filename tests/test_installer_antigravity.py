@@ -584,3 +584,59 @@ def test_interruption_ou_echec_apres_retrait_dit_dest_incomplet(tmp_path, capsys
     assert str(sauvegarde) in message and str(attente) in message
     assert (sauvegarde / "vieux.txt").read_text(encoding="utf-8") == "V"
     assert (attente / "a.txt").read_text(encoding="utf-8") == "A"
+
+
+def test_libelle_de_boucle_dit_lien_vers_dest_lui_meme(tmp_path):
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "boucle", dest)
+    with pytest.raises(gc.InstallationEchouee) as exc:
+        gc.installer_local(dest, src)
+    msg = str(exc.value)
+    assert f"contient une boucle (boucle) : un lien vers un dossier qui le contient ({dest} lui-même" in msg
+    assert "refus, rien n'est écrit" in msg and "lien vers la sauvegarde" not in msg
+
+
+def test_lien_vers_un_ancetre_de_dest_est_une_boucle_pas_un_lien_vers_la_sauvegarde(tmp_path):
+    # Le grand-parent de dest contient aussi avant-cost-kit : le message doit dire boucle.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "x", dest.parent.parent)
+    with pytest.raises(gc.InstallationEchouee, match=r"contient une boucle \(x\)"):
+        gc.installer_local(dest, src)
+
+
+def test_frere_deja_parcouru_n_est_pas_une_boucle(tmp_path):
+    # Seuls les dossiers du chemin courant comptent : un lien vers un frère est suivi, pas refusé.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest / "a", f="F")
+    faire_lien(dest / "b", dest / "a")
+    plan, _ = gc.installer_local(dest, src)
+    assert "a/f.txt" in plan["supprimé"] and "b/f.txt" in plan["supprimé"]
+
+
+@pytest.mark.parametrize("existe", [True, False])
+@pytest.mark.parametrize("sous", [False, True])
+def test_sous_lien_vers_la_sauvegarde_refuse(tmp_path, existe, sous):
+    # Sans refus, base serait recopiée dans elle-même pendant la sauvegarde ; un lien pendant
+    # devient vivant dès que base.mkdir passe, d'où le refus même quand base n'existe pas.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    base = tmp_path / "g" / "c" / "avant-cost-kit"
+    dossier(dest, vieux="V")
+    if existe:
+        dossier(base / "ancien", a="A")
+    cible = base / "ancien" if sous else base
+    faire_lien(dest / "versbase", cible)
+    avant = sorted(p.name for p in base.iterdir()) if existe else None
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee, match=r"avant-cost-kit.*refus, rien n'est écrit"):
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+    assert (dest / "vieux.txt").read_text(encoding="utf-8") == "V" and gc.est_lien(dest / "versbase")
+    if existe:
+        assert sorted(p.name for p in base.iterdir()) == avant
+    else:
+        assert not base.exists()

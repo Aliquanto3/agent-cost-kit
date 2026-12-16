@@ -1027,31 +1027,48 @@ def verifier_vibe_agents(cible: Path = CIBLE_VIBE_AGENTS) -> list[str]:
     return ecarts
 
 
-def _parcourir(racine: Path) -> tuple[dict[str, Path], list[str]]:
+def _parcourir(
+    racine: Path, interdits: tuple[str, ...] = ()
+) -> tuple[dict[str, Path], list[str], list[str]]:
     """Fichiers de racine, sous-liens et jonctions suivis comme le fait la sauvegarde (copytree) :
     rglob ne les suit pas de la même façon selon l'OS et la version de Python. Un lien vers un
-    dossier déjà ouvert plus haut ou vers l'un de ses parents (boucle, que copytree suivrait sans
-    fin) n'est pas parcouru : il est rendu dans la seconde liste."""
+    dossier déjà ouvert plus haut sur son chemin ou vers l'un de ses parents (boucle, que copytree suivrait sans
+    fin) n'est pas parcouru : il est rendu dans la seconde liste. Un lien, même cassé, dont la cible
+    réelle recouvre l'un des chemins réels de interdits n'est pas parcouru non plus : il est rendu
+    dans la troisième liste."""
     arbre: dict[str, Path] = {}
     boucles: list[str] = []
+    refus: list[str] = []
     if not racine.is_dir():
-        return arbre, boucles
+        return arbre, boucles, refus
 
     def parcourir(dossier: Path, ouverts: frozenset[str]) -> None:
         for p in sorted(dossier.iterdir()):
             if p.name == "__pycache__":
                 continue
-            if p.is_dir():
-                reel = os.path.normcase(os.path.realpath(p))
-                if any(o == reel or o.startswith(reel.rstrip(os.sep) + os.sep) for o in ouverts):
-                    boucles.append(p.relative_to(racine).as_posix())
-                else:
-                    parcourir(p, ouverts | {reel})
+            reel = os.path.normcase(os.path.realpath(p)) if p.is_dir() else ""
+            if reel and any(o == reel or o.startswith(reel.rstrip(os.sep) + os.sep) for o in ouverts):
+                boucles.append(p.relative_to(racine).as_posix())
+            elif interdits and est_lien(p) and any(_chevauche(_reel_large(p), i) for i in interdits):
+                refus.append(p.relative_to(racine).as_posix())
+            elif reel:
+                parcourir(p, ouverts | {reel})
             elif p.is_file() and p.suffix != ".pyc":
                 arbre[p.relative_to(racine).as_posix()] = p
 
     parcourir(racine, frozenset({os.path.normcase(os.path.realpath(racine))}))
-    return arbre, boucles
+    return arbre, boucles, refus
+
+
+def _reel_large(chemin: Path) -> str:
+    """realpath, y compris pour un lien cassé : la partie existante de la cible est résolue à son
+    tour (nom court 8.3 de Windows, lien en amont), pour pouvoir la comparer à un autre realpath."""
+    reel = Path(os.path.realpath(chemin))
+    reste: list[str] = []
+    while not reel.exists() and reel.parent != reel:
+        reste.insert(0, reel.name)
+        reel = reel.parent
+    return os.path.join(os.path.realpath(reel), *reste)
 
 
 def _arbre(racine: Path) -> dict[str, Path]:
@@ -1109,9 +1126,9 @@ def installer_local(
     if not any(plan.values()):
         return plan, None
     lien = est_lien(dest)
+    base = dest.parent.parent / "avant-cost-kit"
     if lien and dest.exists():
         pointe = os.path.realpath(dest)
-        base = dest.parent.parent / "avant-cost-kit"
         parent_reel = os.path.normcase(os.path.realpath(dest.parent))
         ancetre = os.path.normcase(pointe)
         if (
@@ -1124,11 +1141,17 @@ def installer_local(
                 f"{dest} est un lien vers {pointe}, qui recouvre la source {source}, la sauvegarde"
                 f" {base} ou un dossier parent de {dest} : refus, rien n'est écrit"
             )
-    boucles = _parcourir(dest)[1] if dest.exists() else []
+    boucles, vers_base = _parcourir(dest, (os.path.realpath(base),))[1:] if dest.exists() else ([], [])
     if boucles:
         raise InstallationEchouee(
-            f"{dest} contient un lien vers l'un de ses dossiers parents ({', '.join(boucles)}) : la sauvegarde"
-            " le recopierait sans fin ; refus, rien n'est écrit"
+            f"{dest} contient une boucle ({', '.join(boucles)}) : un lien vers un dossier qui le contient"
+            f" ({dest} lui-même, un dossier de son propre chemin dans {dest} ou un dossier parent de {dest}) ;"
+            " la sauvegarde le recopierait sans fin ; refus, rien n'est écrit"
+        )
+    if vers_base:
+        raise InstallationEchouee(
+            f"{dest} contient un lien vers la sauvegarde {base} ({', '.join(vers_base)}) : la sauvegarde"
+            " recopierait ce dossier dans lui-même ; refus, rien n'est écrit"
         )
     if not appliquer:
         return plan, None
@@ -1139,7 +1162,6 @@ def installer_local(
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(source, dest, ignore=ignore)
         return plan, None
-    base = dest.parent.parent / "avant-cost-kit"
     jour = jour or date.today().strftime("%Y%m%d")
     sauvegarde, n = base / f"{dest.name}-{jour}", 1
     while sauvegarde.exists():
