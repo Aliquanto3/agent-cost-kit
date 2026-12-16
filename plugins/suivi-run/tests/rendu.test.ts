@@ -54,6 +54,9 @@ describe('rendu', () => {
     expect(tete(ailleurs, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d · 11:05')
     expect(tete({ ...ailleurs, etat_modifie: undefined }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d')
     expect(tete({ ...SYNTHESE, etat_ailleurs: null }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40')
+    // les alertes passent avant l'état : c'est lui qui est coupé dans un panneau étroit
+    expect(tete(ailleurs, false, 'boom', 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ données non rafraîchies · état : etat-run-d · 11:05')
+    expect(tete(ailleurs, false, 'boom', 64)).toContain('⚠ données non rafraîchies')
   })
 
   test('bande dépliée : rien sans action, sinon la première et le compte', () => {

@@ -145,10 +145,11 @@ export function tete(s: Synthese | null, replie: boolean, erreur: string | undef
   const fleche = replie ? '▸' : '▾'
   const morceaux = [`${fleche} Run${s ? ` ${s.projet}` : ''}`]
   if (s) morceaux.push(s.meteo.emoji, `${s.pct} %`, finCourte(s))
-  if (s?.etat_ailleurs) morceaux.push(`état : ${s.etat_ailleurs}${s.etat_modifie ? ` · ${s.etat_modifie.slice(-5)}` : ''}`)
   if (s && replie && s.a_agir.length > 0) morceaux.push(`⚠ ${s.a_agir.length}`)
   if (erreur) morceaux.push(s ? '⚠ données non rafraîchies' : `⚠ ${erreur}`)
   if (!s && !erreur) morceaux.push('lecture…')
+  // en dernier : coupé avant les alertes dans un panneau étroit
+  if (s?.etat_ailleurs) morceaux.push(`état : ${s.etat_ailleurs}${s.etat_modifie ? ` · ${s.etat_modifie.slice(-5)}` : ''}`)
   return couper(morceaux.join(' · '), largeur)
 }
 

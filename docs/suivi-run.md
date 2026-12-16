@@ -12,7 +12,7 @@ Le mod montre l'état d'un run autonome d'un coup d'œil, sans relancer `/agent-
 
 Il faut aussi le kit (`/plugin install agent-cost-kit@agent-cost-kit`) : le mod lance son script `scripts/avancement_run.py`, en 0.27.0 ou plus récent. Comme `couts-session`, il exige les mods de code de Claude Code : `"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1"` dans le bloc `env` de `~/.claude/settings.json`, puis un redémarrage. Il faut aussi `uv` dans le `PATH`. Testé avec Claude Code 2.1.280 et 2.1.341.
 
-Le mod n'agit que dans un projet qui a `_bmad-output/implementation-artifacts/run-autonome.md` et `sprint-status.yaml`. Ailleurs, il se tait et ne lance pas le script. Si ces fichiers disparaissent en cours de session, le panneau et la bande s'effacent.
+Le mod n'agit que dans un projet qui a `_bmad-output/implementation-artifacts/run-autonome.md` et `sprint-status.yaml` à la racine, ou quand la variable `SUIVI_RUN_ETAT` désigne un dossier qui les a (voir « D'où viennent les chiffres »). Une fois actif, il lit le dossier d'état choisi par le script, qui peut être un worktree `chore/etat-run…`. Sinon, il se tait et ne lance pas le script : un premier run dont l'état n'est que dans un worktree demande donc `SUIVI_RUN_ETAT`. Si ces fichiers disparaissent en cours de session, le panneau et la bande s'effacent.
 
 ## Ce qu'on voit
 

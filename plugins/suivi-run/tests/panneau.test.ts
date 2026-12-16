@@ -34,6 +34,8 @@ type Monde = {
   /** Dossier d'état d'un worktree (existe sans que la racine ait des fichiers) et sa date de modification. */
   etat?: string
   mtimeEtat: number
+  /** Appelé pendant le calcul du script (écriture concurrente d'un fichier du run). */
+  pendant?: () => void
   /** Faux : le moteur garde le panneau ouvert non dessiné (ouverture non demandée sous 144 colonnes). */
   place: boolean
 }
@@ -98,6 +100,7 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
   }))
   on('process.run', (_$, e) => {
     m.lancements.push(e.argv)
+    m.pendant?.()
     if (m.apres) m.racine = m.apres
     const value = m.code !== undefined
       ? { exitCode: m.code, stdout: '', stderr: 'Introuvable', isStdoutTruncated: false, isStderrTruncated: false }
@@ -448,6 +451,58 @@ describe('panneau et bande', () => {
     m.mtimeEtat = 2
     await horloge.advance(30_000)
     expect(m.lancements).toHaveLength(2)
+  })
+
+  test('écriture pendant le calcul du script : relance au cycle suivant, racine comme worktree', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const dossier = '/projets/etat-run-d/_bmad-output/implementation-artifacts'
+    const synthese = { ...SYNTHESE, dossier_etat: dossier, etat_modifie: '2026-10-28 11:05', etat_ailleurs: 'etat-run-d' }
+    const m = monde($, on, { synthese, etat: '/projets/etat-run-d' })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    // le worktree est surveillé : une écriture faite pendant le lancement suivant n'est pas absorbée
+    m.mtimeEtat = 2
+    m.pendant = () => (m.mtimeEtat = 3)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+    m.pendant = undefined
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(3)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(3)
+    // même chose pour les fichiers de la racine
+    m.mtime = 2
+    m.pendant = () => (m.mtime = 3)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(4)
+    m.pendant = undefined
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(5)
+  })
+
+  test('SUIVI_RUN_ETAT sans les fichiers du run, racine valide : erreur lisible, pas « lecture… »', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { code: 2, env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/ailleurs' } })
+    await demarrer($, horloge)
+    const pane = await $.ui.mount(PANE('terminal'))
+    const entete = JSON.stringify(await pane.find({ key: 'entete' }))
+    expect(entete).toContain('⚠ SUIVI_RUN_ETAT : Introuvable')
+    expect(entete).not.toContain('lecture…')
+    // nouvel essai au cycle suivant, comme pour les autres échecs
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+  })
+
+  test('SUIVI_RUN_ETAT relatif : résolu contre la racine de la session, pour le mod comme pour le script', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: 'slm-etat', env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '../slm-etat' } })
+    await demarrer($, horloge)
+    expect(m.lancements).toEqual([['uv', 'run', '--no-project', 'python', SCRIPT, RACINE, '--json', '--etat', '/projets/slm/../slm-etat']])
+    // Windows : un chemin absolu à lettre de lecteur est passé tel quel
+    m.env.SUIVI_RUN_ETAT = 'C:\\projets\\slm-etat'
+    m.run = true
+    await horloge.advance(5 * 60_000)
+    expect(m.lancements.at(-1)?.at(-1)).toBe('C:\\projets\\slm-etat')
   })
 
   test('sortie d’un script sans dossier_etat : rien ne change, rien ne casse', async ($, on) => {

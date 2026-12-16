@@ -87,7 +87,7 @@ async function localiserScript($: EngineInterface): Promise<string> {
 async function lancer($: EngineInterface, racine: string): Promise<boolean> {
   try {
     const script = await localiserScript($)
-    const etat = await $.env.get('SUIVI_RUN_ETAT')
+    const etat = await etatImpose($, racine)
     const argv = ['uv', 'run', '--no-project', 'python', script, racine, '--json', ...(etat ? ['--etat', etat] : [])]
     const r = await $.process.run(argv, { timeoutMs: 30_000 })
     if ((await $.session.root()) !== racine) {
@@ -97,6 +97,10 @@ async function lancer($: EngineInterface, racine: string): Promise<boolean> {
       empreinte = ''
       fichiersEtat = []
       return false
+    }
+    if (r.exitCode === 2 && etat) {
+      // dossier imposé sans les fichiers du run (la racine peut en avoir) : le dire, sans rester sur « lecture… »
+      throw new Error(`SUIVI_RUN_ETAT : ${r.stderr.trim().split(/\r?\n/).pop() || `${etat} sans run-autonome.md ni sprint-status.yaml`}`)
     }
     if (r.exitCode === 2) {
       // fichiers du run retirés entre le contrôle et le script : pas de run, pas une erreur
@@ -148,17 +152,21 @@ async function notifier($: EngineInterface): Promise<void> {
   }
 }
 
-/** Dates de modification des fichiers qui existent ; une disparition change l'empreinte. */
-async function empreinteDe($: EngineInterface, fichiers: string[]): Promise<string> {
-  const parts = await Promise.all(
-    fichiers.map(async f => ((await $.fs.exists(f)) ? String((await $.fs.stat(f)).mtimeMs) : '-')),
-  )
-  return parts.join('|')
+/** Date de modification de chaque fichier, `-` s'il n'existe pas : une disparition change l'empreinte. */
+async function datesDe($: EngineInterface, fichiers: string[]): Promise<string[]> {
+  return Promise.all(fichiers.map(async f => ((await $.fs.exists(f)) ? String((await $.fs.stat(f)).mtimeMs) : '-')))
+}
+
+/** `SUIVI_RUN_ETAT`, résolu contre la racine de la session s'il est relatif : le mod et le script lisent le même dossier. */
+async function etatImpose($: EngineInterface, racine: string): Promise<string | undefined> {
+  const etat = await $.env.get('SUIVI_RUN_ETAT')
+  if (!etat) return undefined
+  return /^([A-Za-z]:)?[\\/]/.test(etat) ? etat : `${racine}/${etat}`
 }
 
 /** `SUIVI_RUN_ETAT` désigne-t-il un dossier (racine de projet ou de worktree, ou dossier d'état) qui a les deux fichiers ? */
-async function etatForce($: EngineInterface): Promise<boolean> {
-  const etat = await $.env.get('SUIVI_RUN_ETAT')
+async function etatForce($: EngineInterface, racine: string): Promise<boolean> {
+  const etat = await etatImpose($, racine)
   if (!etat) return false
   for (const dossier of [`${etat}/${DOSSIER}`, etat]) {
     const presents = await Promise.all(FICHIERS.map(f => $.fs.exists(`${dossier}/${f}`)))
@@ -179,7 +187,7 @@ function rafraichir($: EngineInterface, force: boolean): Promise<void> {
     const presents = await Promise.all(fichiers.map(f => $.fs.exists(f)))
     const avant = actif
     actif = presents.every(Boolean)
-    if (!actif) actif = await etatForce($)
+    if (!actif) actif = await etatForce($, racine)
     if (!actif) {
       // Run retiré (fichiers déplacés ou supprimés) : rien de périmé ne reste affiché.
       synthese = null
@@ -189,15 +197,23 @@ function rafraichir($: EngineInterface, force: boolean): Promise<void> {
       if (avant) await $.ui.invalidate('ui.render')
       return
     }
-    const e = await empreinteDe($, [...fichiers, ...fichiersEtat])
+    const surveilles = [...fichiers, ...fichiersEtat]
+    const dates = await datesDe($, surveilles)
+    const e = dates.join('|')
     const instant = await $.clock.now()
     if (force || e !== empreinte || instant - dernierLancement >= RELANCE_MS) {
       empreinte = e
       dernierLancement = instant
       if (await lancer($, racine)) {
         await notifier($)
-        // Le dossier lu a pu changer avec ce lancement : l'empreinte suit, sans relancer pour rien.
-        if (empreinte !== '') empreinte = await empreinteDe($, [...fichiers, ...fichiersEtat])
+        // Le dossier lu a pu changer avec ce lancement : l'empreinte suit ses fichiers. Ceux déjà
+        // surveillés gardent leur date d'avant le lancement, pour qu'une écriture faite pendant le
+        // calcul relance le script au cycle suivant ; seuls les nouveaux prennent leur date actuelle.
+        const apres = [...fichiers, ...fichiersEtat]
+        if (empreinte !== '' && apres.join('|') !== surveilles.join('|')) {
+          const nouvelles = await datesDe($, apres)
+          empreinte = apres.map((f, i) => (surveilles.includes(f) ? dates[surveilles.indexOf(f)] : nouvelles[i])).join('|')
+        }
       }
     }
     if (!avant && !replie) await ouvrir($)

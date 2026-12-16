@@ -56,10 +56,10 @@ ETAPE = {k: e for k, e, _ in BAREME}
 # ----------------------------------------------------------------------------- lecture
 
 def _git_worktrees(projet: Path) -> list[tuple[Path, str]]:
-    """(dossier, branche) de chaque worktree de ``git worktree list --porcelain`` ; vide sans git ou en erreur."""
+    """(dossier, branche) de chaque worktree de ``git worktree list --porcelain`` ; vide sans git, en erreur ou au-delà de 5 s (repli sur la racine, dans le budget de 30 s du panneau)."""
     try:
         r = subprocess.run(["git", "-C", str(projet), "worktree", "list", "--porcelain"],
-                           capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+                           capture_output=True, text=True, encoding="utf-8", timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         return []
     if r.returncode != 0:

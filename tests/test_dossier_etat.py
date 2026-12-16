@@ -154,3 +154,18 @@ def test_heures_du_journal_prises_dans_le_worktree(depot, monkeypatch):
     assert lire(depot) == 0
     assert vus and vus[0][0].resolve() == (w / ar.DOSSIER).resolve()
     assert vus[0][1] == w / ar.DOSSIER / "run-autonome.md"
+
+
+def test_git_lent_repli_sur_la_racine(tmp_path, monkeypatch):
+    """Un ``git worktree list`` qui ne répond pas ne fait pas échouer le script : repli sur la racine, bien avant
+    le délai de 30 s du panneau."""
+    ecrire(tmp_path / ar.DOSSIER, "done", t=T10)
+    delais = []
+
+    def lent(argv, **kw):
+        delais.append(kw.get("timeout"))
+        raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+
+    monkeypatch.setattr(ar.subprocess, "run", lent)
+    assert ar.dossier_etat(tmp_path) == tmp_path / ar.DOSSIER
+    assert delais and delais[0] is not None and delais[0] < 30

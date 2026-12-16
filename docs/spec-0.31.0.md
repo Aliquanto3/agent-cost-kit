@@ -66,6 +66,22 @@ Relu `9c41f6d..1b9f014`. `rapport`, `--detail`, `puces` et `synthese` concordent
 - Nit · low · reviewer · rejeté : un morceau fait seulement d'un identifiant mal formé entre parenthèses (`(4a)`) est ignoré sans alerte, comme une note. Cas peu probable, et le distinguer d'une note demanderait la grammaire des cellules reportée en passe 1.
 - Complexité : 0 constat.
 
+### Revue de la story 2
+
+#### Passe 1 (2026-12-16, SHA revu a1e7352, CI absente : branche locale, tests ciblés en local)
+
+Base à jour (`lot/0.31.0` = 94464d7). Critères vérifiés par `tests/test_dossier_etat.py` sur de vrais worktrees git (worktree plus récent gagne, `--etat` impose la racine, sortie inchangée sans worktree, fixtures `avancement-attendu` vertes) et par `panneau.test.ts` (relance sur modification du worktree, en-tête). Les trois tests ajoutés pour les constats 1 à 3 échouent sur a1e7352.
+
+- Important · medium · second avis 1 · corrigé : après un lancement, l'empreinte était recalculée, ce qui absorbait une écriture faite pendant le calcul (panneau périmé jusqu'aux 5 min). Les fichiers déjà surveillés gardent leur date d'avant le lancement ; seuls ceux d'un dossier nouvellement renvoyé prennent leur date actuelle (pas de relance inutile). Test « écriture pendant le calcul du script ».
+- Important · medium · second avis 2 · corrigé : `SUIVI_RUN_ETAT` sans les fichiers du run, avec une racine valide, laissait l'en-tête sur « lecture… ». Le code 2 avec `SUIVI_RUN_ETAT` posé donne `⚠ SUIVI_RUN_ETAT : Introuvable : … doit contenir …`, avec un nouvel essai à chaque cycle. Test « SUIVI_RUN_ETAT sans les fichiers du run ».
+- Important · medium · second avis 3 · corrigé : un `SUIVI_RUN_ETAT` relatif est résolu contre la racine de la session (`etatImpose`), pour le contrôle d'activation et pour `--etat` ; un chemin absolu, y compris à lettre de lecteur, passe tel quel. Test « SUIVI_RUN_ETAT relatif ».
+- Nit · low · second avis 4 · corrigé : délai de `git worktree list` ramené de 30 s à 5 s, avec repli sur la racine. Test `test_git_lent_repli_sur_la_racine`.
+- Nit · low · second avis 5 · corrigé : l'état passe en dernier dans l'en-tête, après `⚠ N` et « ⚠ données non rafraîchies » ; c'est donc lui qui est coupé dans un panneau étroit (test dans `rendu.test.ts`).
+- Nit · low · second avis 6 · rejeté : le JSON réel couvre déjà `etat_ailleurs` (`test_worktree_plus_recent_gagne`, `test_etat_impose_la_racine_meme_plus_ancienne`, `test_sans_worktree_d_etat_sortie_inchangee`).
+- Nit · low · second avis 7 · corrigé : `docs/suivi-run.md` dit quand le mod s'active (fichiers à la racine ou `SUIVI_RUN_ETAT`) et qu'il lit ensuite le dossier choisi par le script.
+- Nit · low · reviewer · corrigé (doc), activation reportée : `modeles/run-autonome.md` dit de ne rien recopier à la racine et que le panneau « trouve seul » le worktree. Or, au premier run d'un projet, la racine n'a aucun fichier d'état et le panneau se tait sans `SUIVI_RUN_ETAT` (report déjà noté par dev-story). Le modèle le dit maintenant. L'activation automatique dans ce cas (sans lancer le script ni `git` dans chaque projet) est à décider hors de cette story.
+- Complexité : 0 constat (`git worktree list` une fois par lancement ; empreinte sur 2 à 4 fichiers).
+
 ## Hors lot
 
 - Les préversions par epic (point 42).
