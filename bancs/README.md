@@ -23,7 +23,7 @@ Les réglages du kit (Sonnet pour coder, Opus pour relire, Haiku pour le second 
 | 7 | Combien pèse le contexte fixe ? | 2 sessions `claude -p` avec et sans `syncClaudeAiSkills`, puis le script | quelques centimes | conseils d'installation |
 | 8 | Le calcul d'impact reproduit-il la librairie EcoLogits (et la PR #259 pour ImpactIA) ? | `ecologits_ecart.py`, `impactia_ecart.py` | gratuit | confiance dans les chiffres GreenOps |
 | 9 | Le dédoublonnage des sessions reprises tient-il ? | `doublons.py` (transcriptions synthétiques) | gratuit | confiance dans les totaux de `mesurer_couts.py` |
-| 10 | Quelle grille modèle×effort par rôle sous Mistral Vibe ? | Banc léger Vibe : quatre duels par rôle, oracles fixés avant les runs ([docs/banc-vibe.md](../docs/banc-vibe.md)) | ≈ 11,3 $ engagés le 2026-12-12 (plafond 40 $), une story par duel, 7 cellules | Grille provisoire Vibe — « indications, pas preuves », pas de reclassement sur un essai par cellule |
+| 10 | Quelle grille modèle×effort par rôle sous Mistral Vibe ? | Banc léger Vibe : quatre duels par rôle, oracles fixés avant les runs ([docs/banc-vibe.md](../docs/banc-vibe.md)) | ≈ 11,3 $ engagés le 2026-12-12 (plafond 40 $), une story par duel, 7 cellules ; duel 2 rejoué le 2026-12-15 à 3 essais sur 2 stories (20,69 $) | Grille provisoire Vibe — « indications, pas preuves » ; `reviewer` titulaire confirmé à 3 essais |
 
 ### 1. Contre-revue : quel modèle pour relire ?
 
@@ -43,12 +43,15 @@ Worktree : <chemin>. Diff à relire : git diff <base>..HEAD." \
 - Référence d'octobre 2026, sur 10 stories : Opus 11 défauts certains (0,63 $ par story), Sonnet 1 (0,27 $), Haiku 2 plus des constats propres (0,03 $). Aucun relecteur n'a tout trouvé.
 
 - Référence du 2026-11-10 (Claude Code 2.1.322, 5 stories du corpus, 3 essais par cellule, 8 défauts medium ou plus signalés au moins deux fois) : Opus 5.5 `medium` 13 détections sur 24 (0,65 $ par revue), Fable 5.2 `low` 18 sur 24 (1,17 $), Fable 5.2 `medium` 20 sur 24 (1,36 $). Regroupement des signalements fait à la main, fiches non encore validées.
-- Référence Antigravity 2.0 des 2026-12-10 et 2026-12-13 (`bancs/banc_contre_revue_antigravity.py`, `usine-6-11` [3 fiches] et `frugal-9-3` [2 fiches], 3 essais par cellule, 27 essais Google valides [9 cellules × 3, hors Carbon sur `frugal-9-3`] ; cellules Claude Sonnet/Opus reportées faute de quota hebdomadaire tiers) :
+- Référence Antigravity 2.0 des 2026-12-10 et 2026-12-13 (`bancs/banc_contre_revue_antigravity.py`, `usine-6-11` [3 fiches] et `frugal-9-3` [2 fiches], 3 essais par cellule, 27 essais Google valides [9 cellules × 3, hors Carbon sur `frugal-9-3`] ; cellules Claude Sonnet/Opus reportées faute de quota hebdomadaire tiers, puis abandonnées le 2026-12-16) :
   - `gemini-3.5-flash-lite` (`flash_lite`) : 0/9 sur `usine-6-11` (0,025 $), 0/6 sur `frugal-9-3` (0,031 $) — disqualifié en revue, réservé à `lookup` ;
   - `gemini-4-hydrogen-medium` : 0/9 sur `usine-6-11` (0,277 $), 3/6 sur `frugal-9-3` (`f12` 3/3, 0,320 $) ;
   - `gemini-4-hydrogen-tiered-high` (`flash`) : 0/9 sur `usine-6-11` (0,821 $), 5/6 sur `frugal-9-3` (`f11` 2/3, `f12` 3/3, 1,194 $) — dominé par Neon Medium en coût et détection ;
   - `gemini-4-neon-medium` : 0/9 sur `usine-6-11` (0,818 $), **6/6** sur `frugal-9-3` (`f11` 3/3, `f12` 3/3, 0,472 $ sur `diff.patch`) — défaut provisoire pour `reviewer` en `inherit` (limite : 0/9 sur `usine-6-11`) ;
   - `gemini-4-carbon-medium` : **2/3 essais** sur `usine-6-11` (`f02` + `f03` prouvés sur 252/252 gabarits + bug réel sur `manifeste()`, médiane 2,015 $, 2,00–2,98 $) ; `frugal-9-3` arrêté par quota 5 h Google AI Pro vidé par les 3 revues (observation d'un essai) — à réserver aux stories à risque (équivalent de Fable 5.2).
+  - Complément du 2026-12-16 (lot 0.30.0, story 4, script relancé essai par essai) : `gemini-4-carbon-medium` sur `frugal-9-3` **6/6** (`f11` 3/3, `f12` 3/3, 2,37 $ par essai, 2,11–2,66 $), soit la même détection que Neon Medium pour 5 fois son prix ; Carbon reste réservé aux stories à risque.
+  - Story réelle `s1-7447cac` (installation Antigravity sur lien, 3 défauts medium connus trouvés par la chaîne Claude Code, spec passée par `spec_file`), 3 essais : Neon Medium en `inherit` **4/9** (O1, qui cassait la CI Linux, 3/3), 0,74 $ ; palier `flash` (servi par `gemini-4-hydrogen-tiered-high`) **2/9** (O1 0/3, O2 vu mais classé low 2 fois), 0,61 $. `inherit` reste le défaut du `reviewer`.
+  - Cellules Claude Sonnet/Opus dans Antigravity **abandonnées** (décision du 2026-12-16) : le quota Claude du tiers Google AI Pro ne suffit pas à un usage réel. À reposer si le tiers d'abonnement change.
   - Palier `pro` écarté : sur Antigravity 2.0, `Model="pro"` bascule sur `gemini-4-hydrogen-tiered-xhigh` (réflexion ×8) au lieu d'un modèle supérieur.
 
 ### 1 bis. Le relecteur dans la chaîne

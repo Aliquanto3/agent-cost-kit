@@ -11,6 +11,10 @@ Args :
   - etiquettes (str, optionnel) : préfixe de session (ex. "neon-medium", "sonnet-medium", "opus-medium")
   - modeles (list[str], optionnel) : paliers à tester (défaut ["flash_lite", "flash", "inherit"])
   - essais (int, optionnel) : essais par cellule (défaut 3)
+  - spec_file (str, optionnel) : spec de la story hors diff, nommée dans le prompt (lue par read_file)
+
+Depuis 0.30.0 (story 4) : essais lancés un par un, chacun dans un try ; un essai en échec
+(coupure réseau, finish absent) écrit quand même son JSON avec `erreur`, et les autres continuent.
 """
 
 import json
@@ -42,6 +46,9 @@ else:
 out_dir = Path(args["out"]).resolve()
 out_dir.mkdir(parents=True, exist_ok=True)
 etiquette = str(args.get("etiquette") or "session")
+spec_file = str(args.get("spec_file") or "")
+consigne_spec = (f"La spec de la story est dans `{spec_file}` (hors diff) : lis-la avec `read_file`.\n"
+                 if spec_file else "")
 modeles = list(args.get("modeles") or ["flash_lite", "flash", "inherit"])
 essais = max(1, int(args.get("essais", 3)))
 type_name = str(args.get("type_name") or "second-avis")
@@ -70,26 +77,24 @@ def _cout_conv(conv_id: str | None) -> tuple[float, list[str]]:
 
 for modele in modeles:
     phase(f"Contre-revue {story} — {etiquette}/{modele} ({essais} essais)")
-    taches = [
-        (
-            k,
-            agent(
+    couts_cellule = []
+    for k in range(1, essais + 1):
+        a, erreur = None, ""
+        try:  # agent() aussi : un refus synchrone (quota, argument) ne doit pas arrêter les essais suivants
+            a = agent(
                 f"Lis la consigne {consigne} et applique-la exactement.\n"
-                f"Worktree : {worktree}.\n{consigne_diff}\n"
+                f"Worktree : {worktree}.\n{consigne_diff}\n{consigne_spec}"
                 "Retourne ton rapport complet dans le champ `rapport` de finish.",
                 schema=schema,
                 role=f"CR {story} {modele} #{k}",
                 type_name=type_name,
                 workspace="inherit",
                 model=modele,
-            ),
-        )
-        for k in range(1, essais + 1)
-    ]
-    resultats = await parallel(taches, lambda item: item[1])
-    couts_cellule = []
-    for (k, a), res in zip(taches, resultats):
-        cout, modeles_reels = _cout_conv(a.conversation_id)
+            )
+            res = await a
+        except Exception as exc:  # coupure réseau, finish absent : l'essai est consigné en échec
+            res, erreur = {}, f"{type(exc).__name__}: {exc}"[:1500]
+        cout, modeles_reels = _cout_conv(getattr(a, "conversation_id", None))
         couts_cellule.append(cout)
         fichier = out_dir / f"cr-{story}-{etiquette}-{modele}-e{k}.json"
         fichier.write_text(
@@ -100,13 +105,15 @@ for modele in modeles:
                     "palier": modele,
                     "modeles_reels": modeles_reels,
                     "essai": k,
-                    "conversation_id": a.conversation_id,
+                    "conversation_id": getattr(a, "conversation_id", None),
                     "total_cost_usd": cout,
-                    "result": res.get("rapport", ""),
+                    "erreur": erreur,
+                    "result": (res or {}).get("rapport", ""),
                 },
                 ensure_ascii=False,
                 indent=2,
             ),
             encoding="utf-8",
         )
+        log(f"{etiquette}/{modele} essai {k} : {cout} $ {('ÉCHEC ' + erreur[:80]) if erreur else 'ok'}")
     log(f"{etiquette}/{modele} : coûts = {couts_cellule} $")
