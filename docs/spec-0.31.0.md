@@ -82,6 +82,20 @@ Base à jour (`lot/0.31.0` = 94464d7). Critères vérifiés par `tests/test_doss
 - Nit · low · reviewer · corrigé (doc), activation reportée : `modeles/run-autonome.md` dit de ne rien recopier à la racine et que le panneau « trouve seul » le worktree. Or, au premier run d'un projet, la racine n'a aucun fichier d'état et le panneau se tait sans `SUIVI_RUN_ETAT` (report déjà noté par dev-story). Le modèle le dit maintenant. L'activation automatique dans ce cas (sans lancer le script ni `git` dans chaque projet) est à décider hors de cette story.
 - Complexité : 0 constat (`git worktree list` une fois par lancement ; empreinte sur 2 à 4 fichiers).
 
+#### Passe 2 (2026-12-16, SHA revu fd0f750, CI absente : branche locale, tests ciblés en local)
+
+Relu : `git diff a1e7352..fd0f750`. Aucun constat Important : les correctifs de la passe 1 tiennent.
+
+- Vérifié · empreinte : pas de relance en boucle (une liste surveillée inchangée garde les dates d'avant le lancement, une liste changée n'est réalignée qu'une fois) ; aucun fichier perdu quand le dossier d'état passe d'un worktree à un autre ou revient à la racine (les fichiers de la racine sont toujours surveillés ; sous Windows, la racine renvoyée en `C:/…` par le script s'ajoute en doublon sous une autre graphie, sans effet) ; projet changé pendant le lancement : `lancer` rend `false` et vide l'empreinte. Mutation (retour au recalcul complet) : le test « écriture pendant le calcul du script » échoue, il prouve donc le correctif.
+- Vérifié · `etatImpose` : `C:\…`, `C:/…`, `\\serveur\…` et `//serveur/…` passent tels quels ; `..\x` devient `<racine>/..\x`, que Windows et Python lisent bien ; une variable vide est ignorée.
+- Vérifié · message d'erreur : `⚠ SUIVI_RUN_ETAT : Introuvable : <dossier> doit contenir …` au démarrage. L'empreinte est vidée sur erreur, donc le cycle suivant relance le script, et un succès efface l'erreur.
+- Vérifié · `git worktree list` lent : `TimeoutExpired` est une `SubprocessError`, déjà interceptée, avec repli sur la racine. Les deux copies du script sont identiques ; les sorties existantes sont inchangées (155 tests Python verts).
+- Nit · low · reviewer · non corrigé (consigne : Important seulement) : quand le script renvoie un dossier d'état nouveau (première découverte d'un worktree, ou passage d'un worktree à un autre), les fichiers de ce dossier prennent leur date d'après le lancement. Une écriture qui y arrive pendant le calcul peut donc attendre jusqu'à 5 min. La fenêtre est courte (durée du script). Correctif possible : une date sentinelle pour ces fichiers, au prix d'une relance de plus 30 s après chaque changement de dossier.
+- Nit · low · reviewer · non corrigé : un `SUIVI_RUN_ETAT` fait de blancs n'est pas rogné. Sous Windows, il revient à la racine, qui perd ses blancs de fin. Sous POSIX, il donne l'erreur `SUIVI_RUN_ETAT : Introuvable`. Les chemins à lecteur relatif (`C:x`) et `~` sont aussi traités comme relatifs. Cas improbables, mais l'erreur affichée reste lisible.
+- Complexité : 0 constat.
+
+Tests : `pytest` ciblé (dossier_etat, avancement_run, avancement_synthese, antigravity_plugin) 155 réussis ; `claude plugin test` 41 réussis ; `claude plugin validate --strict .` OK ; ruff OK.
+
 ## Hors lot
 
 - Les préversions par epic (point 42).
