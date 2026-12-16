@@ -52,6 +52,13 @@ Critères :
 - Nit · low · second avis 7 · corrigé : cas 0 story couvert pour `--detail` et les puces (le JSON l'était par `synthese`).
 - Complexité : 0 constat (`rejetees` testé par `in` sur une liste de quelques morceaux, une fois par lecture du plan).
 
+#### Passe 2 (2026-12-16, SHA revu 1b9f014, CI absente : branche locale, tests ciblés en local)
+
+Relu `9c41f6d..1b9f014`. `rapport`, `--detail`, `puces` et `synthese` concordent dans les trois cas (0 story reconnue, rejet partiel avec tout fini, rien de rejeté) ; copie `plugins/antigravity` identique (même blob) ; fixtures `avancement-attendu` et `sortie-avancement.ts` du mod inchangées et vérifiées par leurs tests. Le filtre ne s'applique qu'aux morceaux où `ID.search` échoue : un vrai identifiant n'est jamais avalé (vérifié sur `★ · (humaine) · 2.1 ★`, `4.1 · (voir 3a)`, `4a (mixte)`, `(epic 3) 4b`).
+
+- Nit · low · reviewer · rejeté : un morceau fait seulement d'un identifiant mal formé entre parenthèses (`(4a)`) est ignoré sans alerte, comme une note. Cas peu probable, et le distinguer d'une note demanderait la grammaire des cellules reportée en passe 1.
+- Complexité : 0 constat.
+
 ## Hors lot
 
 - Les préversions par epic (point 42).
