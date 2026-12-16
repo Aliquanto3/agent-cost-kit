@@ -584,3 +584,41 @@ def test_interruption_ou_echec_apres_retrait_dit_dest_incomplet(tmp_path, capsys
     assert str(sauvegarde) in message and str(attente) in message
     assert (sauvegarde / "vieux.txt").read_text(encoding="utf-8") == "V"
     assert (attente / "a.txt").read_text(encoding="utf-8") == "A"
+
+
+def test_libelle_de_boucle_dit_lien_vers_dest_lui_meme(tmp_path):
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "boucle", dest)
+    with pytest.raises(gc.InstallationEchouee) as exc:
+        gc.installer_local(dest, src)
+    msg = str(exc.value)
+    assert "un lien vers lui-même, l'un de ses sous-dossiers déjà parcourus ou l'un de ses dossiers parents" in msg
+    assert "boucle" in msg and "refus, rien n'est écrit" in msg
+
+
+@pytest.mark.parametrize("existe", [True, False])
+@pytest.mark.parametrize("sous", [False, True])
+def test_sous_lien_vers_la_sauvegarde_refuse(tmp_path, existe, sous):
+    # Sans refus, base serait recopiée dans elle-même pendant la sauvegarde ; un lien pendant
+    # devient vivant dès que base.mkdir passe, d'où le refus même quand base n'existe pas.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    base = tmp_path / "g" / "c" / "avant-cost-kit"
+    dossier(dest, vieux="V")
+    if existe:
+        dossier(base / "ancien", a="A")
+    elif sous:
+        pytest.skip("un dossier sous une base absente est un lien pendant de plus : cas couvert sans sous")
+    cible = base / "ancien" if sous else base
+    faire_lien(dest / "versbase", cible)
+    avant = sorted(p.name for p in base.iterdir()) if existe else None
+    for appliquer in (False, True):
+        with pytest.raises(gc.InstallationEchouee, match=r"avant-cost-kit.*refus, rien n'est écrit"):
+            gc.installer_local(dest, src, appliquer=appliquer, jour="20261214")
+    assert (dest / "vieux.txt").read_text(encoding="utf-8") == "V" and gc.est_lien(dest / "versbase")
+    if existe:
+        assert sorted(p.name for p in base.iterdir()) == avant
+    else:
+        assert not base.exists()
