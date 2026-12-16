@@ -159,7 +159,7 @@ def lire_plan(texte: str) -> dict:
     lignes = texte.splitlines()
     plan = {"vagues": {}, "ordre": [], "sprint": {}, "deps": {}, "pivot": set(), "type": {},
             "parallelisme": 3, "hors_run": set(), "sprint_titres": {}, "sprints_story": {}, "titres": {},
-            "perimetre": [], "multi_vagues": {}}
+            "perimetre": [], "multi_vagues": {}, "rejetees": []}
     m = re.search(r"Au plus\s+(\d+)\s+stories", texte)
     if m:
         plan["parallelisme"] = int(m[1])
@@ -196,6 +196,9 @@ def lire_plan(texte: str) -> dict:
             for part in c[1].split("·"):
                 m = ID.search(part)
                 if not m:
+                    brut = part.strip()
+                    if brut.strip("—–- \t") and brut not in plan["rejetees"]:
+                        plan["rejetees"].append(brut)
                     continue
                 sid = m[0]
                 ids.append((sid, part))
@@ -613,7 +616,7 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
         if not est_numerique(sid):
             noms["stories"].setdefault(sid, plan["titres"].get(sid, sid))
     manquants = hors_suivi(evts, plan, statuts, maintenant)
-    meteo_ = meteo(stories, estimation, manquants)
+    meteo_ = meteo(stories, estimation, manquants, plan["rejetees"])
     menage = next((e for e in reversed(evts) if e["etape"] == "ménage"), None)
     return {"projet": projet.name, "maintenant": maintenant, "plan": plan, "stories": stories,
             "menage": {"t": menage["t"], "resultat": menage["resultat"]} if menage else None,
@@ -973,7 +976,8 @@ def emoji_story(s: dict) -> str:
     return "🔍" if s["pct"] <= 60 else "🧪"
 
 
-def meteo(stories: dict, estimation: dict, hors_suivi: list[str] | None = None) -> dict:
+def meteo(stories: dict, estimation: dict, hors_suivi: list[str] | None = None,
+          rejetees: list[str] | None = None) -> dict:
     """Règles : rouge si une story est bloquée ou si une attente humaine est sur le chemin critique ;
     jaune si un contrôle automatique est rouge, si une story a été reprise ou si le journal cite des stories absentes
     du périmètre et de sprint-status (suivi incomplet) ; sinon vert."""
@@ -985,6 +989,8 @@ def meteo(stories: dict, estimation: dict, hors_suivi: list[str] | None = None) 
     jaune += [f"story {k} reprise" for k, s in stories.items() if "reprise" in s["drapeaux"]]
     if hors_suivi:
         jaune.append("suivi incomplet : journal hors périmètre")
+    if rejetees:
+        jaune.append(f"suivi incomplet : identifiants non reconnus ({', '.join(rejetees)})")
     if rouge:
         return {"emoji": "🔴", "mot": "bloqué", "raisons": rouge + jaune}
     if jaune:
@@ -1027,6 +1033,9 @@ def puces(a: dict) -> list[str]:
     if a.get("hors_suivi"):
         out.append(f"le journal cite {', '.join(a['hors_suivi'])} hors du périmètre et de sprint-status : "
                    "périmètre ou sprint-status à mettre à jour.")
+    if a["plan"].get("rejetees"):
+        out.append(f"les vagues citent {', '.join(a['plan']['rejetees'])}, non reconnu(s) par le suivi : écrire les "
+                   "identifiants au format `N.M` (`4.1`) ou à préfixe (`C1`).")
     cours = [(k, s) for k, s in S.items() if s["etat"] == "en cours"]
     if cours:
         rel = [k for k, s in cours if s["pct"] > 30]
@@ -1077,7 +1086,7 @@ def puces(a: dict) -> list[str]:
     out.append("Attendu d'Anaël : " + ("; ".join(parts) if parts else "rien pour l'instant") + ".")
     if a.get("menage"):
         out.append(f"Ménage de clôture fait le {fmt_t(a['menage']['t'])} : {a['menage']['resultat'] or 'sans détail'}.")
-    elif es["reste"] == 0 and not a["hors_suivi"]:
+    elif es["reste"] == 0 and not a["hors_suivi"] and not a["plan"].get("rejetees"):
         out.append("Ménage de clôture à faire : `menage_run.py` (commande ou skill `menage-run`) en simulation, puis `--appliquer`.")
     src = a["sources_heures"]
     if es.get("fin") and src.get("interpolé", 0) * 2 > sum(src.values()):
@@ -1092,7 +1101,9 @@ def rapport(a: dict, detail: bool = False, stories: bool = False) -> str:
     m = a["meteo"]
     L = [f"# {a['projet']} : avancement du run au {fmt_t(a['maintenant'])}", "",
          f"**{barre(pct)} {pct:.0f} %** · {f} / {len(S)} stories terminées ({c} en cours, {r} à faire)", ""]
-    if es["reste"] == 0 and a["hors_suivi"]:
+    if not S and a["plan"].get("rejetees"):
+        L.append("**Aucune story reconnue dans les vagues (voir ci-dessous).**")
+    elif es["reste"] == 0 and (a["hors_suivi"] or a["plan"].get("rejetees")):
         L.append("**Développements du périmètre terminés, mais le suivi est incomplet (voir ci-dessous).**")
     elif es["reste"] == 0:
         L.append("**Tous les développements prévus sont terminés.**")
@@ -1144,8 +1155,11 @@ def synthese(a: dict) -> dict:
     S, N, es, now = a["stories"], a["noms"], a["estimation"], a["maintenant"]
     f, c, r, pct = agregat(list(S.values()))
     fin = es.get("fin")
-    if es["reste"] == 0:
-        fin_texte = "terminé, suivi incomplet" if a["hors_suivi"] else "terminé"
+    rejetees = a["plan"].get("rejetees")
+    if not S and rejetees:
+        fin_texte = "suivi incomplet"
+    elif es["reste"] == 0:
+        fin_texte = "terminé, suivi incomplet" if a["hors_suivi"] or rejetees else "terminé"
     elif fin:
         fin_texte = (f"{heure_courte(fin['centrale'], now)} ({heure_courte(fin['optimiste'], now)}"
                      f" – {heure_courte(fin['pessimiste'], now)})")

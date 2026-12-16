@@ -109,6 +109,8 @@ Reprise d'une nouvelle session (`scripts/relancer_run.py`, `/clear`) : 40 lignes
 | V1 | 1.2 · 1.3 | 1.2 ← 1.1 ; 1.3 ← 1.1 | 1.2 `src/api/routes.py` ; 1.3 `src/web/accueil.html` |
 | V2 | 1.4 (mixte) | 1.4 ← 1.1, 1.2, 1.3 | `docs/guide.md` |
 
+Identifiants de story : `N.M` (`4.1`) ou à préfixe (`C1`), jamais `4a` ni `6` (ignorés par le suivi, qui le signale en jaune « suivi incomplet »). Éviter les numéros d'epic encore présents dans `sprint-status.yaml` (laissés par le run précédent).
+
 « Après » ne lit que `x ← y` ou `Epics N à M` : une phrase libre (« toutes les stories ») ne crée aucune dépendance.
 
 Les vagues peuvent repartir de `V0` à chaque `## Sprint N — …` : `avancement-run` les distingue alors par sprint (« Sprint 2 · V0 »). Une story ne figure que dans une vague ; listée deux fois, elle est comptée une fois, avec une alerte.

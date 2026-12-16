@@ -767,7 +767,8 @@ export const SORTIE = {
   },
   "titres": {},
   "perimetre": [],
-  "multi_vagues": {}
+  "multi_vagues": {},
+  "rejetees": []
  },
  "stories": {
   "1.1": {
