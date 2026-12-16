@@ -12,7 +12,7 @@ du commit cité dans la dernière colonne, puis par interpolation entre les lign
 
 Python 3.10+, aucune dépendance (le sous-ensemble YAML de ``sprint-status.yaml`` est lu à la main).
 
-Usage : python avancement_run.py [projet] [--json] [--detail] [--stories] [--maintenant "AAAA-MM-JJ HH:MM"]
+Usage : python avancement_run.py [projet] [--json] [--detail] [--stories] [--etat dossier] [--maintenant "AAAA-MM-JJ HH:MM"]
 """
 
 from __future__ import annotations
@@ -54,6 +54,57 @@ ETAPE = {k: e for k, e, _ in BAREME}
 
 
 # ----------------------------------------------------------------------------- lecture
+
+def _git_worktrees(projet: Path) -> list[tuple[Path, str]]:
+    """(dossier, branche) de chaque worktree de ``git worktree list --porcelain`` ; vide sans git ou en erreur."""
+    try:
+        r = subprocess.run(["git", "-C", str(projet), "worktree", "list", "--porcelain"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if r.returncode != 0:
+        return []
+    sortie, chemin, branche = [], None, ""
+    for ligne in r.stdout.splitlines() + [""]:
+        if ligne.startswith("worktree "):
+            chemin, branche = Path(ligne[9:]), ""
+        elif ligne.startswith("branch refs/heads/"):
+            branche = ligne[len("branch refs/heads/"):]
+        elif not ligne.strip() and chemin is not None:
+            sortie.append((chemin, branche))
+            chemin = None
+    return sortie
+
+
+def _etat_complet(dossier: Path) -> bool:
+    return (dossier / "run-autonome.md").is_file() and (dossier / "sprint-status.yaml").is_file()
+
+
+def dossier_etat(projet: Path, force: Path | None = None) -> Path:
+    """Dossier des fichiers d'état du run (source unique du script, du panneau et de ``/avancement-run``).
+
+    ``force`` (option ``--etat``) : racine d'un projet ou d'un worktree, ou directement le dossier
+    ``_bmad-output/implementation-artifacts``. Sinon : la racine du projet et chaque worktree sur une branche
+    ``chore/etat-run…`` sont candidats s'ils ont ``run-autonome.md`` et ``sprint-status.yaml`` ; on retient le
+    ``run-autonome.md`` le plus récemment modifié (à égalité, la racine). Sans git ou en erreur git : la racine."""
+    if force is not None:
+        force = force.resolve()
+        return force if (force / "run-autonome.md").exists() else force / DOSSIER
+    racine = projet / DOSSIER
+    meilleur, t_max = racine, None
+    if _etat_complet(racine):
+        t_max = (racine / "run-autonome.md").stat().st_mtime
+    for chemin, branche in _git_worktrees(projet):
+        if not branche.startswith("chore/etat-run"):
+            continue
+        cand = chemin / DOSSIER
+        if cand.resolve() == racine.resolve() or not _etat_complet(cand):
+            continue
+        t = (cand / "run-autonome.md").stat().st_mtime
+        if t_max is None or t > t_max:
+            meilleur, t_max = cand, t
+    return meilleur
+
 
 def lire_statuts(chemin: Path) -> dict[str, str]:
     """Sous-ensemble YAML : clés plates sous ``development_status:``."""
@@ -478,8 +529,8 @@ def hors_run(s: dict) -> bool:
     return "reportée" in s["drapeaux"] or "bloquée par une reportée" in s["drapeaux"]
 
 
-def analyser(projet: Path, maintenant: datetime) -> dict:
-    dossier = projet / DOSSIER
+def analyser(projet: Path, maintenant: datetime, dossier: Path | None = None) -> dict:
+    dossier = dossier or projet / DOSSIER
     fichier_plan, fichier_statut = dossier / "run-autonome.md", dossier / "sprint-status.yaml"
     texte = fichier_plan.read_text(encoding="utf-8")
     plan = lire_plan(texte)
@@ -496,7 +547,7 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
     dater(evts, commits_git(projet), repli, connus)
 
     par_story = par_story_evts(evts)
-    futures_commit = lignes_apres_commit(projet, fichier_plan, evts)
+    futures_commit = lignes_apres_commit(dossier, fichier_plan, evts)  # git du dépôt ou worktree qui contient le fichier
 
     stories = {}
     for vague in plan["ordre"]:
@@ -612,14 +663,20 @@ def analyser(projet: Path, maintenant: datetime) -> dict:
     sources = {}
     for e in evts:
         sources[e["source"] or "inconnue"] = sources.get(e["source"] or "inconnue", 0) + 1
-    noms = lire_titres(projet, statuts_bruts, plan)
+    noms = lire_titres(projet, statuts_bruts, plan, dossier)
     for sid in stories:
         if not est_numerique(sid):
             noms["stories"].setdefault(sid, plan["titres"].get(sid, sid))
     manquants = hors_suivi(evts, plan, statuts, maintenant)
     meteo_ = meteo(stories, estimation, manquants, plan["rejetees"])
     menage = next((e for e in reversed(evts) if e["etape"] == "ménage"), None)
+    ailleurs = None
+    if dossier.resolve() != (projet / DOSSIER).resolve():
+        base = dossier.parent.parent if dossier.parts[-2:] == DOSSIER.parts else dossier
+        ailleurs = base.name
     return {"projet": projet.name, "maintenant": maintenant, "plan": plan, "stories": stories,
+            "dossier_etat": dossier.resolve().as_posix(), "etat_modifie": repli, "etat_ailleurs": ailleurs,
+            "etat_affiche": affiche_chemin(dossier, projet) if ailleurs else None,
             "menage": {"t": menage["t"], "resultat": menage["resultat"]} if menage else None,
             "noms": noms, "meteo": meteo_, "hors_suivi": manquants,
             "ecarts": [k for k, s in stories.items() if "journal en avance" in s["drapeaux"]],
@@ -903,7 +960,16 @@ def rapport_detail(a: dict) -> str:
 
 # ----------------------------------------------------------------------------- synthèse
 
-def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None = None) -> dict:
+def affiche_chemin(dossier: Path, projet: Path) -> str:
+    """Chemin du dossier d'état relatif au projet s'il est dedans, absolu sinon (slashes)."""
+    try:
+        return dossier.resolve().relative_to(projet.resolve()).as_posix()
+    except ValueError:
+        return dossier.resolve().as_posix()
+
+
+def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None = None,
+                dossier: Path | None = None) -> dict:
     """Titres des epics et des stories depuis epics.md ; à défaut, le slug des clés de sprint-status."""
     epics: dict[int, str] = {}
     stories: dict[str, str] = {}
@@ -917,7 +983,10 @@ def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None =
             stories[sid] = m[5].replace("-", " ")
         elif m := re.match(r"([A-Za-z]{1,3})(\d+)([a-z]?)-(.+)", cle):
             stories[f"{m[1].upper()}{m[2]}{m[3]}"] = m[4].replace("-", " ")
-    fichier = projet / "_bmad-output" / "planning-artifacts" / "epics.md"
+    dossier = dossier or projet / DOSSIER
+    fichier = dossier.parent / "planning-artifacts" / "epics.md"  # à côté de l'état retenu, sinon à la racine
+    if not fichier.exists():
+        fichier = projet / "_bmad-output" / "planning-artifacts" / "epics.md"
     if fichier.exists():
         for ligne in fichier.read_text(encoding="utf-8").splitlines():
             m = re.match(r"##\s+Epic\s+(\d+)\s*[:—–-]\s*(.+)", ligne)
@@ -926,7 +995,7 @@ def lire_titres(projet: Path, statuts_bruts: dict[str, str], plan: dict | None =
             m = re.match(r"###\s+Story\s+(\d+\.\d+[a-z]?)\s*[:—–-]\s*(.+)", ligne)
             if m:
                 stories[m[1]] = m[2].strip()
-    plan_md = projet / DOSSIER / "run-autonome.md"
+    plan_md = dossier / "run-autonome.md"
     if plan_md.exists():  # titre du run « Run … : sujet (epic 17) » : repli quand epics.md ne décrit pas l'epic
         h1 = next((l for l in plan_md.read_text(encoding="utf-8").splitlines() if l.startswith("# ")), "")
         m = re.search(r"\s*\(?\bepic\s+(\d+)\)?\s*$", h1, re.IGNORECASE)
@@ -1108,6 +1177,8 @@ def rapport(a: dict, detail: bool = False, stories: bool = False) -> str:
     m = a["meteo"]
     L = [f"# {a['projet']} : avancement du run au {fmt_t(a['maintenant'])}", "",
          f"**{barre(pct)} {pct:.0f} %** · {f} / {len(S)} stories terminées ({c} en cours, {r} à faire)", ""]
+    if a.get("etat_ailleurs"):
+        L[1:1] = ["", f"État lu dans `{a['etat_affiche']}` (modifié {heure_courte(a['etat_modifie'], a['maintenant'])})."]
     if not S and a["plan"].get("rejetees"):
         L.append("**Aucune story reconnue dans les vagues (voir ci-dessous).**")
     elif es["reste"] == 0 and (a["hors_suivi"] or a["plan"].get("rejetees")):
@@ -1189,7 +1260,9 @@ def synthese(a: dict) -> dict:
     return {"projet": a["projet"], "maintenant": fmt_t(now), "pct": int(f"{pct:.0f}"), "faites": f, "total": len(S),
             "en_cours": c, "a_faire": r, "reste": es["reste"], "meteo": a["meteo"],
             "fin": {k: fmt_t(fin[k]) for k in ("centrale", "optimiste", "pessimiste")} if fin else None,
-            "fin_texte": fin_texte, "puces": puces(a), "epics": epics, "actives": actives, "a_agir": a_agir}
+            "fin_texte": fin_texte, "puces": puces(a), "epics": epics, "actives": actives, "a_agir": a_agir,
+            "dossier_etat": a["dossier_etat"], "etat_modifie": fmt_t(a["etat_modifie"]),
+            "etat_ailleurs": a["etat_ailleurs"]}
 
 
 def serialisable(o):
@@ -1207,13 +1280,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--detail", action="store_true", help="ajoute les détails de l'estimation (rythme, vagues, sources)")
     ap.add_argument("--stories", action="store_true", help="ajoute le tableau par story (déjà présent sans niveau de consolidation)")
     ap.add_argument("--maintenant", help="heure de référence « AAAA-MM-JJ HH:MM » (tests)")
+    ap.add_argument("--etat", help="impose le dossier d'état : racine d'un projet ou d'un worktree, ou directement "
+                    "_bmad-output/implementation-artifacts (défaut : le plus récent entre la racine et les worktrees chore/etat-run*)")
     args = ap.parse_args(argv)
     projet = Path(args.projet).resolve()
-    if not (projet / DOSSIER / "run-autonome.md").exists() or not (projet / DOSSIER / "sprint-status.yaml").exists():
-        print(f"Introuvable : {projet / DOSSIER} doit contenir run-autonome.md et sprint-status.yaml.", file=sys.stderr)
+    etat = dossier_etat(projet, Path(args.etat) if args.etat else None)
+    if not (etat / "run-autonome.md").exists() or not (etat / "sprint-status.yaml").exists():
+        print(f"Introuvable : {etat} doit contenir run-autonome.md et sprint-status.yaml.", file=sys.stderr)
         return 2
     now = datetime.strptime(args.maintenant, "%Y-%m-%d %H:%M") if args.maintenant else datetime.now().replace(second=0, microsecond=0)
-    a = analyser(projet, now)
+    a = analyser(projet, now, etat)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.json:

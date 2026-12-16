@@ -39,6 +39,13 @@ Critères :
 - Étant donné un projet sans worktree d'état, alors la sortie est identique à aujourd'hui, avec `dossier_etat` égal à la racine.
 - Côté panneau : modifier le fichier du worktree relance le script sans attendre 5 minutes, et l'en-tête nomme le worktree.
 
+### Réalisation de la story 2
+
+- `--etat` accepte la racine d'un projet ou d'un worktree, ou directement `_bmad-output/implementation-artifacts` (si `run-autonome.md` est dans le dossier donné, c'est lui, sinon `<dossier>/_bmad-output/implementation-artifacts`).
+- Heures du journal : `git blame` lancé dans le dépôt ou worktree qui contient le fichier ; `git log --all` reste lancé sur le projet et voit les commits du worktree (même dépôt), donc les heures ne se dégradent pas.
+- Clés ajoutées : `dossier_etat`, `etat_modifie`, `etat_ailleurs` (nom du worktree ou `null`, lu par le mod) à la racine du JSON et dans `synthese` ; `etat_affiche` (chemin pour le Markdown) à la racine seulement.
+- Mod `suivi-run` 0.2.0. Report : le mod ne s'active pas seul quand la racine n'a pas les fichiers et que `SUIVI_RUN_ETAT` n'est pas posé (le critère le demande ainsi).
+
 ### Revue de la story 1
 
 #### Passe 1 (2026-12-16, SHA revu 9c41f6d, CI absente : branche locale, tests ciblés en local)

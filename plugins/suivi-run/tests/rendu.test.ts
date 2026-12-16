@@ -49,6 +49,11 @@ describe('rendu', () => {
     expect(tete(null, true, 'script en échec : boom', 100)).toBe('▸ Run · ⚠ script en échec : boom')
     expect(tete(SYNTHESE, false, 'boom', 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ données non rafraîchies')
     expect(colonnes(tete(SYNTHESE, false, 'boom', 20))).toBeLessThanOrEqual(20)
+    // état lu dans un worktree : nommé avec l'heure ; racine (null) ou vieux script (absent) : rien
+    const ailleurs = { ...SYNTHESE, etat_ailleurs: 'etat-run-d', etat_modifie: '2026-10-28 11:05' }
+    expect(tete(ailleurs, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d · 11:05')
+    expect(tete({ ...ailleurs, etat_modifie: undefined }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d')
+    expect(tete({ ...SYNTHESE, etat_ailleurs: null }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40')
   })
 
   test('bande dépliée : rien sans action, sinon la première et le compte', () => {

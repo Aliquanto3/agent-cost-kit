@@ -20,6 +20,7 @@ const RELANCE_MS = 5 * 60_000
 /** Un sous-agent absent de `$.agent.list()` depuis ce délai est tenu pour fini. */
 const ABSENT_MS = 2 * PERIODE_MS
 const NOTIFIEES_GARDEES = 200
+const FICHIERS = ['run-autonome.md', 'sprint-status.yaml']
 const FINIS = ['completed', 'failed', 'killed']
 
 let synthese: Synthese | null = null
@@ -30,6 +31,8 @@ let prefsChargees = false
 let notifiees: string[] = []
 /** Dates de modification des deux fichiers lors du dernier lancement du script. */
 let empreinte = ''
+/** Les deux fichiers d'état du dossier lu par le dernier lancement du script (`synthese.dossier_etat`), s'il n'est pas à la racine. */
+let fichiersEtat: string[] = []
 let dernierLancement = 0
 let lecture: Promise<void> | undefined
 let maintenant = 0
@@ -84,17 +87,21 @@ async function localiserScript($: EngineInterface): Promise<string> {
 async function lancer($: EngineInterface, racine: string): Promise<boolean> {
   try {
     const script = await localiserScript($)
-    const r = await $.process.run(['uv', 'run', '--no-project', 'python', script, racine, '--json'], { timeoutMs: 30_000 })
+    const etat = await $.env.get('SUIVI_RUN_ETAT')
+    const argv = ['uv', 'run', '--no-project', 'python', script, racine, '--json', ...(etat ? ['--etat', etat] : [])]
+    const r = await $.process.run(argv, { timeoutMs: 30_000 })
     if ((await $.session.root()) !== racine) {
       // Rien de l'ancien projet ne reste affiché ; le cycle suivant lit le nouveau.
       synthese = null
       erreur = undefined
       empreinte = ''
+      fichiersEtat = []
       return false
     }
     if (r.exitCode === 2) {
       // fichiers du run retirés entre le contrôle et le script : pas de run, pas une erreur
       synthese = null
+      fichiersEtat = []
       erreur = undefined
       return true
     }
@@ -103,6 +110,8 @@ async function lancer($: EngineInterface, racine: string): Promise<boolean> {
       throw new Error(`script en échec : ${raison}`)
     }
     synthese = lireSynthese(r.stdout)
+    const dossierEtat = synthese.dossier_etat
+    fichiersEtat = dossierEtat ? FICHIERS.map(f => `${dossierEtat}/${f}`) : []
     erreur = undefined
   } catch (e) {
     erreur = message(e)
@@ -139,6 +148,25 @@ async function notifier($: EngineInterface): Promise<void> {
   }
 }
 
+/** Dates de modification des fichiers qui existent ; une disparition change l'empreinte. */
+async function empreinteDe($: EngineInterface, fichiers: string[]): Promise<string> {
+  const parts = await Promise.all(
+    fichiers.map(async f => ((await $.fs.exists(f)) ? String((await $.fs.stat(f)).mtimeMs) : '-')),
+  )
+  return parts.join('|')
+}
+
+/** `SUIVI_RUN_ETAT` désigne-t-il un dossier (racine de projet ou de worktree, ou dossier d'état) qui a les deux fichiers ? */
+async function etatForce($: EngineInterface): Promise<boolean> {
+  const etat = await $.env.get('SUIVI_RUN_ETAT')
+  if (!etat) return false
+  for (const dossier of [`${etat}/${DOSSIER}`, etat]) {
+    const presents = await Promise.all(FICHIERS.map(f => $.fs.exists(`${dossier}/${f}`)))
+    if (presents.every(Boolean)) return true
+  }
+  return false
+}
+
 /**
  * Relance le script si le journal ou sprint-status a changé, au moins toutes les 5 min, ou si
  * `force`. Sans run dans le projet, le mod se tait. Une seule lecture à la fois.
@@ -147,25 +175,30 @@ function rafraichir($: EngineInterface, force: boolean): Promise<void> {
   if (lecture) return lecture
   lecture = (async () => {
     const racine = await $.session.root()
-    const fichiers = [`${racine}/${DOSSIER}/run-autonome.md`, `${racine}/${DOSSIER}/sprint-status.yaml`]
+    const fichiers = FICHIERS.map(f => `${racine}/${DOSSIER}/${f}`)
     const presents = await Promise.all(fichiers.map(f => $.fs.exists(f)))
     const avant = actif
     actif = presents.every(Boolean)
+    if (!actif) actif = await etatForce($)
     if (!actif) {
       // Run retiré (fichiers déplacés ou supprimés) : rien de périmé ne reste affiché.
       synthese = null
       erreur = undefined
       empreinte = ''
+      fichiersEtat = []
       if (avant) await $.ui.invalidate('ui.render')
       return
     }
-    const stats = await Promise.all(fichiers.map(f => $.fs.stat(f)))
-    const e = stats.map(s => s.mtimeMs).join('|')
+    const e = await empreinteDe($, [...fichiers, ...fichiersEtat])
     const instant = await $.clock.now()
     if (force || e !== empreinte || instant - dernierLancement >= RELANCE_MS) {
       empreinte = e
       dernierLancement = instant
-      if (await lancer($, racine)) await notifier($)
+      if (await lancer($, racine)) {
+        await notifier($)
+        // Le dossier lu a pu changer avec ce lancement : l'empreinte suit, sans relancer pour rien.
+        if (empreinte !== '') empreinte = await empreinteDe($, [...fichiers, ...fichiersEtat])
+      }
     }
     if (!avant && !replie) await ouvrir($)
     await $.ui.invalidate('ui.render')

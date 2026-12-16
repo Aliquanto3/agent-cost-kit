@@ -25,6 +25,12 @@ export type Synthese = {
   epics: EpicSynthese[]
   actives: Active[]
   a_agir: Agir[]
+  /** Dossier d'état lu par le script (chemin absolu, slashes) ; absent d'un script plus ancien que 0.31.0. */
+  dossier_etat?: string
+  /** Dernière modification de `run-autonome.md` dans ce dossier, `AAAA-MM-JJ HH:MM`. */
+  etat_modifie?: string
+  /** Nom du dossier du worktree d'état quand ce n'est pas la racine du projet, sinon `null`. */
+  etat_ailleurs?: string | null
 }
 
 /** Un sous-agent lancé dans la session, vu en direct (`agent.spawn`). `debut` en ms depuis l'époque. */

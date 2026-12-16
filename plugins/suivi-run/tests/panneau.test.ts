@@ -31,6 +31,9 @@ type Monde = {
   code?: number
   /** Variables d'environnement vues par le mod. */
   env: Record<string, string>
+  /** Dossier d'état d'un worktree (existe sans que la racine ait des fichiers) et sa date de modification. */
+  etat?: string
+  mtimeEtat: number
   /** Faux : le moteur garde le panneau ouvert non dessiné (ouverture non demandée sous 144 colonnes). */
   place: boolean
 }
@@ -42,6 +45,7 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     run: true,
     synthese: SYNTHESE,
     mtime: 1,
+    mtimeEtat: 1,
     lancements: [],
     ouvertures: [],
     fermetures: [],
@@ -80,9 +84,12 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
   on('fs.exists', (_$, e) => {
     const p = e.path.split('\\').join('/')
     const fin = (s: string) => p.endsWith(s)
-    return { value: fin(SCRIPT) || fin('/home/u/.claude/plugins/installed_plugins.json') || (m.run && p.includes(DOSSIER)) }
+    return { value: fin(SCRIPT) || fin('/home/u/.claude/plugins/installed_plugins.json') || (m.run && p.includes(DOSSIER)) || (m.etat !== undefined && p.includes(m.etat)) }
   })
-  on('fs.stat', () => ({ value: { kind: 'file', size: 10, mtimeMs: m.mtime, isLink: false } }) as never)
+  on('fs.stat', (_$, e) => {
+    const dansEtat = m.etat !== undefined && e.path.split('\\').join('/').includes(m.etat)
+    return { value: { kind: 'file', size: 10, mtimeMs: dansEtat ? m.mtimeEtat : m.mtime, isLink: false } } as never
+  })
   on('fs.read', () => ({
     value: JSON.stringify({
       version: 2,
@@ -402,6 +409,58 @@ describe('panneau et bande', () => {
     const bande = await $.ui.mount(BANDE('terminal'))
     expect(await bande.find({ key: 'agir' })).toBeUndefined()
     expect(await bande.find({ key: 'replie' })).toBeUndefined()
+  })
+
+  test('SUIVI_RUN_ETAT passé au script comme --etat', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/slm-etat' } })
+    await demarrer($, horloge)
+    expect(m.lancements).toEqual([['uv', 'run', '--no-project', 'python', SCRIPT, RACINE, '--json', '--etat', '/projets/slm-etat']])
+  })
+
+  test('actif sans fichiers à la racine si SUIVI_RUN_ETAT désigne un dossier qui les a', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/slm-etat', env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/slm-etat' } })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    expect(m.ouvertures).toHaveLength(1)
+  })
+
+  test('sans run à la racine ni SUIVI_RUN_ETAT : le mod se tait', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/slm-etat' })
+    await demarrer($, horloge)
+    expect(m.lancements).toEqual([])
+  })
+
+  test('fichiers du worktree d’état surveillés : modifiés, relance sans attendre 5 min ; en-tête nomme le worktree', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const dossier = '/projets/etat-run-d/_bmad-output/implementation-artifacts'
+    const synthese = { ...SYNTHESE, dossier_etat: dossier, etat_modifie: '2026-10-28 11:05', etat_ailleurs: 'etat-run-d' }
+    const m = monde($, on, { synthese, etat: '/projets/etat-run-d' })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    const pane = await $.ui.mount({ ...PANE('terminal'), props: { ...PANE('terminal').props, bodyColumns: 100 } })
+    expect(JSON.stringify(await pane.find({ key: 'entete' }))).toContain('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d · 11:05')
+    // rien n'a changé : pas de relance (le lancement a recalculé l'empreinte avec les fichiers du worktree)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(1)
+    m.mtimeEtat = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+  })
+
+  test('sortie d’un script sans dossier_etat : rien ne change, rien ne casse', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on)
+    await demarrer($, horloge)
+    const pane = await $.ui.mount(PANE('terminal'))
+    const entete = JSON.stringify(await pane.find({ key: 'entete' }))
+    expect(entete).toContain('fin 04:40')
+    expect(entete).not.toContain('état :')
+    m.mtime = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
   })
 
   test('script introuvable : message court, nouvel essai au cycle suivant', async ($, on) => {
