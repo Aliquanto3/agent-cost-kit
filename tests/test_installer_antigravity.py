@@ -594,8 +594,28 @@ def test_libelle_de_boucle_dit_lien_vers_dest_lui_meme(tmp_path):
     with pytest.raises(gc.InstallationEchouee) as exc:
         gc.installer_local(dest, src)
     msg = str(exc.value)
-    assert "un lien vers lui-même, l'un de ses sous-dossiers déjà parcourus ou l'un de ses dossiers parents" in msg
-    assert "boucle" in msg and "refus, rien n'est écrit" in msg
+    assert f"contient une boucle (boucle) : un lien vers un dossier qui le contient ({dest} lui-même" in msg
+    assert "refus, rien n'est écrit" in msg and "lien vers la sauvegarde" not in msg
+
+
+def test_lien_vers_un_ancetre_de_dest_est_une_boucle_pas_un_lien_vers_la_sauvegarde(tmp_path):
+    # Le grand-parent de dest contient aussi avant-cost-kit : le message doit dire boucle.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest, vieux="V")
+    faire_lien(dest / "x", dest.parent.parent)
+    with pytest.raises(gc.InstallationEchouee, match=r"contient une boucle \(x\)"):
+        gc.installer_local(dest, src)
+
+
+def test_frere_deja_parcouru_n_est_pas_une_boucle(tmp_path):
+    # Seuls les dossiers du chemin courant comptent : un lien vers un frère est suivi, pas refusé.
+    src = source(tmp_path / "depot")
+    dest, _, _ = chemins_dest(tmp_path)
+    dossier(dest / "a", f="F")
+    faire_lien(dest / "b", dest / "a")
+    plan, _ = gc.installer_local(dest, src)
+    assert "a/f.txt" in plan["supprimé"] and "b/f.txt" in plan["supprimé"]
 
 
 @pytest.mark.parametrize("existe", [True, False])
@@ -609,8 +629,6 @@ def test_sous_lien_vers_la_sauvegarde_refuse(tmp_path, existe, sous):
     dossier(dest, vieux="V")
     if existe:
         dossier(base / "ancien", a="A")
-    elif sous:
-        pytest.skip("un dossier sous une base absente est un lien pendant de plus : cas couvert sans sous")
     cible = base / "ancien" if sous else base
     faire_lien(dest / "versbase", cible)
     avant = sorted(p.name for p in base.iterdir()) if existe else None

@@ -1032,7 +1032,7 @@ def _parcourir(
 ) -> tuple[dict[str, Path], list[str], list[str]]:
     """Fichiers de racine, sous-liens et jonctions suivis comme le fait la sauvegarde (copytree) :
     rglob ne les suit pas de la même façon selon l'OS et la version de Python. Un lien vers un
-    dossier déjà ouvert plus haut ou vers l'un de ses parents (boucle, que copytree suivrait sans
+    dossier déjà ouvert plus haut sur son chemin ou vers l'un de ses parents (boucle, que copytree suivrait sans
     fin) n'est pas parcouru : il est rendu dans la seconde liste. Un lien, même cassé, dont la cible
     réelle recouvre l'un des chemins réels de interdits n'est pas parcouru non plus : il est rendu
     dans la troisième liste."""
@@ -1046,19 +1046,29 @@ def _parcourir(
         for p in sorted(dossier.iterdir()):
             if p.name == "__pycache__":
                 continue
-            if interdits and est_lien(p) and any(_chevauche(os.path.realpath(p), i) for i in interdits):
+            reel = os.path.normcase(os.path.realpath(p)) if p.is_dir() else ""
+            if reel and any(o == reel or o.startswith(reel.rstrip(os.sep) + os.sep) for o in ouverts):
+                boucles.append(p.relative_to(racine).as_posix())
+            elif interdits and est_lien(p) and any(_chevauche(_reel_large(p), i) for i in interdits):
                 refus.append(p.relative_to(racine).as_posix())
-            elif p.is_dir():
-                reel = os.path.normcase(os.path.realpath(p))
-                if any(o == reel or o.startswith(reel.rstrip(os.sep) + os.sep) for o in ouverts):
-                    boucles.append(p.relative_to(racine).as_posix())
-                else:
-                    parcourir(p, ouverts | {reel})
+            elif reel:
+                parcourir(p, ouverts | {reel})
             elif p.is_file() and p.suffix != ".pyc":
                 arbre[p.relative_to(racine).as_posix()] = p
 
     parcourir(racine, frozenset({os.path.normcase(os.path.realpath(racine))}))
     return arbre, boucles, refus
+
+
+def _reel_large(chemin: Path) -> str:
+    """realpath, y compris pour un lien cassé : la partie existante de la cible est résolue à son
+    tour (nom court 8.3 de Windows, lien en amont), pour pouvoir la comparer à un autre realpath."""
+    reel = Path(os.path.realpath(chemin))
+    reste: list[str] = []
+    while not reel.exists() and reel.parent != reel:
+        reste.insert(0, reel.name)
+        reel = reel.parent
+    return os.path.join(os.path.realpath(reel), *reste)
 
 
 def _arbre(racine: Path) -> dict[str, Path]:
@@ -1134,9 +1144,9 @@ def installer_local(
     boucles, vers_base = _parcourir(dest, (os.path.realpath(base),))[1:] if dest.exists() else ([], [])
     if boucles:
         raise InstallationEchouee(
-            f"{dest} contient une boucle ({', '.join(boucles)}) : un lien vers lui-même, l'un de ses"
-            " sous-dossiers déjà parcourus ou l'un de ses dossiers parents ; la sauvegarde le recopierait"
-            " sans fin ; refus, rien n'est écrit"
+            f"{dest} contient une boucle ({', '.join(boucles)}) : un lien vers un dossier qui le contient"
+            f" ({dest} lui-même, un dossier de son propre chemin dans {dest} ou un dossier parent de {dest}) ;"
+            " la sauvegarde le recopierait sans fin ; refus, rien n'est écrit"
         )
     if vers_base:
         raise InstallationEchouee(
