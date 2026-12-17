@@ -767,7 +767,8 @@ export const SORTIE = {
   },
   "titres": {},
   "perimetre": [],
-  "multi_vagues": {}
+  "multi_vagues": {},
+  "rejetees": []
  },
  "stories": {
   "1.1": {
@@ -2314,6 +2315,10 @@ export const SORTIE = {
    ]
   }
  },
+ "dossier_etat": "/projets/exemple/_bmad-output/implementation-artifacts",
+ "etat_modifie": "2026-10-18 20:00",
+ "etat_ailleurs": null,
+ "etat_affiche": null,
  "menage": null,
  "noms": {
   "epics": {
@@ -2619,6 +2624,9 @@ export const SORTIE = {
     "emoji": "🧪"
    }
   ],
-  "a_agir": []
+  "a_agir": [],
+  "dossier_etat": "/projets/exemple/_bmad-output/implementation-artifacts",
+  "etat_modifie": "2026-10-18 20:00",
+  "etat_ailleurs": null
  }
 }

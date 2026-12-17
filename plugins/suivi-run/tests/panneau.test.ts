@@ -31,6 +31,17 @@ type Monde = {
   code?: number
   /** Variables d'environnement vues par le mod. */
   env: Record<string, string>
+  /** Dossier d'état d'un worktree (existe sans que la racine ait des fichiers) et sa date de modification. */
+  etat?: string
+  mtimeEtat: number
+  /** Appelé pendant le calcul du script (écriture concurrente d'un fichier du run). */
+  pendant?: () => void
+  /** Sortie de `git worktree list --porcelain` ; `gitEchec` : `code` de sortie non nul, ou `delai` (le moteur rejette). */
+  porcelain: string
+  gitEchec?: 'code' | 'delai'
+  /** Racine d'après la recherche git (projet changé pendant la recherche). */
+  apresGit?: string
+  gits: (readonly string[])[]
   /** Faux : le moteur garde le panneau ouvert non dessiné (ouverture non demandée sous 144 colonnes). */
   place: boolean
 }
@@ -42,12 +53,15 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     run: true,
     synthese: SYNTHESE,
     mtime: 1,
+    mtimeEtat: 1,
     lancements: [],
     ouvertures: [],
     fermetures: [],
     notifications: [],
     agents: [],
     place: true,
+    porcelain: '',
+    gits: [],
     env: { USERPROFILE: '/home/u' },
     racine: RACINE,
     ...init,
@@ -80,9 +94,12 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
   on('fs.exists', (_$, e) => {
     const p = e.path.split('\\').join('/')
     const fin = (s: string) => p.endsWith(s)
-    return { value: fin(SCRIPT) || fin('/home/u/.claude/plugins/installed_plugins.json') || (m.run && p.includes(DOSSIER)) }
+    return { value: fin(SCRIPT) || fin('/home/u/.claude/plugins/installed_plugins.json') || (m.run && p.includes(DOSSIER)) || (m.etat !== undefined && p.includes(m.etat)) }
   })
-  on('fs.stat', () => ({ value: { kind: 'file', size: 10, mtimeMs: m.mtime, isLink: false } }) as never)
+  on('fs.stat', (_$, e) => {
+    const dansEtat = m.etat !== undefined && e.path.split('\\').join('/').includes(m.etat)
+    return { value: { kind: 'file', size: 10, mtimeMs: dansEtat ? m.mtimeEtat : m.mtime, isLink: false } } as never
+  })
   on('fs.read', () => ({
     value: JSON.stringify({
       version: 2,
@@ -90,7 +107,15 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     }),
   }))
   on('process.run', (_$, e) => {
+    if (e.argv[0] === 'git') {
+      m.gits.push(e.argv)
+      if (m.apresGit) m.racine = m.apresGit
+      if (m.gitEchec === 'delai') throw new Error('timeout')
+      const code = m.gitEchec === 'code' ? 128 : 0
+      return { value: { exitCode: code, stdout: code ? '' : m.porcelain, stderr: code ? 'fatal: not a git repository' : '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     m.lancements.push(e.argv)
+    m.pendant?.()
     if (m.apres) m.racine = m.apres
     const value = m.code !== undefined
       ? { exitCode: m.code, stdout: '', stderr: 'Introuvable', isStdoutTruncated: false, isStderrTruncated: false }
@@ -402,6 +427,241 @@ describe('panneau et bande', () => {
     const bande = await $.ui.mount(BANDE('terminal'))
     expect(await bande.find({ key: 'agir' })).toBeUndefined()
     expect(await bande.find({ key: 'replie' })).toBeUndefined()
+  })
+
+  test('SUIVI_RUN_ETAT passé au script comme --etat', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/slm-etat' } })
+    await demarrer($, horloge)
+    expect(m.lancements).toEqual([['uv', 'run', '--no-project', 'python', SCRIPT, RACINE, '--json', '--etat', '/projets/slm-etat']])
+  })
+
+  test('actif sans fichiers à la racine si SUIVI_RUN_ETAT désigne un dossier qui les a', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/slm-etat', env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/slm-etat' } })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    expect(m.ouvertures).toHaveLength(1)
+  })
+
+  test('sans run à la racine ni SUIVI_RUN_ETAT : le mod se tait', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/slm-etat' })
+    await demarrer($, horloge)
+    expect(m.lancements).toEqual([])
+  })
+
+  test('fichiers du worktree d’état surveillés : modifiés, relance sans attendre 5 min ; en-tête nomme le worktree', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const dossier = '/projets/etat-run-d/_bmad-output/implementation-artifacts'
+    const synthese = { ...SYNTHESE, dossier_etat: dossier, etat_modifie: '2026-10-28 11:05', etat_ailleurs: 'etat-run-d' }
+    const m = monde($, on, { synthese, etat: '/projets/etat-run-d' })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    const pane = await $.ui.mount({ ...PANE('terminal'), props: { ...PANE('terminal').props, bodyColumns: 100 } })
+    expect(JSON.stringify(await pane.find({ key: 'entete' }))).toContain('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d · 11:05')
+    // rien n'a changé : pas de relance (le lancement a recalculé l'empreinte avec les fichiers du worktree)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(1)
+    m.mtimeEtat = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+  })
+
+  test('écriture pendant le calcul du script : relance au cycle suivant, racine comme worktree', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const dossier = '/projets/etat-run-d/_bmad-output/implementation-artifacts'
+    const synthese = { ...SYNTHESE, dossier_etat: dossier, etat_modifie: '2026-10-28 11:05', etat_ailleurs: 'etat-run-d' }
+    const m = monde($, on, { synthese, etat: '/projets/etat-run-d' })
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    // le worktree est surveillé : une écriture faite pendant le lancement suivant n'est pas absorbée
+    m.mtimeEtat = 2
+    m.pendant = () => (m.mtimeEtat = 3)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+    m.pendant = undefined
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(3)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(3)
+    // même chose pour les fichiers de la racine
+    m.mtime = 2
+    m.pendant = () => (m.mtime = 3)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(4)
+    m.pendant = undefined
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(5)
+  })
+
+  const PORCELAIN = (branche: string, dossier: string) =>
+    `worktree ${RACINE}\nHEAD aaa\nbranch refs/heads/master\n\nworktree ${dossier}\nHEAD bbb\nbranch refs/heads/${branche}`
+
+  test('racine sans fichiers, worktree chore/etat-run-x qui les a : actif, en-tête nomme le worktree', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const dossier = '/projets/etat-run-x/_bmad-output/implementation-artifacts'
+    const synthese = { ...SYNTHESE, dossier_etat: dossier, etat_modifie: '2026-10-28 11:05', etat_ailleurs: 'etat-run-x' }
+    const m = monde($, on, { run: false, synthese, etat: '/projets/etat-run-x', porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x') })
+    await demarrer($, horloge)
+    expect(m.gits).toEqual([['git', '-C', RACINE, 'worktree', 'list', '--porcelain']])
+    expect(m.lancements).toEqual([['uv', 'run', '--no-project', 'python', SCRIPT, RACINE, '--json']])
+    expect(m.ouvertures).toHaveLength(1)
+    const pane = await $.ui.mount({ ...PANE('terminal'), props: { ...PANE('terminal').props, bodyColumns: 100 } })
+    expect(JSON.stringify(await pane.find({ key: 'entete' }))).toContain('état : etat-run-x · 11:05')
+    // trouvé : plus de git aux cycles suivants
+    await horloge.advance(60_000)
+    expect(m.gits).toHaveLength(1)
+  })
+
+  test('worktree feat/x qui a les fichiers : ignoré, mod inactif', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/feat-x', porcelain: PORCELAIN('feat/x', '/projets/feat-x') })
+    await demarrer($, horloge)
+    expect(m.gits).toHaveLength(1)
+    expect(m.lancements).toEqual([])
+    expect(m.ouvertures).toEqual([])
+  })
+
+  for (const echec of ['code', 'delai'] as const) {
+    test(`git en échec (${echec}) : mod inactif, aucune erreur affichée`, async ($, on) => {
+      const horloge = mock.clock(on, { now: 1_000 })
+      const m = monde($, on, { run: false, etat: '/projets/etat-run-x', porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x'), gitEchec: echec })
+      await demarrer($, horloge)
+      expect(m.gits).toHaveLength(1)
+      expect(m.lancements).toEqual([])
+      expect(m.ouvertures).toEqual([])
+      expect(await textes(await $.ui.mount(PANE('terminal')))).toEqual(['Aucun run autonome dans ce projet.'])
+    })
+  }
+
+  test('recherche négative : pas relancée avant 5 min, puis worktree trouvé', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/etat-run-x', porcelain: PORCELAIN('feat/y', '/projets/etat-run-x') })
+    await demarrer($, horloge)
+    expect(m.gits).toHaveLength(1)
+    await horloge.advance(240_000)
+    expect(m.gits).toHaveLength(1)
+    m.porcelain = PORCELAIN('chore/etat-run-x', '/projets/etat-run-x')
+    await horloge.advance(60_000)
+    expect(m.gits).toHaveLength(2)
+    expect(m.lancements).toHaveLength(1)
+  })
+
+  const PAR_WORKTREE = () => ({
+    run: false,
+    synthese: { ...SYNTHESE, dossier_etat: '/projets/etat-run-x/_bmad-output/implementation-artifacts', etat_ailleurs: 'etat-run-x' },
+    etat: '/projets/etat-run-x',
+    porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x'),
+  })
+
+  test('actif par le worktree : une écriture dans le worktree relance le script, le panneau ne s’ouvre qu’une fois', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, PAR_WORKTREE())
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    expect(m.ouvertures).toHaveLength(1)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(1)
+    m.mtimeEtat = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+    await horloge.advance(90_000)
+    expect(m.ouvertures).toHaveLength(1)
+    expect(m.gits).toHaveLength(1)
+  })
+
+  test('fichiers du worktree absents un cycle (rebase) : inactif, recherche relancée au cycle suivant, actif de nouveau', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, PAR_WORKTREE())
+    await demarrer($, horloge)
+    m.etat = undefined
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(2)
+    expect(await textes(await $.ui.mount(PANE('terminal')))).toEqual(['Aucun run autonome dans ce projet.'])
+    m.etat = '/projets/etat-run-x'
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(3)
+    expect(m.lancements).toHaveLength(2)
+  })
+
+  test('worktree retiré pour de bon : une recherche de plus au cycle suivant, puis attente de 5 min', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, PAR_WORKTREE())
+    await demarrer($, horloge)
+    m.etat = undefined
+    m.porcelain = `worktree ${RACINE}\nHEAD aaa\nbranch refs/heads/master\n`
+    await horloge.advance(30_000)
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(3)
+    await horloge.advance(270_000)
+    expect(m.gits).toHaveLength(3)
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(4)
+    expect(m.lancements).toHaveLength(1)
+  })
+
+  test('racine avec les fichiers : aucun appel git du mod', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x'), etat: '/projets/etat-run-x' })
+    await demarrer($, horloge)
+    await horloge.advance(300_000)
+    expect(m.gits).toEqual([])
+    expect(m.lancements.length).toBeGreaterThan(0)
+  })
+
+  test('SUIVI_RUN_ETAT posé sans fichiers : pas de recherche git', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/vide' } })
+    await demarrer($, horloge)
+    expect(m.gits).toEqual([])
+  })
+
+  test('projet changé pendant la recherche git : résultat ignoré', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: '/projets/etat-run-x', porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x'), apresGit: '/projets/autre' })
+    await demarrer($, horloge)
+    expect(m.gits).toHaveLength(1)
+    expect(m.lancements).toEqual([])
+    expect(m.ouvertures).toEqual([])
+  })
+
+  test('SUIVI_RUN_ETAT sans les fichiers du run, racine valide : erreur lisible, pas « lecture… »', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { code: 2, env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '/projets/ailleurs' } })
+    await demarrer($, horloge)
+    const pane = await $.ui.mount(PANE('terminal'))
+    const entete = JSON.stringify(await pane.find({ key: 'entete' }))
+    expect(entete).toContain('⚠ SUIVI_RUN_ETAT : Introuvable')
+    expect(entete).not.toContain('lecture…')
+    // nouvel essai au cycle suivant, comme pour les autres échecs
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+  })
+
+  test('SUIVI_RUN_ETAT relatif : résolu contre la racine de la session, pour le mod comme pour le script', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, { run: false, etat: 'slm-etat', env: { USERPROFILE: '/home/u', SUIVI_RUN_ETAT: '../slm-etat' } })
+    await demarrer($, horloge)
+    expect(m.lancements).toEqual([['uv', 'run', '--no-project', 'python', SCRIPT, RACINE, '--json', '--etat', '/projets/slm/../slm-etat']])
+    // Windows : un chemin absolu à lettre de lecteur est passé tel quel
+    m.env.SUIVI_RUN_ETAT = 'C:\\projets\\slm-etat'
+    m.run = true
+    await horloge.advance(5 * 60_000)
+    expect(m.lancements.at(-1)?.at(-1)).toBe('C:\\projets\\slm-etat')
+  })
+
+  test('sortie d’un script sans dossier_etat : rien ne change, rien ne casse', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on)
+    await demarrer($, horloge)
+    const pane = await $.ui.mount(PANE('terminal'))
+    const entete = JSON.stringify(await pane.find({ key: 'entete' }))
+    expect(entete).toContain('fin 04:40')
+    expect(entete).not.toContain('état :')
+    m.mtime = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
   })
 
   test('script introuvable : message court, nouvel essai au cycle suivant', async ($, on) => {

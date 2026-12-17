@@ -35,6 +35,9 @@ CLES_JSON_AVANT = {"projet", "maintenant", "plan", "stories", "menage", "noms", 
                    "maj_lisible", "futures", "rythme", "estimation", "decisions", "sources_heures", "hors_run"}
 
 
+CLES_ETAT = {"dossier_etat", "etat_modifie", "etat_ailleurs", "etat_affiche"}
+
+
 def plat(texte: str) -> str:
     return " ".join(texte.split())
 
@@ -202,8 +205,13 @@ def test_decision_sur_story_close_par_une_decision_qui_la_cite(tmp_path, monkeyp
 def test_json_garde_ses_cles_et_ajoute_les_deux_nouvelles(projet, capsys):
     assert ar.main([str(projet), "--json", "--maintenant", "2026-10-18 20:30"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert set(data) == CLES_JSON_AVANT | {"decisions_ouvertes", "synthese"}
+    assert set(data) == CLES_JSON_AVANT | {"decisions_ouvertes", "synthese"} | CLES_ETAT
     assert data["decisions_ouvertes"] == [] and data["synthese"]["pct"] == 25
+    # racine : dossier_etat absolu (slashes), pas d'état « ailleurs », les mêmes valeurs dans la synthèse
+    assert data["dossier_etat"] == (projet / ar.DOSSIER).resolve().as_posix()
+    assert data["etat_ailleurs"] is None and data["etat_affiche"] is None
+    assert data["synthese"]["dossier_etat"] == data["dossier_etat"]
+    assert data["synthese"]["etat_modifie"] == data["etat_modifie"] and data["synthese"]["etat_ailleurs"] is None
 
 
 def test_json_valide_si_la_synthese_echoue(projet, capsys, monkeypatch):
@@ -213,7 +221,7 @@ def test_json_valide_si_la_synthese_echoue(projet, capsys, monkeypatch):
     assert ar.main([str(projet), "--json", "--maintenant", "2026-10-18 20:30"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["synthese"] == {"erreur": "KeyError: 'fin'"}
-    assert set(data) == CLES_JSON_AVANT | {"decisions_ouvertes", "synthese"} and data["stories"]["2.4"]["pct"] == 30
+    assert set(data) == CLES_JSON_AVANT | {"decisions_ouvertes", "synthese"} | CLES_ETAT and data["stories"]["2.4"]["pct"] == 30
 
 
 def test_markdown_sans_les_nouvelles_cles(projet, capsys):
@@ -238,7 +246,12 @@ def sortie_exemple(tmp_path, monkeypatch, capsys) -> str:
     (racine / "_bmad-output" / "planning-artifacts").mkdir()
     shutil.copy(FIXTURES / "epics-titres.md", racine / "_bmad-output" / "planning-artifacts" / "epics.md")
     assert ar.main([str(racine), "--json", "--maintenant", "2026-10-18 20:30"]) == 0
-    sortie = capsys.readouterr().out
+    brut = json.loads(capsys.readouterr().out)
+    # chemin du poste et date de fichier : valeurs fixes dans le fichier versionné
+    for d in (brut, brut["synthese"]):
+        d["dossier_etat"] = "/projets/exemple/" + ar.DOSSIER.as_posix()
+        d["etat_modifie"] = "2026-10-18 20:00"
+    sortie = json.dumps(brut, default=ar.serialisable, ensure_ascii=False, indent=1)
     assert str(tmp_path) not in sortie  # aucun chemin du poste dans le fichier versionné
     return ("// Généré par tests/test_avancement_synthese.py (sortie --json de scripts/avancement_run.py sur\n"
             "// tests/fixtures/avancement, --maintenant 2026-10-18 20:30). Ne pas éditer : relancer ce test avec\n"

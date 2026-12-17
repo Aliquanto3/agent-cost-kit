@@ -1208,3 +1208,81 @@ def test_ids_prefixe_pointe_cle_c1_slug_chiffre(tmp_path, monkeypatch):
     plan = ar.lire_plan((cible / "run-autonome.md").read_text(encoding="utf-8"))
     titres = ar.lire_titres(tmp_path, {"c1-2-colonnes": "done", "p1-2-cadrage": "done"}, plan)["stories"]
     assert titres["C1"] == "2 colonnes" and titres["P1.2"] == "cadrage" and "C1.2" not in titres
+
+
+# ----------------------------------------------------------------------------- 0.31.0 : identifiants de vague non reconnus
+
+def projet_vagues(tmp_path, monkeypatch, cellule, statuts, journal=()):
+    monkeypatch.setattr(ar, "commits_git", lambda _p: [])
+    monkeypatch.setattr(ar, "heures_commit_lignes", lambda _p, _f: {})
+    d = tmp_path / ar.DOSSIER
+    d.mkdir(parents=True)
+    corps = "".join(f"  {k.replace('.', '-')}-x: {v}\n" for k, v in statuts.items())
+    (d / "sprint-status.yaml").write_text("last_updated: 10-19-2026 10:00\ndevelopment_status:\n" + corps,
+                                          encoding="utf-8")
+    (d / "run-autonome.md").write_text(
+        "## Sprint 1\n\n| Vague | Stories en parallèle | Après |\n|---|---|---|\n"
+        f"| V0 | {cellule} | — |\n\n## Journal\n\n" + "\n".join(journal) + "\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_plan_rejetees_ordre_sans_doublon_ni_tirets():
+    plan = ar.lire_plan("| Vague | Stories | Après |\n|---|---|---|\n| V0 | 4a · 3.1 ·  · — · 6 · 4a | — |\n"
+                        "| V1 | - · 5 | — |\n")
+    assert plan["rejetees"] == ["4a", "6", "5"]
+    assert ar.lire_plan("| V0 | 1.1 | — |\n")["rejetees"] == []
+
+
+def test_identifiants_non_reconnus_seuls(tmp_path, monkeypatch):
+    p = projet_vagues(tmp_path, monkeypatch, "4a · 3a", {})
+    a = ar.analyser(p, NOW)
+    assert a["plan"]["rejetees"] == ["4a", "3a"]
+    assert a["meteo"]["emoji"] == "🟡"
+    assert "suivi incomplet : identifiants non reconnus (4a, 3a)" in a["meteo"]["raisons"]
+    s = ar.synthese(a)
+    assert s["fin_texte"] == "suivi incomplet"
+    assert any("4a, 3a" in x and "`N.M`" in x and "`C1`" in x for x in s["puces"])
+    md = ar.rapport(a)
+    assert "Tous les développements prévus sont terminés" not in md
+    assert "**Aucune story reconnue dans les vagues (voir ci-dessous).**" in md
+
+
+def test_identifiants_non_reconnus_avec_story_finie(tmp_path, monkeypatch):
+    p = projet_vagues(tmp_path, monkeypatch, "4.1 · 4a", {"4.1": "done"},
+                      ["- 2026-10-19 09:00 · 4.1 · dev · lancé · —",
+                       "- 2026-10-19 09:50 · 4.1 · fusion · PR #13 fusionnée · abc1235"])
+    a = ar.analyser(p, NOW)
+    assert a["plan"]["rejetees"] == ["4a"] and a["stories"]["4.1"]["etat"] == "fait"
+    assert a["meteo"]["emoji"] == "🟡"
+    s = ar.synthese(a)
+    assert s["fin_texte"] == "terminé, suivi incomplet"
+    assert any("4a" in x for x in s["puces"])
+    md = ar.rapport(a)
+    assert "Développements du périmètre terminés, mais le suivi est incomplet" in md
+    assert "Tous les développements prévus sont terminés" not in md
+    assert "Ménage de clôture à faire" not in "\n".join(s["puces"])
+
+
+def test_rejetees_ignore_pivot_note_et_ponctuation():
+    plan = ar.lire_plan("| V0 | 1.1 · ★ · (mixte) · ; · 3 (epic 3) | — |\n")
+    assert plan["vagues"]["V0"] == ["1.1"] and plan["rejetees"] == ["3 (epic 3)"]
+
+
+def test_detail_et_puces_sans_story_reconnue(tmp_path, monkeypatch):
+    a = ar.analyser(projet_vagues(tmp_path, monkeypatch, "4a · 3a", {}), NOW)
+    detail = ar.rapport(a, detail=True)
+    assert "Tout est terminé." not in detail
+    assert "Aucune story reconnue dans les vagues : rien à estimer." in detail
+    puces = ar.synthese(a)["puces"]
+    assert not any("0 stories sur 0" in x for x in puces)
+    assert "Points d'attention : aucune story suivie." in puces
+    assert not any("rien de bloquant" in x for x in puces)
+
+
+def test_detail_rejet_partiel_suivi_incomplet(tmp_path, monkeypatch):
+    p = projet_vagues(tmp_path, monkeypatch, "4.1 · 4a", {"4.1": "done"},
+                      ["- 2026-10-19 09:00 · 4.1 · dev · lancé · —",
+                       "- 2026-10-19 09:50 · 4.1 · fusion · PR #13 fusionnée · abc1235"])
+    detail = ar.rapport(ar.analyser(p, NOW), detail=True)
+    assert "Tout est terminé." not in detail
+    assert "Développements du périmètre terminés, mais le suivi est incomplet." in detail

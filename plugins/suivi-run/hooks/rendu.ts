@@ -120,6 +120,31 @@ export function scriptInstalle(texte: string): string | undefined {
   return choisie ? `${choisie.installPath.replace(/[\\/]+$/, '')}/scripts/avancement_run.py` : undefined
 }
 
+/** Dossiers des worktrees sur une branche `chore/etat-run…`, d'après `git worktree list --porcelain` (CRLF, chemins Windows, détaché, prunable, dernière ligne vide absente). */
+export function worktreesEtat(porcelain: string): string[] {
+  const sortie: string[] = []
+  let chemin: string | undefined
+  let branche = ''
+  const clore = () => {
+    if (chemin !== undefined && branche.startsWith('chore/etat-run')) sortie.push(chemin)
+    chemin = undefined
+    branche = ''
+  }
+  for (const brut of porcelain.split('\n')) {
+    const ligne = brut.replace(/\r$/, '')
+    if (ligne.startsWith('worktree ')) {
+      clore()
+      chemin = ligne.slice('worktree '.length)
+    } else if (ligne.startsWith('branch refs/heads/')) {
+      branche = ligne.slice('branch refs/heads/'.length)
+    } else if (ligne.trim() === '') {
+      clore()
+    }
+  }
+  clore()
+  return sortie
+}
+
 export function duree(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000))
   if (s < 60) return `${s} s`
@@ -148,6 +173,8 @@ export function tete(s: Synthese | null, replie: boolean, erreur: string | undef
   if (s && replie && s.a_agir.length > 0) morceaux.push(`⚠ ${s.a_agir.length}`)
   if (erreur) morceaux.push(s ? '⚠ données non rafraîchies' : `⚠ ${erreur}`)
   if (!s && !erreur) morceaux.push('lecture…')
+  // en dernier : coupé avant les alertes dans un panneau étroit
+  if (s?.etat_ailleurs) morceaux.push(`état : ${s.etat_ailleurs}${s.etat_modifie ? ` · ${s.etat_modifie.slice(-5)}` : ''}`)
   return couper(morceaux.join(' · '), largeur)
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { alertes, cleGardees, colonnes, envelopper, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from '../hooks/rendu'
+import { alertes, cleGardees, colonnes, envelopper, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete, worktreesEtat } from '../hooks/rendu'
 import { SYNTHESE } from './donnees'
 
 describe('rendu', () => {
@@ -49,6 +49,14 @@ describe('rendu', () => {
     expect(tete(null, true, 'script en échec : boom', 100)).toBe('▸ Run · ⚠ script en échec : boom')
     expect(tete(SYNTHESE, false, 'boom', 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ données non rafraîchies')
     expect(colonnes(tete(SYNTHESE, false, 'boom', 20))).toBeLessThanOrEqual(20)
+    // état lu dans un worktree : nommé avec l'heure ; racine (null) ou vieux script (absent) : rien
+    const ailleurs = { ...SYNTHESE, etat_ailleurs: 'etat-run-d', etat_modifie: '2026-10-28 11:05' }
+    expect(tete(ailleurs, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d · 11:05')
+    expect(tete({ ...ailleurs, etat_modifie: undefined }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · état : etat-run-d')
+    expect(tete({ ...SYNTHESE, etat_ailleurs: null }, false, undefined, 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40')
+    // les alertes passent avant l'état : c'est lui qui est coupé dans un panneau étroit
+    expect(tete(ailleurs, false, 'boom', 100)).toBe('▾ Run slm · 🟡 · 52 % · fin 04:40 · ⚠ données non rafraîchies · état : etat-run-d · 11:05')
+    expect(tete(ailleurs, false, 'boom', 64)).toContain('⚠ données non rafraîchies')
   })
 
   test('bande dépliée : rien sans action, sinon la première et le compte', () => {
@@ -120,5 +128,18 @@ describe('rendu', () => {
   test('script : index avec BOM', () => {
     const index = JSON.stringify({ plugins: { 'agent-cost-kit@agent-cost-kit': [{ installPath: '/kit', lastUpdated: '2026-10-27T10:00:00Z' }] } })
     expect(scriptInstalle(`﻿${index}`)).toBe('/kit/scripts/avancement_run.py')
+  })
+
+  test('worktrees d’état : chemins Windows, CRLF, détaché, prunable, sans ligne vide finale', () => {
+    const porcelain = [
+      'worktree C:/Users/u/projet', 'HEAD a', 'branch refs/heads/master', '',
+      'worktree C:/Users/u/etat run', 'HEAD b', 'branch refs/heads/chore/etat-run-x', '',
+      'worktree C:/Users/u/detache', 'HEAD c', 'detached', '',
+      'worktree C:/Users/u/feat', 'HEAD d', 'branch refs/heads/feat/etat-run', '',
+      'worktree C:/Users/u/disparu', 'HEAD e', 'branch refs/heads/chore/etat-run-y', 'prunable gitdir file points to non-existent location',
+    ].join('\r\n')
+    expect(worktreesEtat(porcelain)).toEqual(['C:/Users/u/etat run', 'C:/Users/u/disparu'])
+    expect(worktreesEtat('worktree /p\nHEAD a\nbranch refs/heads/chore/etat-run-z')).toEqual(['/p'])
+    expect(worktreesEtat('')).toEqual([])
   })
 })

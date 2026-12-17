@@ -1,6 +1,6 @@
 ---
 description: "Synthèse d'avancement d'un run autonome BMAD pour un dirigeant : taux global, heure de fin estimée et météo, points à savoir, tableau par epic. Détails de l'estimation avec --detail, tableau par story avec --stories."
-argument-hint: "[chemin du projet] [--detail] [--stories] [--json]"
+argument-hint: "[chemin du projet] [--detail] [--stories] [--json] [--etat dossier]"
 allowed-tools: Bash(python:*), Bash(uv run:*), Read
 ---
 
@@ -10,7 +10,7 @@ Lance le script d'avancement sur le projet courant (ou celui donné en argument)
 uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/scripts/avancement_run.py" . $ARGUMENTS
 ```
 
-Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Le script lit `_bmad-output/implementation-artifacts/sprint-status.yaml`, `run-autonome.md` (périmètre, vagues, journal), `planning-artifacts/epics.md` (titres) et `git log` ; il ne modifie rien.
+Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite que `uv` synchronise l'environnement du projet courant. Le script lit `_bmad-output/implementation-artifacts/sprint-status.yaml`, `run-autonome.md` (périmètre, vagues, journal), `planning-artifacts/epics.md` (titres) et `git log` ; il ne modifie rien. Si l'état est tenu dans un worktree `chore/etat-run…`, il le trouve seul (le `run-autonome.md` le plus récent entre la racine et ce worktree, qui doit aussi avoir `sprint-status.yaml`) et le dit en tête du rapport (« État lu dans … ») ; `--etat <dossier>` impose un dossier (racine d'un projet ou d'un worktree, ou directement `_bmad-output/implementation-artifacts`).
 
 Le rapport tient déjà lieu de synthèse : taux d'avancement, fin estimée (centrale et fourchette), météo (🟢 dans les temps, 🟡 vigilance, 🔴 bloqué), « Ce qu'il faut savoir », tableau par epic (le détail par story seulement avec `--stories`, ou sans niveau de consolidation). La sortie d'une commande shell est repliée dans l'interface de Claude Code : l'utilisateur ne la voit pas. Reproduis donc le rapport Markdown **intégralement dans ta réponse**, tel que le script l'a produit, sans le modifier, le recalculer ni refaire de tableau.
 
