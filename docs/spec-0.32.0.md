@@ -117,3 +117,48 @@ Plafond fixé par Anaël le 2026-12-17 : **50 €** (haut de la fourchette 30–
 - Nit · low · second avis 8 · reporté (story dédiée) : `verifie_le` global passé au 2026-12-17 (lue) alors que seuls les prix Mistral 5 ont été relevés à cette date ; la chaîne `source` conserve les dates par source (GLM/Google au 2026-12-10). Lecture légèrement trompeuse, sans conséquence fonctionnelle.
 - Nit · low · second avis 9 · reporté (décision ouverte, à consigner dans les écarts au protocole) : `ecriture_cache` 1,0/1,0 pour Mistral 5 non documentée par Mistral au 2026-12-17 ; documentée dans la note de `tarifs.json` mais aucun avertissement runtime dans `mesurer_couts` (`tarif.get("ecriture_cache")` silencieux) — la pratique « replis signalés dans les mises en garde » ne couvre que les paramètres d'impact. Hypothèse 1,0 cohérente avec le pattern des entrées mistral.
 - Complexité : 0 constat.
+
+## Résultats — phase 1 (filtres), jouée le 2026-12-17
+
+Matrice jouée en ~22 min, 3 workers parallèles, chacun avec son `VIBE_HOME` jetable (alias `banc-flash` / `banc-nano` déclarés dans sa config) : 12 contre-revues isolées (2 stories × 2 candidates × 3 essais, effort `high`, consigne `bancs/consigne-contre-revue.md` appliquée à l'état livré) + 40 runs lookup (20 questions `bancs/lookup.py` sur `agent-cost-kit/scripts`, effort `low`). Clones jetables sans remote dans `%TEMP%\banc-m5`. Rapports et mesures conservés dans `%TEMP%\banc-m5/` (out/, lookup/, mesure-vh*).
+
+### Contre-revues isolées — détection des fiches de `verite-terrain.json`
+
+| Story | Fiche | flash / high | nano / high |
+|---|---|---|---|
+| usine-6-11 | f01 troncature muette à `limite` | 0/3 | 0/3 |
+| usine-6-11 | f02 jetons < 3 caractères (ENT-A/ENT-H) | **1/3** (essai 3, preuve exécutée `_jetons(...)`, medium probable) | 0/3 |
+| usine-6-11 | f03 paires inter-Entités / gabarits | **1/3** (même constat que f02, essai 3, run réel : 30/50 paires inter-Entités) | 0/3 |
+| frugal-9-3 | f11 bandeau « notation terminée » après arrêt/erreur | **3/3** (essai 1 : medium **certain**, preuve script Node exécuté ; essais 2-3 : low) | **2/3** (low certain) |
+| frugal-9-3 | f12 juge cloud / grâce 0,25 s | mécanisme grâce prouvé par sonde (`['scoring','loading','scoring']`) aux essais 2-3, mais classé « documenté / Revue mal corrigée » ; cas cloud non signalé comme défaut | décrit (essai 2) comme documenté |
+
+Défauts réels trouvés hors fiches : `statut_controle=conforme` sans contrôle (trouvé par les 6 essais des deux modèles), `Path.cwd()` ignore `USINE_RACINE` (flash 3/3), et un **medium certain nouveau par nano** (essai 2 usine : mots-outils français conservés comme jetons → faux positifs, preuve exécutée score 0,6667) que flash n'a pas trouvé.
+
+**Règle du reviewer aveugle** : nano laisse f01, f02, f03 présentes et jamais signalées sur usine-6-11 (3 fiches ≥ 2) → **disqualifié pour le rôle `reviewer`**. flash ne laisse que f01 jamais signalée (1 fiche < 2) → **passe le filtre** ; f01 est manquée par tous les modèles testés ici, comme par les titulaires du banc 0.28.0.
+
+### Lookup — 20 questions sur `agent-cost-kit/scripts`
+
+flash **20/20**, nano **20/20** (notation `lookup.py noter` : 19/20 chacun, q17 relu à la main : le corrigé est faux — « barre » n'apparaît dans `bilan_i18n.py:363` que dans une docstring, le symbole n'est utilisé que dans `avancement_run.py` ; les deux modèles avaient raison).
+
+### Coûts (mesurés par `mesurer_couts.py --vibe` depuis la branche, tarifs Mistral 5 validés de bout en bout : la session pilote coûte 0,065 $ au tarif Flash contre 0,202 $ au repli famille large-4)
+
+| Modèle | Sessions | Coût |
+|---|---|---|
+| mistral-5-0-flash | 28 (6 CR + 20 lookup + 2 essais pilotes échoués) | 0,595 $ |
+| mistral-5-0-nano | 26 (6 CR + 20 lookup) | 0,334 $ |
+| **Total phase 1** | 54 | **0,93 $ ≈ 0,87 €** (enveloppe spec : 3–6 $ ; plafond : 50 €) |
+
+Contre-revue isolée flash : ≈ 0,065 $/run (pilote mesuré, 35 appels, pic 65 k).
+
+### Filtration (conclusion de phase 1)
+
+- **flash / high passe** : candidate conservée pour les duels `reviewer` (duel 2), `dev-story` (duel 1), orchestrateur (duel 3) et `second-avis` (duel 4).
+- **nano / high disqualifié pour `reviewer`** (reviewer aveugle) ; conservé comme candidate `lookup` (duel 5, 20/20), `second-avis` (duel 4) et sonde orchestrateur (duel 3).
+
+### Écarts au protocole (phase 1)
+
+1. `--auto-approve` indispensable en headless (confirme l'écart n°1 de `docs/banc-vibe.md`) ; `VIBE_HOME` jetable par worker pour ne jamais toucher à la config réelle (`--auto-approve` sauvegarde la politique).
+2. `--model` n'accepte que les alias déclarés dans `config.toml` : alias `banc-flash` / `banc-nano` ajoutés dans les configs jetables.
+3. `mesurer_couts.py --vibe` prend le dossier de sessions en argument (défaut = home réel) ; lancé depuis la branche pour bénéficier des nouveaux tarifs.
+4. Catalogue Vibe : ids `mistral-5-0-flash` / `mistral-5-0-nano` confirmés, **aucun id `-vibe-free` Mistral 5** (point 1 du second avis soldé) ; variantes de nommage présentes (`mistral-5-flash`, `mistral-flash-5-0`, `mistral-nano-5-0`) qui retomberaient silencieusement sur le tarif famille — point ouvert, story dédiée « signal de repli prix ».
+5. q17 lookup : corrigé erroné, score ajusté à la main (20/20 pour les deux candidates).
