@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import { alertes, cleGardees, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete } from './rendu'
+import { alertes, cleGardees, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete, worktreesEtat } from './rendu'
 import type { Operation, SousAgent, Synthese, Usage } from '../types'
 
 /**
@@ -34,6 +34,10 @@ let empreinte = ''
 /** Les deux fichiers d'état du dossier lu par le dernier lancement du script (`synthese.dossier_etat`), s'il n'est pas à la racine. */
 let fichiersEtat: string[] = []
 let dernierLancement = 0
+/** Racine pour laquelle la recherche d'un worktree d'état a eu lieu, instant du dernier essai sans résultat (0 : aucun), worktree trouvé. */
+let rechercheRacine = ''
+let rechercheInstant = 0
+let worktreeEtat: string | undefined
 let lecture: Promise<void> | undefined
 let maintenant = 0
 const agents = new Map<string, SousAgent>()
@@ -175,6 +179,47 @@ async function etatForce($: EngineInterface, racine: string): Promise<boolean> {
   return false
 }
 
+/** Remet à zéro la recherche d'un worktree d'état (projet changé, fichiers disparus). */
+function oublierWorktree(racine = ''): void {
+  rechercheRacine = racine
+  rechercheInstant = 0
+  worktreeEtat = undefined
+}
+
+/**
+ * Un worktree `chore/etat-run…` a-t-il les deux fichiers ? Une recherche git (5 s au plus) au plus toutes
+ * les 5 min tant que rien n'est trouvé ; git en échec, hors dépôt ou trop lent : inactif, sans message.
+ */
+async function worktreeActif($: EngineInterface, racine: string): Promise<boolean> {
+  if (rechercheRacine !== racine) oublierWorktree(racine)
+  if (worktreeEtat) {
+    const presents = await Promise.all(FICHIERS.map(f => $.fs.exists(`${worktreeEtat}/${DOSSIER}/${f}`)))
+    if (presents.every(Boolean)) return true
+    oublierWorktree(racine)
+  }
+  const instant = await $.clock.now()
+  if (rechercheInstant !== 0 && instant - rechercheInstant < RELANCE_MS) return false
+  let trouve: string | undefined
+  try {
+    const r = await $.process.run(['git', '-C', racine, 'worktree', 'list', '--porcelain'], { timeoutMs: 5_000 })
+    if (r.exitCode === 0) {
+      for (const dossier of worktreesEtat(r.stdout)) {
+        const presents = await Promise.all(FICHIERS.map(f => $.fs.exists(`${dossier}/${DOSSIER}/${f}`)))
+        if (presents.every(Boolean)) {
+          trouve = dossier
+          break
+        }
+      }
+    }
+  } catch {
+    // git absent, dépôt introuvable ou délai dépassé : le mod reste inactif et silencieux
+  }
+  if ((await $.session.root()) !== racine) return false // projet changé pendant la recherche : résultat ignoré
+  worktreeEtat = trouve
+  rechercheInstant = trouve ? 0 : instant
+  return trouve !== undefined
+}
+
 /**
  * Relance le script si le journal ou sprint-status a changé, au moins toutes les 5 min, ou si
  * `force`. Sans run dans le projet, le mod se tait. Une seule lecture à la fois.
@@ -188,6 +233,7 @@ function rafraichir($: EngineInterface, force: boolean): Promise<void> {
     const avant = actif
     actif = presents.every(Boolean)
     if (!actif) actif = await etatForce($, racine)
+    if (!actif && !(await $.env.get('SUIVI_RUN_ETAT'))) actif = await worktreeActif($, racine)
     if (!actif) {
       // Run retiré (fichiers déplacés ou supprimés) : rien de périmé ne reste affiché.
       synthese = null

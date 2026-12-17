@@ -44,7 +44,7 @@ Critères :
 - `--etat` accepte la racine d'un projet ou d'un worktree, ou directement `_bmad-output/implementation-artifacts` (si `run-autonome.md` est dans le dossier donné, c'est lui, sinon `<dossier>/_bmad-output/implementation-artifacts`).
 - Heures du journal : `git blame` lancé dans le dépôt ou worktree qui contient le fichier ; `git log --all` reste lancé sur le projet et voit les commits du worktree (même dépôt), donc les heures ne se dégradent pas.
 - Clés ajoutées : `dossier_etat`, `etat_modifie`, `etat_ailleurs` (nom du worktree ou `null`, lu par le mod) à la racine du JSON et dans `synthese` ; `etat_affiche` (chemin pour le Markdown) à la racine seulement.
-- Mod `suivi-run` 0.2.0. Report : le mod ne s'active pas seul quand la racine n'a pas les fichiers et que `SUIVI_RUN_ETAT` n'est pas posé (le critère le demande ainsi).
+- Mod `suivi-run` 0.2.0. Le mod ne s'activait pas seul quand la racine n'avait pas les fichiers et que `SUIVI_RUN_ETAT` n'était pas posé : traité par la story 3.
 
 ### Revue de la story 1
 
@@ -79,7 +79,7 @@ Base à jour (`lot/0.31.0` = 94464d7). Critères vérifiés par `tests/test_doss
 - Nit · low · second avis 5 · corrigé : l'état passe en dernier dans l'en-tête, après `⚠ N` et « ⚠ données non rafraîchies » ; c'est donc lui qui est coupé dans un panneau étroit (test dans `rendu.test.ts`).
 - Nit · low · second avis 6 · rejeté : le JSON réel couvre déjà `etat_ailleurs` (`test_worktree_plus_recent_gagne`, `test_etat_impose_la_racine_meme_plus_ancienne`, `test_sans_worktree_d_etat_sortie_inchangee`).
 - Nit · low · second avis 7 · corrigé : `docs/suivi-run.md` dit quand le mod s'active (fichiers à la racine ou `SUIVI_RUN_ETAT`) et qu'il lit ensuite le dossier choisi par le script.
-- Nit · low · reviewer · corrigé (doc), activation reportée : `modeles/run-autonome.md` dit de ne rien recopier à la racine et que le panneau « trouve seul » le worktree. Or, au premier run d'un projet, la racine n'a aucun fichier d'état et le panneau se tait sans `SUIVI_RUN_ETAT` (report déjà noté par dev-story). Le modèle le dit maintenant. L'activation automatique dans ce cas (sans lancer le script ni `git` dans chaque projet) est à décider hors de cette story.
+- Nit · low · reviewer · corrigé (doc), activation reportée : `modeles/run-autonome.md` dit de ne rien recopier à la racine et que le panneau « trouve seul » le worktree. Or, au premier run d'un projet, la racine n'a aucun fichier d'état et le panneau se tait sans `SUIVI_RUN_ETAT` (report déjà noté par dev-story). Le modèle le dit maintenant. L'activation automatique dans ce cas est la story 3.
 - Complexité : 0 constat (`git worktree list` une fois par lancement ; empreinte sur 2 à 4 fichiers).
 
 #### Passe 2 (2026-12-16, SHA revu fd0f750, CI absente : branche locale, tests ciblés en local)
@@ -95,6 +95,18 @@ Relu : `git diff a1e7352..fd0f750`. Aucun constat Important : les correctifs de 
 - Complexité : 0 constat.
 
 Tests : `pytest` ciblé (dossier_etat, avancement_run, avancement_synthese, antigravity_plugin) 155 réussis ; `claude plugin test` 41 réussis ; `claude plugin validate --strict .` OK ; ruff OK.
+
+## Story 3 — activation par un worktree d'état
+
+Décision d'Anaël (option A) : au premier run d'un projet, la racine n'a pas les fichiers d'état et le mod restait éteint sans rien dire.
+
+- Quand la racine n'a pas les deux fichiers et que `SUIVI_RUN_ETAT` n'est pas posé, le mod lance `git -C <racine> worktree list --porcelain` par `$.process.run` (délai de 5 s). Si un worktree sur une branche `chore/etat-run…` a les deux fichiers sous `_bmad-output/implementation-artifacts`, le mod est actif et lance le script sur la racine, qui choisit seul le dossier (story 2).
+- Recherche négative : relancée au plus toutes les 5 min (`RELANCE_MS`). Trouvé, le worktree est vérifié à chaque cycle par deux `exists`, sans git ; ses fichiers disparus, la recherche repart. Git en échec, hors dépôt ou trop lent : inactif et silencieux. Projet changé pendant la recherche : résultat ignoré. Racine avec les fichiers, ou `SUIVI_RUN_ETAT` posé : aucun appel git du mod.
+- Parseur `worktreesEtat` (`hooks/rendu.ts`) : CRLF, chemins Windows (avec espaces), worktree détaché ou prunable, dernier bloc sans ligne vide. Il n'existait pas côté TS ; le script Python garde le sien.
+- Script : aucun changement. `main` contrôle déjà le dossier retenu par `dossier_etat` (depuis la story 2). Tests Python ajoutés : racine vide et worktree complet → sortie 0 et `dossier_etat` sur le worktree ; racine vide et seule une branche `feat/x` → code 2.
+- Docs : `docs/suivi-run.md`, `modeles/run-autonome.md` (plus de « poser `SUIVI_RUN_ETAT` au premier run »). Le mod reste en 0.2.0 (non publiée).
+- Étant donné une racine sans fichiers et un worktree `chore/etat-run-x` qui les a, alors le mod est actif et l'en-tête nomme le worktree ; un worktree `feat/x` est ignoré ; git en échec ou en délai : inactif sans erreur ; recherche négative : pas relancée avant 5 min ; racine avec les fichiers : aucun appel git.
+- Tests : `plugins/suivi-run/tests/panneau.test.ts` (6 scénarios plus `SUIVI_RUN_ETAT` sans recherche et projet changé), `rendu.test.ts` (parseur), `tests/test_dossier_etat.py`.
 
 ## Hors lot
 

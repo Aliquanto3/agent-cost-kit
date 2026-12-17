@@ -169,3 +169,25 @@ def test_git_lent_repli_sur_la_racine(tmp_path, monkeypatch):
     monkeypatch.setattr(ar.subprocess, "run", lent)
     assert ar.dossier_etat(tmp_path) == tmp_path / ar.DOSSIER
     assert delais and delais[0] is not None and delais[0] < 30
+
+
+def test_racine_sans_fichiers_worktree_complet_sortie_0(depot, capsys):
+    for f in (depot / ar.DOSSIER).iterdir():
+        f.unlink()  # premier run : la racine n'a aucun fichier d'état
+    w = worktree(depot, "chore/etat-run-x", "etat-x")
+    ecrire(w / ar.DOSSIER, "done", t=T11)
+    assert ar.dossier_etat(depot) == w / ar.DOSSIER
+    assert lire(depot) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["dossier_etat"] == (w / ar.DOSSIER).resolve().as_posix()
+    assert data["synthese"]["etat_ailleurs"] == "etat-x"
+    assert data["stories"]["1.1"]["etat"] == "fait"
+
+
+def test_racine_sans_fichiers_et_sans_worktree_d_etat_code_2(depot, capsys):
+    for f in (depot / ar.DOSSIER).iterdir():
+        f.unlink()
+    w = worktree(depot, "feat/x", "feat-x")
+    ecrire(w / ar.DOSSIER, "done", t=T11)  # branche autre : ignorée
+    assert lire(depot) == 2
+    assert "doit contenir run-autonome.md et sprint-status.yaml" in capsys.readouterr().err
