@@ -34,9 +34,9 @@ let empreinte = ''
 /** Les deux fichiers d'état du dossier lu par le dernier lancement du script (`synthese.dossier_etat`), s'il n'est pas à la racine. */
 let fichiersEtat: string[] = []
 let dernierLancement = 0
-/** Racine pour laquelle la recherche d'un worktree d'état a eu lieu, instant du dernier essai sans résultat (0 : aucun), worktree trouvé. */
+/** Racine pour laquelle la recherche d'un worktree d'état a eu lieu, instant du dernier essai sans résultat (`undefined` : aucun), worktree trouvé. */
 let rechercheRacine = ''
-let rechercheInstant = 0
+let rechercheInstant: number | undefined
 let worktreeEtat: string | undefined
 let lecture: Promise<void> | undefined
 let maintenant = 0
@@ -182,7 +182,7 @@ async function etatForce($: EngineInterface, racine: string): Promise<boolean> {
 /** Remet à zéro la recherche d'un worktree d'état (projet changé, fichiers disparus). */
 function oublierWorktree(racine = ''): void {
   rechercheRacine = racine
-  rechercheInstant = 0
+  rechercheInstant = undefined
   worktreeEtat = undefined
 }
 
@@ -192,13 +192,16 @@ function oublierWorktree(racine = ''): void {
  */
 async function worktreeActif($: EngineInterface, racine: string): Promise<boolean> {
   if (rechercheRacine !== racine) oublierWorktree(racine)
+  // Worktree connu dont les fichiers manquent (rebase, checkout en cours) : sa recherche négative ne pose
+  // pas l'attente de 5 min, la suivante repart au cycle d'après, comme la racine se rétablit seule.
+  const perdu = worktreeEtat !== undefined
   if (worktreeEtat) {
     const presents = await Promise.all(FICHIERS.map(f => $.fs.exists(`${worktreeEtat}/${DOSSIER}/${f}`)))
     if (presents.every(Boolean)) return true
     oublierWorktree(racine)
   }
   const instant = await $.clock.now()
-  if (rechercheInstant !== 0 && instant - rechercheInstant < RELANCE_MS) return false
+  if (rechercheInstant !== undefined && instant - rechercheInstant < RELANCE_MS) return false
   let trouve: string | undefined
   try {
     const r = await $.process.run(['git', '-C', racine, 'worktree', 'list', '--porcelain'], { timeoutMs: 5_000 })
@@ -216,7 +219,7 @@ async function worktreeActif($: EngineInterface, racine: string): Promise<boolea
   }
   if ((await $.session.root()) !== racine) return false // projet changé pendant la recherche : résultat ignoré
   worktreeEtat = trouve
-  rechercheInstant = trouve ? 0 : instant
+  rechercheInstant = trouve || perdu ? undefined : instant
   return trouve !== undefined
 }
 

@@ -548,6 +548,59 @@ describe('panneau et bande', () => {
     expect(m.lancements).toHaveLength(1)
   })
 
+  const PAR_WORKTREE = () => ({
+    run: false,
+    synthese: { ...SYNTHESE, dossier_etat: '/projets/etat-run-x/_bmad-output/implementation-artifacts', etat_ailleurs: 'etat-run-x' },
+    etat: '/projets/etat-run-x',
+    porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x'),
+  })
+
+  test('actif par le worktree : une écriture dans le worktree relance le script, le panneau ne s’ouvre qu’une fois', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, PAR_WORKTREE())
+    await demarrer($, horloge)
+    expect(m.lancements).toHaveLength(1)
+    expect(m.ouvertures).toHaveLength(1)
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(1)
+    m.mtimeEtat = 2
+    await horloge.advance(30_000)
+    expect(m.lancements).toHaveLength(2)
+    await horloge.advance(90_000)
+    expect(m.ouvertures).toHaveLength(1)
+    expect(m.gits).toHaveLength(1)
+  })
+
+  test('fichiers du worktree absents un cycle (rebase) : inactif, recherche relancée au cycle suivant, actif de nouveau', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, PAR_WORKTREE())
+    await demarrer($, horloge)
+    m.etat = undefined
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(2)
+    expect(await textes(await $.ui.mount(PANE('terminal')))).toEqual(['Aucun run autonome dans ce projet.'])
+    m.etat = '/projets/etat-run-x'
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(3)
+    expect(m.lancements).toHaveLength(2)
+  })
+
+  test('worktree retiré pour de bon : une recherche de plus au cycle suivant, puis attente de 5 min', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    const m = monde($, on, PAR_WORKTREE())
+    await demarrer($, horloge)
+    m.etat = undefined
+    m.porcelain = `worktree ${RACINE}\nHEAD aaa\nbranch refs/heads/master\n`
+    await horloge.advance(30_000)
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(3)
+    await horloge.advance(270_000)
+    expect(m.gits).toHaveLength(3)
+    await horloge.advance(30_000)
+    expect(m.gits).toHaveLength(4)
+    expect(m.lancements).toHaveLength(1)
+  })
+
   test('racine avec les fichiers : aucun appel git du mod', async ($, on) => {
     const horloge = mock.clock(on, { now: 1_000 })
     const m = monde($, on, { porcelain: PORCELAIN('chore/etat-run-x', '/projets/etat-run-x'), etat: '/projets/etat-run-x' })

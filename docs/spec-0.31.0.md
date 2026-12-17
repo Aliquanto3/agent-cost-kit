@@ -108,6 +108,21 @@ Décision d'Anaël (option A) : au premier run d'un projet, la racine n'a pas le
 - Étant donné une racine sans fichiers et un worktree `chore/etat-run-x` qui les a, alors le mod est actif et l'en-tête nomme le worktree ; un worktree `feat/x` est ignoré ; git en échec ou en délai : inactif sans erreur ; recherche négative : pas relancée avant 5 min ; racine avec les fichiers : aucun appel git.
 - Tests : `plugins/suivi-run/tests/panneau.test.ts` (6 scénarios plus `SUIVI_RUN_ETAT` sans recherche et projet changé), `rendu.test.ts` (parseur), `tests/test_dossier_etat.py`.
 
+### Revue de la story 3
+
+#### Passe 1 (2026-12-17, SHA revu 57df1d1, CI absente : branche locale, tests ciblés en local)
+
+Base à jour (`lot/0.31.0` = 997fe39, ancêtre de HEAD). Choix de dev-story validés : pas de git quand `SUIVI_RUN_ETAT` est posé (l'utilisateur a imposé le dossier, le script fait de même) ; worktree trouvé vérifié par deux `exists` sans git, recherche relancée s'ils disparaissent. La recherche tourne dans `lecture` (un seul cycle en vol), avec un délai de 5 s et un résultat ignoré si le projet a changé (REVIEW.md §4). Le mod peut retenir un autre worktree que le script s'il y en a plusieurs, mais il ne s'en sert que pour s'activer : c'est le script qui choisit le dossier lu.
+
+- Important · medium · second avis 1 · corrigé : si les fichiers d'un worktree déjà trouvé manquaient un seul cycle (rebase, checkout), la recherche relancée aussitôt échouait et posait l'attente de 5 min. Le mod restait donc éteint jusqu'à 5 min, alors que la racine se rétablit au cycle suivant. Désormais, une recherche négative juste après une perte ne pose pas l'attente : la recherche suivante part 30 s plus tard, et seule une deuxième recherche négative la pose. Coût : un appel git de plus quand le worktree est vraiment retiré. Tests « fichiers du worktree absents un cycle » et « worktree retiré pour de bon » ; les deux échouent sur 57df1d1.
+- Important · medium · second avis 2 · corrigé : trois tests ajoutés dans `panneau.test.ts` : une écriture dans le worktree relance le script, le panneau ne s'ouvre qu'une fois en plusieurs cycles, et le retrait du worktree désactive le mod puis relance la recherche.
+- Nit · low · second avis 3 · corrigé : `rechercheInstant` vaut maintenant `undefined` quand aucune recherche n'a eu lieu, au lieu de la sentinelle `0`.
+- Pre-existing · low · second avis 4 · reporté : un `force` (`/suivi-run`) qui arrive pendant un cycle en vol rend la promesse de ce cycle, sans relance forcée.
+- Nit · low · second avis 5 · rejeté : `chore/etat-runner` passe le filtre par préfixe, comme dans le script (`startswith("chore/etat-run")`). Les deux restent alignés.
+- Complexité : 0 constat (au plus un `git worktree list` toutes les 5 min sans résultat, deux `exists` par cycle une fois le worktree trouvé).
+
+Tests : `claude plugin test` 53 réussis ; `claude plugin validate --strict .` OK ; `pytest` ciblé (dossier_etat, avancement_synthese) 28 réussis ; ruff OK.
+
 ## Hors lot
 
 - Les préversions par epic (point 42).
