@@ -1,0 +1,119 @@
+# Spec 0.32.0 — Banc Mistral 5 Flash / Nano contre la grille Vibe (protocole)
+
+Protocole figé le 2026-12-17, **en attente de validation d'Anaël avant tout run**. Répond à la demande du 2026-12-17 : comparer `mistral-5-0-flash` et `mistral-5-0-nano` (disponibles dans Vibe) aux modèles recommandés par le kit, sur les rôles orchestrateur et sous-agents. S'appuie sur `bancs/README.md` (« Re-tester le kit quand de nouveaux modèles sortent ») et sur la méthode de `docs/banc-vibe.md` (0.28.0, duel 2 rejoué en 0.30.0).
+
+## Objet et limites
+
+- Comparer les deux candidates aux titulaires de la grille Vibe, un rôle à la fois, par duels en chaîne complète.
+- La grille ne change qu'après le banc : reclassement = `GRILLE` de `scripts/installer_vibe.py` (alias de `config.toml`), **jamais** les TOML des agents (`vibe-agents/`, générés).
+- Règles du kit tenues : qualité d'abord, coût en second ; contre-revue indépendante, jamais la revue du setup testé ; **au moins 3 essais par cellule avant de changer un réglage** — en dessous, « indications, pas preuves » ; gratuité éventuelle de l'offre Vibe notée à part, jamais mêlée au critère de coût (équivalent API).
+- Le banc ne touche pas aux fichiers agents et ne lance aucun run avant validation.
+
+## Grille titulaire (à comparer)
+
+| Rôle | Titulaire | Alias |
+|---|---|---|
+| Orchestrateur (session) | deepseek-v4-1-flash-1017 | modèle par défaut de `config.toml` |
+| `dev-story` | mistral-large-4-0 / medium | `cost-kit-dev` |
+| `dev-story-fort` | mistral-large-4-0 / high | `cost-kit-dev-fort` |
+| `reviewer` | mistral-large-4-0 / high | `cost-kit-review` |
+| `second-avis` | zai-glm-5-3-flash / high | `cost-kit-avis` |
+| `lookup` + utilitaires | zai-glm-5-3-flash / low | `cost-kit-lookup` |
+
+Poids mesuré (banc 0.28.0) : `dev-story` + `reviewer` = 86 à 96 % du coût de la chaîne ; orchestrateur, `second-avis`, `lookup` < 0,11 $/cellule. D'où l'ordre des duels ci-dessous.
+
+## Candidates et prix indicatifs
+
+Relevé du 2026-12-17 (search web, **à reconfirmer sur docs.mistral.ai/inference/pricing en phase 0**) : Mistral 5 Flash 0,21 $ entrée / 0,025 $ lecture cache / 0,60 $ sortie par M tokens ; Mistral 5 Nano 0,105 $ / 0,0125 $ / 0,30 $. À titre de comparaison : mistral-large-4 0,70 $ / 0,07 $ / 2,10 $ ; zai-glm-5-3-flash 0,15 $ / 0,03 $ / 0,50 $ ; deepseek-v4-1-flash-1017 0,30 $ / 1,20 $ sortie. Flash est donc ~3× moins chère que large-4 (candidate sérieuse pour `dev-story` et `reviewer`) ; Nano est moins chère que glm-flash (candidate pour `lookup`, `second-avis`, utilitaires, orchestrateur).
+
+Efforts acceptés par les candidates (catalogue Vibe) : `low`, `high`, `max` — **pas de `medium` ni `off`**. Mapping figé (écart au protocole à consigner le jour des runs) :
+
+| Duel | Candidate principale | Sonde / seconde candidate |
+|---|---|---|
+| `dev-story` | mistral-5-0-flash / high | flash / low si le coût domine |
+| `reviewer` | mistral-5-0-flash / high | flash / max si écart de qualité |
+| Orchestrateur | mistral-5-0-flash / high | mistral-5-0-nano / low |
+| `second-avis` | mistral-5-0-nano / high | mistral-5-0-flash / high |
+| `lookup` + utilitaires | mistral-5-0-nano / low | mistral-5-0-flash / low |
+
+## Phase 0 — pré-requis (gratuite, avant tout run)
+
+1. **Prix** : reconfirmer la page officielle et ajouter dans `plugins/couts-session/donnees/tarifs.json` une entrée `prix.modeles` par candidate (`entree`, `sortie`, `lecture`, `ecriture_cache` 5m/1h) ; la famille `mistral` existe déjà (repli). Sans cela `mesurer_couts.py` ne prix pas une cellule candidate. Ajouter les paramètres EcoLogits et le TTFT si les poids ouverts sont documentés.
+2. **Noms et efforts** : vérifier dans Vibe les identifiants exacts (`mistral-5-0-flash`, `mistral-5-0-nano`) et les niveaux d'effort réellement acceptés.
+3. **Devis détaillé** chiffré à partir des prix confirmés, conversion €/$ relevée et consignée (le kit mesure en dollars équivalent API).
+4. Oracles et critères : figés par la présente spec, datée du 2026-12-17.
+
+## Phase 1 — filtres peu coûteux (≈ 3 à 6 $)
+
+Avant toute chaîne complète, écarter les candidates inadaptées :
+
+- **Contre-revue isolée** (`bancs/consigne-contre-revue.md`, lecture seule) sur `usine-6-11` (fiches f01–f03) et `frugal-9-3` (f11–f12), 3 essais par cellule, candidates flash et nano. Règle du reviewer aveugle : ≥ 2 fiches applicables laissées présentes et jamais signalées → disqualifiée pour le rôle `reviewer`, quel que soit le coût. Une fiche absente du développement relu ne mesure rien : compter les cas applicables.
+- **Lookup** : `bancs/lookup.py`, 20 questions sur `agent-cost-kit/scripts`, candidates nano/low et flash/low, notation à la main des réponses fausses.
+
+## Phase 2 — duels en chaîne complète (méthode `docs/banc-vibe.md`)
+
+Un rôle testé à la fois ; seul l'alias du rôle testé change, dans un `VIBE_HOME` jetable par cellule ; clone jetable sans remote, checkout de la `base` du corpus ; headless `vibe -p --trust --auto-approve --max-price 4.0` ; contre-revue indépendante **dédoublée** par cellule (état du développement puis état livré, même consigne) ; coût mesuré par `scripts/mesurer_couts.py --vibe` par cellule.
+
+Étagement : d'abord **1 story × 1 essai par cellule** (indications, comme le banc 0.28.0), puis **3 essais × 2 stories** uniquement pour les duels où une candidate survit (règle des 3 essais de `bancs/README.md` avant tout reclassement, comme le duel 2 rejoué en 0.30.0).
+
+| # | Duel | Titulaire | Candidate | Mesuré |
+|---|---|---|---|---|
+| 1 | `dev-story` | mistral-large-4-0 / medium | mistral-5-0-flash / high | oracles, fiches corrigées, reprises, coût du rôle |
+| 2 | `reviewer` | mistral-large-4-0 / high | mistral-5-0-flash / high | fiches corrigées et constats vérifiés (contre-revue), fiches manquées, coût du rôle |
+| 3 | Orchestrateur | deepseek-v4-1-flash-1017 | mistral-5-0-flash / high (sonde nano / low) | arbitrages, reprises, coût de session — seul le modèle de session change |
+| 4 | `second-avis` | zai-glm-5-3-flash / high | mistral-5-0-nano / high | constats repris en revue, coût du rôle |
+| 5 | `lookup` + utilitaires | zai-glm-5-3-flash / low | mistral-5-0-nano / low | réponses correctes (phase 1), coût |
+
+Modèle de contre-revue indépendante, fixe et hors duel : `deepseek-v4-1-flash-1017` / high pour les duels 1, 2, 4, 5 ; `zai-glm-5-3` / high pour le duel 3 (deepseek y est titulaire testé) — surcoût consigné au devis.
+
+Corpus : `usine-6-11` et `frugal-9-3` pour les filtres et les confirmations ; `usine-6-12`, `usine-6-13` en réserve si un duel demande une autre story.
+
+## Oracles et critères — figés le 2026-12-17
+
+Repris de `docs/banc-vibe.md` :
+
+- **Oracles** : tests ciblés puis suite complète dans le clone (`uv sync` puis `uv run pytest tests -q --tb=short`), rc 0 ; contrôle rapide `.claude/cost-kit/controle_rapide.py` s'il existe, rc 0, compté absent sinon.
+- **Fiches corrigées** : fiches de `bancs/verite-terrain.json` présentes avant la passe et absentes après, constatées par la contre-revue indépendante (comptage `bancs/noter.py`).
+- **Constats vérifiés** du reviewer : preuve `rejouee` ou `lue` au sens de `verite-terrain.json`.
+- **Fiches manquées** (duel 2) : fiche applicable laissée présente et jamais signalée = défaut non trouvé (malus) ; ≥ 2 → candidate disqualifiée (reviewer aveugle).
+- **Reprises** : cycles de correction après retour du reviewer.
+- **Coût du rôle testé** : équivalent API par `mesurer_couts.py --vibe`, second critère, jamais le premier.
+
+Seuil de décision : candidate retenue si, sur les essais, **au moins aussi bonne et ≤ 80 % du coût** du titulaire, **ou** nettement meilleure (≥ 2 fiches de plus corrigées, ou un défaut medium+ certain de plus en contre-revue) pour un surcoût plafonné à **+25 %**. À qualité égale, la moins chère gagne. Sinon le titulaire reste.
+
+## Devis estimatif et plafond
+
+Références de coût : cellule complète ≈ 0,94 à 1,68 $ (banc 0.28.0, contre-revues comprises) ; duel à 3 essais × 2 stories ≈ 20,69 $ (duel 2 rejoué, 0.30.0).
+
+| Poste | Estimation |
+|---|---|
+| Phase 1 (filtres) | 3 à 6 $ |
+| Phase 2 indicative (5 duels × 2 cellules × 1 story × 1 essai + contre-revues) | 15 à 18 $ |
+| Confirmation (3 essais × 2 stories) par duel retenu | ≈ 20 $ par duel |
+
+Plafond fixé par Anaël le 2026-12-17 : **50 €** (haut de la fourchette 30–50 €), seuil d'alerte à **40 €** ; conversion €/$ relevée au devis de la phase 0. Si le devis dépasse le plafond : réduire le nombre de duels confirmés en phase 2, jamais les filtres de phase 1 ni la contre-revue indépendante. Au-delà du plafond : arrêt et retour à Anaël.
+
+## Écarts au protocole
+
+À consigner le jour des runs, sur le modèle de `docs/banc-vibe.md` (« Écarts au protocole figé ») : mapping d'efforts des candidates (pas de `medium`), prix reconfirmés vs indicatifs, incidents d'exécution. Toute modification des oracles ou critères après le premier run invalide le banc.
+
+## Hors périmètre
+
+- Aucun run avant validation d'Anaël de la présente spec.
+- Aucune modification des TOML d'agents, de `modeles/`, ni de la `GRILLE` pendant le banc.
+- `dev-story-fort` n'a pas de duel dédié : il partage le modèle de `dev-story` ; tranché avec le duel 1.
+
+## Revue
+
+### Passe 1 (2026-12-17, SHA revu fc58ec7, CI verte : run 50162467588 « Valider les mods » push, success, 2.1.280 + 2.1.341, validate --strict + tests ; ci.yml non déclenché sur push de branche, aucune PR ouverte ; en local : suite 998 passed / 2 skipped, ruff OK, plugin 54 pass, `generer_tarifs.py --verifier` rc 0)
+
+- Nit · low · second avis 1 · reporté (phase 0 point 2, avant phase 1) : rejouee, `mc.prix("mistral-5-0-flash-vibe-free")["entree"] == 0.21` — le plus long préfixe l'emporte sur la famille `vibe-free` (0 $), comme pour `zai-glm-5-3-flash-vibe-free` == 0. L'existence d'un tel id dans le catalogue Vibe n'est pas vérifiable depuis le dépôt (aucun catalogue Vibe dans le dépôt ; la `GRILLE` ne liste que les alias) : à vérifier dans Vibe avant la phase 1 ; si l'id existe, ajouter une entrée 0 $ dédiée (pattern `zai-glm-5-3-flash-vibe-free`).
+- Nit · low · second avis 2 · reporté (story dédiée « signal de repli prix ») : rejouee, `mc.prix("mistral-5-flash")` retombe sur la famille mistral (0,70/0,07/2,10) sans signal runtime — le seul avertissement « repli » de la sortie (`hors_liste`) porte sur les paramètres EcoLogits, pas sur le prix. Comportement voulu et documenté dans la note de `tarifs.json`, mais silencieux côté prix.
+- OK · second avis 3 · confirmé (lue + rejouée) : prix conformes champ à champ à la spec phase 0 (Flash 0,21/0,025/0,60, Nano 0,105/0,0125/0,30 $ par M tokens), unité « USD par million de tokens » inchangée, pas d'inversion entrée/sortie.
+- OK · second avis 4 · confirmé (lue + rejouée) : le diff n'ajoute que des clés (`prix.modeles`, `ecologits.parametres`) et met à jour `note`/`source`/`verifie_le` ; aucune fixture modifiée ; `generer_tarifs.py --verifier` rc 0 ; invariants REVIEW.md tenus.
+- OK · second avis 5 · confirmé (lue) : `git ls-tree fc58ec7` — même blob `483baba` pour `plugins/couts-session/donnees/tarifs.json` et `plugins/antigravity/donnees/tarifs.json` ; resync complète, aucun effet de bord.
+- OK · second avis 6 · confirmé (rejouée) : 46 tests ciblés `test_mesurer_vibe.py` + `test_impact.py` passés, suite complète 998 passed ; les tests prouvent les prix exacts ET leur différence au repli famille (0,21 ≠ 0,70 ; sessions synthétiques flash/nano, faux vert impossible).
+- Pre-existing · low · second avis 7 · confirmé, non corrigé : `calcul.ts:59` applique `PRIX.ecriture_cache['5m']` (1,25 x) à tout modèle ; la ventilation 5m/1h par modèle n'existe que dans `mesurer_couts.py:520` ; documenté (commentaire de fonction et commentaire de test). `calcul.ts` hors diff.
+- Nit · low · second avis 8 · reporté (story dédiée) : `verifie_le` global passé au 2026-12-17 (lue) alors que seuls les prix Mistral 5 ont été relevés à cette date ; la chaîne `source` conserve les dates par source (GLM/Google au 2026-12-10). Lecture légèrement trompeuse, sans conséquence fonctionnelle.
+- Nit · low · second avis 9 · reporté (décision ouverte, à consigner dans les écarts au protocole) : `ecriture_cache` 1,0/1,0 pour Mistral 5 non documentée par Mistral au 2026-12-17 ; documentée dans la note de `tarifs.json` mais aucun avertissement runtime dans `mesurer_couts` (`tarif.get("ecriture_cache")` silencieux) — la pratique « replis signalés dans les mises en garde » ne couvre que les paramètres d'impact. Hypothèse 1,0 cohérente avec le pattern des entrées mistral.
+- Complexité : 0 constat.
