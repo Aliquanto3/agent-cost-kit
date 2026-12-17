@@ -123,6 +123,15 @@ Base à jour (`lot/0.31.0` = 997fe39, ancêtre de HEAD). Choix de dev-story vali
 
 Tests : `claude plugin test` 53 réussis ; `claude plugin validate --strict .` OK ; `pytest` ciblé (dossier_etat, avancement_synthese) 28 réussis ; ruff OK.
 
+#### Passe 2 (2026-12-17, SHA revu 43de285, CI absente : branche locale, tests ciblés en local)
+
+Relu : `git diff 57df1d1..43de285`. La « perte récente » n'est pas un état stocké : elle se déduit de `worktreeEtat` au début de l'appel, et elle ne vaut que pour cet appel. Elle repart donc à zéro dès que `oublierWorktree` est appelé (projet changé), au rechargement du mod (état du module neuf), et elle n'est jamais lue quand `SUIVI_RUN_ETAT` est posé, puisque `worktreeActif` n'est alors pas appelé. Le nombre d'appels git reste borné. Racine sans worktree dès le départ : un appel, puis une attente de 5 min. Git en échec permanent : même chose, ou deux appels après une perte. Worktree qui apparaît et disparaît : un seul appel git par disparition réelle, rien tant qu'il est présent. Les tests sont probants : si l'on retire `|| perdu`, les deux tests de perte échouent. Le troisième vérifie l'attente à la milliseconde près (270 s sans appel, puis un appel à 300 s).
+
+- Aucun constat nouveau.
+- Complexité : 0 constat.
+
+Tests : `claude plugin test` 53 réussis ; `claude plugin validate --strict .` OK ; mutation `|| perdu` retirée : 2 échecs attendus ; ruff OK.
+
 ## Hors lot
 
 - Les préversions par epic (point 42).
