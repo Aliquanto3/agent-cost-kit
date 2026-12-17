@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { carbone, cout, dollars, famille, impact, METHODE, nomCourt, tokens, ttft } from '../hooks/calcul'
+import { carbone, cout, dollars, famille, impact, METHODE, nomCourt, parametres, tokens, ttft } from '../hooks/calcul'
 
 const sortieSeule = (output: number) => ({ input: 0, output, cacheRead: 0, cacheWrite: 0 })
 
@@ -101,6 +101,30 @@ describe('coût API', () => {
     expect(cout('claude-mythos-5-1', lecture)).toBe(0.25)
     expect(cout('claude-mythos-5', lecture)).toBe(1)
     expect(famille('claude-sonnet-5-5')).toBe('sonnet')
+  })
+
+  test('Mistral 5 Flash et Nano ont leur propre tarif, pas le repli famille mistral (large-4)', () => {
+    const entree = { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 }
+    const sortie = { input: 0, output: 1e6, cacheRead: 0, cacheWrite: 0 }
+    const lecture = { input: 0, output: 0, cacheRead: 1e6, cacheWrite: 0 }
+    const ecriture = { input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6 }
+    // relevés le 2026-12-17 (docs.mistral.ai/inference/pricing) : 0,21/0,025/0,60 et 0,105/0,0125/0,30
+    expect(cout('mistral-5-0-flash', entree)).toBe(0.21)
+    expect(cout('mistral-5-0-flash', lecture)).toBe(0.025)
+    expect(cout('mistral-5-0-flash', sortie)).toBe(0.6)
+    // le mod applique le tarif global d'écriture 5m (1,25 x l'entrée), comme pour tous les modèles ;
+    // la ventilation 5m/1h (1,0 pour Mistral) n'est faite que par mesurer_couts.py
+    expect(cout('mistral-5-0-flash', ecriture)).toBe(0.2625)
+    expect(cout('mistral-5-0-nano', entree)).toBe(0.105)
+    expect(cout('mistral-5-0-nano', lecture)).toBe(0.0125)
+    expect(cout('mistral-5-0-nano', sortie)).toBe(0.3)
+    expect(cout('mistral-5-0-nano', ecriture)).toBe(0.13125)
+    // le repli famille mistral (0,70/0,07/2,10) reste pour les générations inconnues
+    expect(cout('mistral-modele-pas-encore-la', entree)).toBe(0.7)
+    expect(ttft('mistral-5-0-flash')).toBe(1.11) // pas de médiane publique au 2026-12-17 : repli famille
+    expect(ttft('mistral-5-0-nano')).toBe(1.11)
+    expect(parametres('mistral-5-0-flash')).toEqual([422.1, 422.1, 24.1, 24.1])
+    expect(parametres('mistral-5-0-nano')).toEqual([95.2, 95.2, 6.7, 6.7])
   })
 })
 

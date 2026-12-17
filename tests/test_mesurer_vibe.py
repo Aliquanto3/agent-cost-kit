@@ -114,6 +114,21 @@ def test_prix_glm_5_3_flash_ne_retombe_plus_sur_la_famille():
     assert mc.prix("zai-glm-5-3-flash-vibe-free")["entree"] == 0
 
 
+def test_prix_mistral_5_flash_et_nano_ne_retombent_pas_sur_la_famille():
+    """Spec 0.32.0 phase 0 : sessions mistral-5-0-flash / mistral-5-0-nano pricées à leur propre tarif
+    (relevé le 2026-12-17), pas au repli famille mistral (tarif large-4 : 0,70/0,07/2,10)."""
+    flash = mc.prix("mistral-5-0-flash")
+    assert (flash["entree"], flash["sortie"], flash["lecture"]) == (0.21, 0.60, 0.025)
+    assert flash["ecriture_cache"] == {"5m": 1.0, "1h": 1.0}
+    assert flash["entree"] != mc.PRIX_FAMILLES["mistral"]["entree"]
+    nano = mc.prix("mistral-5-0-nano")
+    assert (nano["entree"], nano["sortie"], nano["lecture"]) == (0.105, 0.30, 0.0125)
+    assert nano["ecriture_cache"] == {"5m": 1.0, "1h": 1.0}
+    assert nano["entree"] != mc.PRIX_FAMILLES["mistral"]["entree"]
+    # le repli famille mistral reste en place pour les générations inconnues
+    assert mc.prix("mistral-modele-pas-encore-la")["entree"] == 0.70
+
+
 def test_prix_inconnu_fait_echouer_la_mesure():
     with pytest.raises(SystemExit):
         mc.prix("modele-inconnu-xyz")
@@ -130,6 +145,27 @@ def test_cout_session_vibe(tmp_path):
     # entree non cachée (3000 - 300) à 0,70 $ + cache lu 300 à 0,07 $ + sortie 160 (reasoning inclus) à 2,10 $
     attendu = ((3000 - 300) * 0.70 + 300 * 0.07 + 160 * 2.10) / 1e6
     assert c["cout"] == pytest.approx(attendu, rel=1e-9)
+
+
+def test_cout_session_vibe_mistral_5_flash(tmp_path):
+    """Session synthétique sur mistral-5-0-flash : tarif Flash (0,21/0,025/0,60), pas le repli famille."""
+    liste = list(mc.agents_vibe(session_vibe(tmp_path, modele="mistral-5-0-flash")))[0][4]
+    c = mc.couts(liste)
+    attendu = ((3000 - 300) * 0.21 + 300 * 0.025 + 160 * 0.60) / 1e6
+    assert c["cout"] == pytest.approx(attendu, rel=1e-9)
+    # le repli famille mistral aurait donné :
+    repli = ((3000 - 300) * 0.70 + 300 * 0.07 + 160 * 2.10) / 1e6
+    assert c["cout"] != pytest.approx(repli, rel=1e-9)
+
+
+def test_cout_session_vibe_mistral_5_nano(tmp_path):
+    """Session synthétique sur mistral-5-0-nano : tarif Nano (0,105/0,0125/0,30), pas le repli famille."""
+    liste = list(mc.agents_vibe(session_vibe(tmp_path, modele="mistral-5-0-nano")))[0][4]
+    c = mc.couts(liste)
+    attendu = ((3000 - 300) * 0.105 + 300 * 0.0125 + 160 * 0.30) / 1e6
+    assert c["cout"] == pytest.approx(attendu, rel=1e-9)
+    repli = ((3000 - 300) * 0.70 + 300 * 0.07 + 160 * 2.10) / 1e6
+    assert c["cout"] != pytest.approx(repli, rel=1e-9)
 
 
 def test_bilan_collecter_bruts_vibe(tmp_path):
