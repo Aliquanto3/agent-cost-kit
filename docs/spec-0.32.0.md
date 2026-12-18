@@ -207,5 +207,5 @@ f01 (troncature muette) reste présent dans les livrés (medium certain en D4-C)
 - **Indications à confirmer** : Flash orchestrateur favorable en v2 avec consigne explicite, après l'échec de la v1 ; Nano second-avis prometteur (3 Important réels contre 0), coût ×1,5 à ×4,4 selon l'essai. Les deux rôles sont repris en priorité par le banc rôle par rôle de la spec 0.33.0 (R5 et R2).
 - **`active_model` du poste** (déjà `mistral-5-0-flash`) : décision reportée à la fin du R5 de la 0.33.0.
 - **Cause de l'incident D3-C v1** : la consigne du reviewer (« rebase avant de juger ») ne disait rien des conflits, dans les trois harnais. Corrigée par la PR #96 (abandon sur conflit, `--skip` interdit, commits vérifiés après rebase).
-- **Mise en veille de la nuit du 2026-12-17** : les journaux n'ont pas été vérifiés. Les résultats de la phase 2 v1 sont à lire avec cette réserve ; la v2 a été jouée sans veille.
+- **Mise en veille de la nuit du 2026-12-17** : les journaux n'ont pas été vérifiés. Les résultats de la phase 2 v1 sont à lire avec cette réserve.
 - **Dépense totale** : 14,25 $ ≈ 13,3 €, sur un plafond de 50 €.
