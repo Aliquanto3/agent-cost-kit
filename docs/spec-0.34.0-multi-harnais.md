@@ -12,9 +12,12 @@ Un sous-agent d'un autre harnais est une commande lancée en ligne de commande, 
 
 - **Claude Code → Vibe** : `vibe -p --trust --auto-approve --max-price … --time-limit …` lancé par Bash depuis la session Claude ;
 - **Vibe → Claude Code** : `claude -p` lancé par l'outil shell de Vibe. Jamais `--bare`, qui ignore les hooks, les plugins et `CLAUDE.md` et ne reproduit donc pas l'usage réel ;
-- **Antigravity** : même principe avec sa ligne de commande.
+- **Antigravity** : non acquis. Le banc existant (`bancs/banc_contre_revue_antigravity.py`) tourne par `run_workflow` à l'intérieur d'une session Antigravity, pas en ligne de commande.
 
 À vérifier en phase 0 :
+- **lancement d'Antigravity sans interaction**, par une commande appelable depuis Claude Code ou Vibe. À défaut, les configurations qui l'appellent (M4, M5) inversent le sens : c'est la session Antigravity qui pilote, par `run_workflow`, et le contrat d'appel s'applique de son côté ;
+- **mesure Antigravity dans le total par story** : `mesurer_couts.py --antigravity` lit déjà ses sessions, il reste à les rattacher à l'identifiant de story comme pour Claude et Vibe ;
+- **quota Google** (offre Google AI Pro) : trois revues Carbon ont vidé le quota de 5 h en 2026-12, et une cellule `frugal-9-3` s'est arrêtée en route. Il faut relever le quota avant chaque série et plafonner le nombre d'essais Antigravity par fenêtre de 5 h. Un essai coupé par le quota est un incident de harnais, pas un échec du modèle ;
 - permissions : la commande de l'autre harnais doit être autorisée sans invite, sinon le headless échoue ;
 - délai maximal du shell de chaque harnais (600 s par défaut côté Vibe 3.2.3, constat du 2026-12-12 dans `scripts/installer_vibe.py`) face à un `dev-story` qui dure plus longtemps ;
 - quota d'abonnement Claude consommé par `claude -p`. Un quota hebdomadaire a déjà arrêté des cellules en 2026-12.
@@ -34,8 +37,8 @@ lancer_role.py --harnais {claude,vibe,antigravity} --role {dev-story,second-avis
 
 ## Mesure
 
-- **Coût par story, tous harnais** : somme de `mesurer_couts.py` (Claude) et `mesurer_couts.py --vibe`, regroupés par identifiant de story, orchestrateur compris, en équivalent API. La gratuité ou le forfait d'un abonnement est noté à part.
-- **Qualité** : celle de la spec 0.33.0 (fiches restées dans le livré, oracles, défauts medium+ certains en contre-revue). Le juge de contre-revue vient d'une **troisième famille** de modèles, ni Claude ni Mistral, par exemple Gemini via `bancs/banc_contre_revue_antigravity.py`, pour qu'aucun camp ne soit noté par son propre modèle.
+- **Coût par story, tous harnais** : somme de `mesurer_couts.py` (Claude), `--vibe` et `--antigravity`, regroupés par identifiant de story, orchestrateur compris, en équivalent API. La gratuité ou le forfait d'un abonnement est noté à part.
+- **Qualité** : celle de la spec 0.33.0 (fiches restées dans le livré, oracles, défauts medium+ certains en contre-revue). Le juge de contre-revue vient d'une **famille de modèles absente de la configuration jugée**, pour qu'aucun camp ne soit noté par son propre modèle. Le même juge note toutes les configurations d'une comparaison : pour R0, R1, M1 et M3 (Claude et Mistral), Gemini via `bancs/banc_contre_revue_antigravity.py` ; dès qu'une configuration contient Gemini (M4, M5), DeepSeek (`deepseek-v4-1-flash-1017`/high, via Vibe) pour toute la comparaison, ou GLM (`zai-glm-5-3`/high) si DeepSeek y figure.
 - **Fiabilité** : taux d'échec des appels entre harnais (rapport vide, délai dépassé, permission refusée), compté comme un coût et comme un disqualifiant au-delà d'un essai sur six.
 - **Durée** : temps de bout en bout par story, noté sans entrer dans la décision.
 
@@ -48,12 +51,14 @@ lancer_role.py --harnais {claude,vibe,antigravity} --role {dev-story,second-avis
 | M1 | Claude (Opus) | Vibe (grille 0.33.0) | Claude (Haiku) | Claude (Opus) | le poste le plus cher passe à Vibe ; Opus garde le protocole et la revue |
 | M2 | Vibe | Vibe | Vibe | Claude (Opus), stories à risque seulement | combler le « reviewer aveugle » Vibe sans payer Opus partout |
 | M3 | Claude (Opus) | Claude (Sonnet) | Vibe | Claude (Opus) | un second avis d'une autre famille rate d'autres défauts |
+| M4 | Claude (Opus) | Vibe (grille 0.33.0) | Claude (Haiku) | Antigravity : `gemini-4-carbon-medium` pour les stories à risque, Neon Medium (`inherit`) sinon | équivalent moins cher de M2 : Carbon a trouvé f02 et f03 de `usine-6-11` sur 2 essais sur 3 (≈ 2 $ par revue, niveau Fable 5.2), Neon 4 défauts sur 9 sur une story réelle (0,74 $) |
+| M5 | Vibe | Vibe | Antigravity (palier `flash` ou `flash_lite`) | Vibe | hypothèse de M3 sans Claude : un second avis Gemini repère d'autres défauts que la grille Vibe |
 
 ## Pilote
 
-M1 contre R0 et R1, sur 2 stories (`usine-6-12`, `frugal-9-3`) avec 3 essais chacune, et même juge. M2 et M3 ne sont joués que si M1 tient la règle de décision de la 0.33.0 (qualité équivalente, coût au plus 80 % de R0) ou si la 0.33.0 fait ressortir une faiblesse Vibe que M2 viserait.
+M1 contre R0 et R1, sur 2 stories (`usine-6-12`, `frugal-9-3`) avec 3 essais chacune, et même juge. M2 à M5 ne sont joués qu'ensuite, sur les mêmes stories et avec le même juge, dans deux cas : si M1 tient la règle de décision de la 0.33.0 (qualité équivalente, coût au plus 80 % de R0), ou si la 0.33.0 fait ressortir une faiblesse de Vibe que l'un d'eux vise. Exemple : un reviewer Vibe toujours « aveugle » ouvre M2 et M4, joués côte à côte pour départager Opus et Gemini sur ce rôle. M4 et M5 demandent en plus que les trois points Antigravity de la phase 0 soient réglés.
 
-Devis estimatif : R0 environ 8 $, R1 et M1 environ 6 $ chacun, contre-revues de troisième famille 6 à 12 $, soit **25 à 35 $**. Ce montant baisse si les essais R1 de la phase 2 de la 0.33.0 sont réutilisés (mêmes stories, même base). Plafond à fixer par Anaël.
+Devis estimatif : R0 environ 8 $, R1 et M1 environ 6 $ chacun, contre-revues de troisième famille 6 à 12 $, soit **25 à 35 $**. Ce montant baisse si les essais R1 de la phase 2 de la 0.33.0 sont réutilisés (mêmes stories, même base). Chaque configuration ajoutée ensuite coûte environ 6 à 10 $ (6 essais et leurs contre-revues). M4 coûte plus quand Carbon relit, à raison d'environ 2 $ par revue. Il faut aussi compter le quota Google : sur l'offre AI Pro, il limite le nombre d'essais par jour plus que le budget. Plafond à fixer par Anaël.
 
 ## Hors périmètre
 
