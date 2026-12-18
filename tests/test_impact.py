@@ -131,7 +131,12 @@ def test_parametres_modeles_vibe():
     assert petit < mc.impact("mistral-large-4-0", 1000)["energie_wh"]["max"] / 3
     assert mc.parametres("mistral-modele-pas-encore-la") == (1050, 1050, 52, 52)  # repli famille mistral
     assert mc.parametres("glm-modele-pas-encore-la") == (320, 753, 18, 40)  # repli famille glm
+    # Mistral 5 Flash et Nano ont leurs propres paramètres (poids ouverts relevés le 2026-12-17) : pas le repli Large 4
+    assert mc.parametres("mistral-5-0-flash") == (422.1, 422.1, 24.1, 24.1)
+    assert mc.parametres("mistral-5-0-nano") == (95.2, 95.2, 6.7, 6.7)
     assert mc.ttft("mistral-large-4-0") == 1.11
+    assert mc.ttft("mistral-5-0-flash") == 1.11  # pas de médiane publique au 2026-12-17 : repli famille mistral
+    assert mc.ttft("mistral-5-0-nano") == 1.11
     assert mc.ttft("zai-glm-5-3") == 0.5
     assert mc.ttft("zai-glm-5-3-flash-vibe-free") == 0.5  # préfixe zai-glm-5-3
     assert mc.ttft("deepseek-v4-1-flash-1017") == 0.5
