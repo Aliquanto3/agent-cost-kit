@@ -163,7 +163,7 @@ Contre-revue isolée flash : ≈ 0,065 $/run (pilote mesuré, 35 appels, pic 65 
 4. Catalogue Vibe : ids `mistral-5-0-flash` / `mistral-5-0-nano` confirmés, **aucun id `-vibe-free` Mistral 5** (point 1 du second avis soldé) ; variantes de nommage présentes (`mistral-5-flash`, `mistral-flash-5-0`, `mistral-nano-5-0`) qui retomberaient silencieusement sur le tarif famille — point ouvert, story dédiée « signal de repli prix ».
 5. q17 lookup : corrigé erroné, score ajusté à la main (20/20 pour les deux candidates).
 
-## Phase 2 indicative — lancée le 2026-12-18 04:41 (en cours)
+## Phase 2 indicative — lancée le 2026-12-18 04:41 (terminée, résultats ci-dessous)
 
 8 cellules (duels 1-4 × titulaire/candidate), story `usine-6-11` base `962ff545`, 1 essai par cellule, 4 workers parallèles. Harnais dans `%TEMP%\banc-m5` : `VIBE_HOME` jetable par cellule (config copiée, `active_model` forcé à `deepseek-v4-1-flash-1017` = titulaire orchestrateur de la grille, alias `banc-flash`/`banc-nano` ajoutés, TOML d'agents copiés) ; bascules : D1-C `cost-kit-dev`→flash/high, D2-C `cost-kit-review`→flash/high, D4-C `cost-kit-avis`→nano/high, D3 racine épinglée (`--model deepseek` titulaire / `--model banc-flash --thinking high` candidate). Chaîne headless `vibe -p --trust --auto-approve --max-price 4.0 --time-limit 10800`, spec de 57 lignes dans `spec-6-11.md`, SHA dev/livré écrits par la racine dans `shas.txt`, oracles indépendants (`uv sync` + `pytest`), contre-revues dédoublées (deepseek/high ; zai-glm-5-3/high pour le duel 3), mesure par `mesurer_couts.py --vibe` depuis la branche.
 
@@ -186,7 +186,7 @@ Incidents consignés : (1) D3-C rebase `--skip` par le reviewer, commits du dev 
 
 **Conclusion (1 essai par cellule — indications, pas preuves)** : aucune candidate ne surclasse un titulaire sur la qualité ; les titulaires sont conservés par défaut, **aucun reclassement de grille**. Pistes : rejouer les duels 3 et 4 avec harnais corrigé (consigne anti-rebase explicite, vérification du second-avis) ; un duel 1–2 à 3 essais ne se justifie que si l'on veut départager le −49/−71 % de coût contre l'écart de qualité observé (devis ~26–40 $, dans le plafond restant de ~44 $).
 
-## Phase 2 v2 — duels 3 et 4 rejoués le 2026-12-18 07:04 (en cours)
+## Phase 2 v2 — duels 3 et 4 rejoués le 2026-12-18 07:04 (terminée, résultats ci-dessous)
 
 Harnais corrigé après les incidents de la v1 : consigne de chaîne avec **interdictions formelles** (merge/rebase/cherry-pick/reset --hard, livré devant contenir les commits du dev, vérifiés par `git merge-base --is-ancestor`), **porte de vérification du second-avis** (rapport non vide, une relance si muet, relecture par la racine consignée sinon), interdiction rappelée dans le prompt du reviewer, et `config_name` explicités (`dev-story`/`second-avis`/`reviewer`, les alias `cost-kit-*` n'étant pas des config_name). Cellules D3-T/D3-C/D4-T/D4-C réinitialisées (anciens résultats v1 consignés ci-dessus ; les anciennes mesures de ces 4 cellules ont été supprimées avec leur dossier, les chiffres restent dans le tableau v1). Workers C et D relancés, 2 cellules chacun.
 
@@ -200,3 +200,12 @@ Anti-rebase OK 4/4 (`git merge-base --is-ancestor`), oracles verts (2838–2843 
 | 4 second-avis | glm-flash/high 0,062 $ vs nano/high 0,093 $ (×1,5 ; v1 ×4,4 — forte variance) | constats remontés : nano **3 Important réels corrigés** (paires fantômes « None », `statut_controle`, amendement AD-12) vs glm-flash **0 Important** (5 mineurs, aucun retenu) ; livré : 1 medium certain de chaque côté, défauts différents (D4-T : amendement AD-12 perdu ; D4-C : **f01 troncature muette exact**, 50 affichées sur 11 494) | **mitigée/positive pour nano**, à confirmer à 3 essais |
 
 f01 (troncature muette) reste présent dans les livrés (medium certain en D4-C) — cohérent avec la phase 1, la v1 et le banc 0.28.0 : aucun modèle testé ne le corrige spontanément.
+
+## Clôture du banc 0.32.0 (2026-12-18)
+
+- **Grille** : aucun reclassement. Tous les duels ont été joués à 1 essai par cellule sur une seule story : les résultats sont des indications, pas des preuves (règle des 3 essais de `bancs/README.md`).
+- **Indications à confirmer** : Flash orchestrateur favorable en v2 avec consigne explicite, après l'échec de la v1 ; Nano second-avis prometteur (3 Important réels contre 0), coût ×1,5 à ×4,4 selon l'essai. Les deux rôles sont repris en priorité par le banc rôle par rôle de la spec 0.33.0 (R5 et R2).
+- **`active_model` du poste** (déjà `mistral-5-0-flash`) : décision reportée à la fin du R5 de la 0.33.0.
+- **Cause de l'incident D3-C v1** : la consigne du reviewer (« rebase avant de juger ») ne disait rien des conflits, dans les trois harnais. Corrigée par la PR #96 (abandon sur conflit, `--skip` interdit, commits vérifiés après rebase).
+- **Mise en veille de la nuit du 2026-12-17** : les journaux n'ont pas été vérifiés. Les résultats de la phase 2 v1 sont à lire avec cette réserve ; la v2 a été jouée sans veille.
+- **Dépense totale** : 14,25 $ ≈ 13,3 €, sur un plafond de 50 €.
