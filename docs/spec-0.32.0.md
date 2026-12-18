@@ -189,3 +189,14 @@ Incidents consignés : (1) D3-C rebase `--skip` par le reviewer, commits du dev 
 ## Phase 2 v2 — duels 3 et 4 rejoués le 2026-12-18 07:04 (en cours)
 
 Harnais corrigé après les incidents de la v1 : consigne de chaîne avec **interdictions formelles** (merge/rebase/cherry-pick/reset --hard, livré devant contenir les commits du dev, vérifiés par `git merge-base --is-ancestor`), **porte de vérification du second-avis** (rapport non vide, une relance si muet, relecture par la racine consignée sinon), interdiction rappelée dans le prompt du reviewer, et `config_name` explicités (`dev-story`/`second-avis`/`reviewer`, les alias `cost-kit-*` n'étant pas des config_name). Cellules D3-T/D3-C/D4-T/D4-C réinitialisées (anciens résultats v1 consignés ci-dessus ; les anciennes mesures de ces 4 cellules ont été supprimées avec leur dossier, les chiffres restent dans le tableau v1). Workers C et D relancés, 2 cellules chacun.
+
+## Résultats — phase 2 v2 (duels 3-4 rejoués, 4 cellules terminées le 2026-12-18 09:17)
+
+Anti-rebase OK 4/4 (`git merge-base --is-ancestor`), oracles verts (2838–2843 passed), 0 incident de chaîne, second-avis audible dans les 4 cellules (la porte v2 a fonctionné). Coûts cellule : D3-T 1,35 $ / D3-C 1,59 $ · D4-T 0,79 $ / D4-C 1,10 $ — **v2 : 4,83 $ ; total banc 14,25 $ ≈ 13,3 €** (plafond 53,5 $).
+
+| Duel | Coût du rôle | Qualité (CR indépendante) | Indication v2 |
+|---|---|---|---|
+| 3 orchestrateur | racine deepseek/high 0,024 $ vs flash/high 0,015 $ (négligeables) | livré chaîne flash : **0 medium certain, « fusionnable oui »** ; livré chaîne deepseek : **1 medium certain** (`Path.cwd()` ignore `USINE_RACINE`, le score dépend du répertoire de lancement, preuve exécutée, « non fusionnable ») | **favorable à flash** sur cet essai — mais v1 avait montré le mode de défaillance inverse (rebase non empêché) avec une consigne plus faible : flash orchestrateur acceptable **avec consigne explicite**, robustesse à confirmer |
+| 4 second-avis | glm-flash/high 0,062 $ vs nano/high 0,093 $ (×1,5 ; v1 ×4,4 — forte variance) | constats remontés : nano **3 Important réels corrigés** (paires fantômes « None », `statut_controle`, amendement AD-12) vs glm-flash **0 Important** (5 mineurs, aucun retenu) ; livré : 1 medium certain de chaque côté, défauts différents (D4-T : amendement AD-12 perdu ; D4-C : **f01 troncature muette exact**, 50 affichées sur 11 494) | **mitigée/positive pour nano**, à confirmer à 3 essais |
+
+f01 (troncature muette) reste présent dans les livrés (medium certain en D4-C) — cohérent avec la phase 1, la v1 et le banc 0.28.0 : aucun modèle testé ne le corrige spontanément.
