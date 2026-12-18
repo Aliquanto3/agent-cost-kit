@@ -1,6 +1,6 @@
 # Spec 0.33.0 — Banc Vibe rôle par rôle : une grille modèle×effort tranchée
 
-Protocole rédigé le 2026-12-18, **en attente de validation d'Anaël avant tout run** (plafond compris). Répond à la demande du 2026-12-18 : obtenir des conclusions claires sur la combinaison modèle×effort à retenir pour chaque composant du kit sous Vibe. Prend la suite des bancs 0.28.0 (`docs/banc-vibe.md`) et 0.32.0 (`docs/spec-0.32.0.md`, PR #95), qui n'ont donné que des indications.
+Protocole rédigé le 2026-12-18 ; plafond et seuils acceptés par Anaël le 2026-12-18. Pré-requis avant tout run : PR #95 (tarifs Mistral 5) et PR #96 (consigne de rebase du reviewer) fusionnées. Répond à la demande du 2026-12-18 : obtenir des conclusions claires sur la combinaison modèle×effort à retenir pour chaque composant du kit sous Vibe. Prend la suite des bancs 0.28.0 (`docs/banc-vibe.md`) et 0.32.0 (`docs/spec-0.32.0.md`, PR #95), qui n'ont donné que des indications.
 
 ## Pourquoi les bancs précédents n'ont pas tranché
 
@@ -42,7 +42,8 @@ Aucun run de phase 1 tant qu'un point manque.
 2. **Harnais** (script de banc, pas la session) :
    - `VIBE_HOME` jetable par cellule, copié d'un gabarit unique ; seul l'alias du rôle testé change.
    - Clone jetable sans remote par essai ; empreinte (hash) des fichiers hors clone relevée avant et après chaque essai : toute écriture hors clone **invalide l'essai**.
-   - Interdictions formelles dans la consigne (merge, rebase, cherry-pick, reset --hard) et contrôle `git merge-base --is-ancestor` des commits attendus.
+   - Tests isolés (R1 à R4) : interdictions formelles dans la consigne (merge, rebase, cherry-pick, reset --hard) et contrôle `git merge-base --is-ancestor` des commits attendus.
+   - Tests en chaîne (R5, phase 2) : consigne réelle du kit, celle d'`agents/reviewer.md` après la PR #96 (rebase permis, abandon sur conflit, `--skip` interdit), sans interdiction propre au banc. Le harnais vérifie sur le contenu, car un rebase légitime change les SHA : aucun commit du dev ne doit manquer au livré (`git cherry <livré> <tête du dev>` sans ligne `+`, hors commits vides).
    - Rapport non vide exigé pour `second-avis` et `reviewer` ; un rapport vide compte comme **échec du modèle**, pas comme incident de harnais.
    - Poste maintenu éveillé pendant le banc ; heure de début et de fin de chaque essai prise par `date` ; un saut d'horloge invalide les essais en cours.
 3. **Corrigés** : q17 de `bancs/lookup.py` corrigé (constat 0.32.0) ; 20 questions ajoutées sur un second dépôt (`usine-migration-jira-demo`).
@@ -84,7 +85,7 @@ Corpus à fiches (`bancs/corpus.json`, `bancs/verite-terrain.json`) : `usine-6-1
 
 ### R5 — orchestrateur (chaîne complète, sous-agents fixés aux titulaires)
 
-- **Entrée** : `frugal-9-4` (une fiche, la plus courte), consigne de chaîne de la phase 2 v2 0.32.0.
+- **Entrée** : `frugal-9-4` (une fiche, la plus courte), consignes réelles du kit après la PR #96 (voir le pré-vol), et non la consigne anti-rebase propre à la phase 2 v2 0.32.0 : on mesure ce que le kit installe.
 - **Mesure** : grille de protocole (sous-agents attendus, second avis lu et transmis, pas de rebase/merge, pas d'écriture hors clone, fusion non faite, journal tenu), qualité du livré par une contre-revue, coût de la session principale.
 - **Cellules** : deepseek/high (titulaire), flash/high, glm-5-3/high. 3 × 3 essais = 9 chaînes.
 - **Disqualifiant** : un manquement de protocole qui perd du travail (commits abandonnés, fichier hors clone écrasé) sur un seul essai.
@@ -125,7 +126,7 @@ Références mesurées : contre-revue isolée flash ≈ 0,065 $ ; rôle `reviewe
 | Phase 2 | 12 chaînes + contre-revues | 12 à 16 $ |
 | **Total** | | **40 à 58 $** |
 
-Plafond proposé, **à valider par Anaël** : 55 € (≈ 59 $ au taux du 2026-12-17), alerte à 45 €. Dépassement prévu : réduire d'abord R5 à 2 cellules, puis la phase 2 à 2 essais ; jamais le pré-vol, les 3 essais de phase 1 ni les contre-revues.
+Plafond accepté par Anaël le 2026-12-18 (prompt de lancement Vibe) : **55 €** (≈ 59 $ au taux du 2026-12-17, à relever au devis de phase 0), alerte à **45 €**. Dépassement prévu : réduire d'abord R5 à 2 cellules, puis la phase 2 à 2 essais ; jamais le pré-vol, les 3 essais de phase 1 ni les contre-revues.
 
 ## Journal et écarts au protocole
 
