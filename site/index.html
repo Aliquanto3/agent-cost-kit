@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-cost-kit: cut the cost of agent-based development</title>
+<meta name="description" content="A Claude Code plugin that cuts the cost of agent-based development by 4 to 5 times, with the measurements behind every rule.">
+<link rel="canonical" href="https://aliquanto3.github.io/agent-cost-kit/">
+<style>
+:root{color-scheme:light dark;--fg:#1d2430;--bg:#fbfbf8;--mut:#566170;--acc:#0b5cad;--card:#f0f1ec;--line:#d9dbd3}
+@media (prefers-color-scheme:dark){:root{--fg:#e6e8eb;--bg:#16191e;--mut:#9aa3ae;--acc:#6db3ff;--card:#20242b;--line:#333943}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+h1{font-size:2rem;line-height:1.2;margin:0 0 .5rem}
+h2{font-size:1.35rem;margin:2.5rem 0 .75rem}
+h3{font-size:1.1rem;margin:0 0 .25rem}
+a{color:var(--acc)}
+.lead{font-size:1.15rem;color:var(--mut);margin:0 0 1.5rem}
+.stats{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));margin:1.5rem 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:.6rem;padding:.9rem 1rem}
+.stat strong{display:block;font-size:1.5rem;line-height:1.2}
+.stat span{color:var(--mut);font-size:.95rem}
+.rule{border-top:1px solid var(--line);padding:1rem 0}
+.rule .n{display:inline-block;min-width:1.7rem;color:var(--mut)}
+.big{font-weight:700;color:var(--acc)}
+dl{margin:.4rem 0 0}dt{font-weight:600;margin-top:.4rem}dd{margin:0;color:var(--mut)}
+pre,code{font:.92rem/1.5 ui-monospace,Consolas,Menlo,monospace}
+pre{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.8rem 1rem;overflow-x:auto}
+footer{margin-top:3rem;color:var(--mut);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>agent-cost-kit</h1>
+<p class="lead">A Claude Code plugin for agent-based development at a fraction of the cost, without losing review quality. Every figure comes from measurements on 109 stories and about $1,850 of API-equivalent spend.</p>
+
+<div class="stats">
+<div class="stat"><strong>4 to 5 times</strong><span>cheaper: the median story of a night run went from $16.57 to about $4, orchestration included ($2.36 without it)</span></div>
+<div class="stat"><strong>36 to 47 %</strong><span>of a story goes to an agent that spawns agents</span></div>
+<div class="stat"><strong>28 to 30 %</strong><span>extra for a one-hour subagent cache</span></div>
+</div>
+
+<p>The kit ships Sonnet for coding, a Haiku second opinion, an Opus reviewer and a Haiku lookup agent, plus scripts that read your local transcripts to show where the money goes. The detailed documentation is in French; the <a href="https://github.com/Aliquanto3/agent-cost-kit#readme">README</a> is in English and links to every measurement.</p>
+
+<h2>The five rules that matter</h2>
+
+<section class="rule">
+<h3><span class="n">1.</span>No agent that spawns agents</h3>
+<p><span class="big">36 to 47 %</span> of a story is the middle agent that relaunches the others.</p>
+<dl>
+<dt>What to do</dt><dd>Forbid nesting: an agent never starts another agent; the main session calls each step and waits for it.</dd>
+<dt>How to check with the kit</dt><dd>Run <code>/agent-cost-kit:mesurer-couts</code> and read the cost per agent; or compare two sessions with <code>scripts/comparer_sessions.py</code>, which lists the subagents of each session on their own lines.</dd>
+</dl>
+</section>
+
+<section class="rule">
+<h3><span class="n">2.</span>Keep the subagent cache at five minutes</h3>
+<p>A one-hour cache costs <span class="big">28 to 30 %</span> more, and 78 to 86 % of subagents never let the cache expire.</p>
+<dl>
+<dt>What to do</dt><dd>Do not switch subagents to the one-hour cache by reflex; do it only if your agents often wait more than five minutes.</dd>
+<dt>How to check with the kit</dt><dd><code>/agent-cost-kit:mesurer-couts</code> counts cache expirations per agent and says whether the longer cache would pay off; <code>comparer_sessions.py</code> shows the cache-write gap by token type.</dd>
+</dl>
+</section>
+
+<section class="rule">
+<h3><span class="n">3.</span>Count calls and context read</h3>
+<p>The cache is about <span class="big">80 %</span> of the cost. On Opus, a story costs <span class="big">0.31 to 0.36 $</span> per million of "peak context times calls".</p>
+<dl>
+<dt>What to do</dt><dd>Steer by the number of calls and by the context each call re-reads, not by the number of output tokens.</dd>
+<dt>How to check with the kit</dt><dd><code>comparer_sessions.py</code> prints calls, peak context and the "peak x calls" indicator for each session; the live <code>couts-session</code> band shows the running cost above the prompt.</dd>
+</dl>
+</section>
+
+<section class="rule">
+<h3><span class="n">4.</span>Cut the fixed context</h3>
+<p>Switching off the claude.ai skills removes <span class="big">8.4 k</span> tokens from the first call of every agent.</p>
+<dl>
+<dt>What to do</dt><dd>Turn off skills, tools and instructions that an agent type never uses; <code>/cost-kit-install</code> applies the main setting after a preview.</dd>
+<dt>How to check with the kit</dt><dd><code>scripts/contexte_fixe.py</code> reports the fixed context each agent type reads on its first call, over a period you choose.</dd>
+</dl>
+</section>
+
+<section class="rule">
+<h3><span class="n">5.</span>Sonnet to code, Opus to review, Haiku for the second opinion</h3>
+<p>On a night of 5 stories: <span class="big">$2.36</span> per story at the median, against <span class="big">$16.57</span> with the old setup.</p>
+<dl>
+<dt>What to do</dt><dd>Route each role to the cheapest model that does it well: <code>dev-story</code> on Sonnet, <code>second-avis</code> on Haiku, <code>reviewer</code> on Opus. No single reviewer finds everything, so never skip the second opinion.</dd>
+<dt>How to check with the kit</dt><dd>Measure your starting point with <code>/agent-cost-kit:mesurer-couts</code>, then again after the change; the benchmarks in <code>bancs/</code> redo the comparison when a new model ships.</dd>
+</dl>
+</section>
+
+<h2>Install</h2>
+<pre>/plugin marketplace add Aliquanto3/agent-cost-kit
+/plugin install agent-cost-kit@agent-cost-kit
+/cost-kit-install</pre>
+<p><code>/cost-kit-install</code> applies the savings settings after a preview and with your consent, then prepares the current project. For the live cost band above the prompt, add <code>/plugin install couts-session@agent-cost-kit</code>.</p>
+
+<h2>Learn more</h2>
+<p>
+<a href="https://github.com/Aliquanto3/agent-cost-kit">Repository</a> ·
+<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md">Measurements</a> (French) ·
+<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/genese.md">Where the kit comes from</a> (French) ·
+<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/installation.md">Installation</a> (French)
+</p>
+
+<footer>MIT licence. The kit compares effort, not quality: for quality, see the benchmarks in the repository.</footer>
+</main>
+</body>
+</html>

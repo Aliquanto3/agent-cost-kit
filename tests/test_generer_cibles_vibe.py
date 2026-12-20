@@ -268,7 +268,7 @@ def test_ci_verifie_les_deux_cibles():
 
 
 def test_readme_section_cibles_generees():
-    lignes = _lire(RACINE / "README.md").splitlines()
+    lignes = _lire(RACINE / "README.fr.md").splitlines()
     debut = lignes.index("## Cibles générées")
     fin = next(i for i in range(debut + 1, len(lignes)) if lignes[i].startswith("## "))
     section = "\n".join(lignes[debut:fin])

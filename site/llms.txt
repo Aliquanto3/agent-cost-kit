@@ -1,0 +1,23 @@
+# agent-cost-kit
+
+> A Claude Code plugin that cuts the cost of agent-based development by 4 to 5 times without losing review quality, based on measurements of 109 stories (about $1,850 of API-equivalent spend). Also covers Mistral Vibe, Google Antigravity, OpenAI Codex and OpenCode sessions for measurement.
+
+What it ships: four agents (dev-story on Sonnet, second-avis on Haiku, reviewer on Opus, lookup on Haiku), a live cost band (couts-session mod), scripts that read local transcripts to measure cost per agent and story, compare sessions and report fixed context, and a monthly token report. Detailed documentation is in French; the README is in English.
+
+## Pages
+
+- [README (English)](https://github.com/Aliquanto3/agent-cost-kit/blob/master/README.md): overview, install, the five rules.
+- [README (French)](https://github.com/Aliquanto3/agent-cost-kit/blob/master/README.fr.md): same, in French.
+- [Measurements (French)](https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md): corpus and figures behind each rule.
+- [Origin and tests (French)](https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/genese.md): starting bill, review of 47 repositories, 20 practical tests.
+- [Installation (French)](https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/installation.md)
+
+## Install
+
+/plugin marketplace add Aliquanto3/agent-cost-kit
+/plugin install agent-cost-kit@agent-cost-kit
+/cost-kit-install
+
+## Licence
+
+MIT.

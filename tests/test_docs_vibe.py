@@ -32,7 +32,8 @@ def test_installation_section_vibe_cite_installateur_et_chemins():
 
 
 def test_readme_nomme_les_huit_skills_et_renvoie_au_banc():
-    texte = lire("README.md")
+    # Le README français (README.fr.md) porte le détail Vibe ; README.md est la vitrine anglaise.
+    texte = lire("README.fr.md")
     for skill in SKILLS:
         assert skill in texte, f"skill {skill} absente du README"
     assert "docs/installation.md#mistral-vibe" in texte, "renvoi à docs/installation.md#mistral-vibe absent du README"
@@ -80,10 +81,10 @@ def test_tableau_skills_installation_sans_ligne_vide():
 def test_lignes_vibe_du_readme_dans_le_tableau_existant():
     # Garde-fou revue passe 1 : les rangées Vibe du README doivent faire partie du
     # tableau « Ce que vous obtenez », pas être insérées hors tableau par une ligne vide.
-    lignes = lire("README.md").splitlines()
+    lignes = lire("README.fr.md").splitlines()
     i = lignes.index("| Quoi | Pour quoi faire |")
     bloc = bloc_table(lignes, i)
-    assert len(bloc) == 15, f"tableau « Ce que vous obtenez » cassé : {len(bloc)} lignes au lieu de 15 (en-tête + séparateur + 13 rangées)"
+    assert len(bloc) == 17, f"tableau « Ce que vous obtenez » cassé : {len(bloc)} lignes au lieu de 17 (en-tête + séparateur + 15 rangées)"
     for marqueur in ("| 5 agents Mistral Vibe", "| 9 skills du plugin Vibe"):
         assert any(l.startswith(marqueur) for l in bloc), f"{marqueur!r} sorti du tableau du README"
 
