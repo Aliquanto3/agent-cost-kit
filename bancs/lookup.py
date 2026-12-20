@@ -28,6 +28,39 @@ from collections import Counter
 from pathlib import Path
 
 
+def usages_reels(depot: Path, rel: str, nom: str, src: str) -> list[str]:
+    """Fichiers de ``src/`` (hors ``rel``) où ``nom`` est un vrai usage AST.
+
+    ``git grep -l -w`` seul compte les docstrings et commentaires (constat 0.32.0, q17 :
+    « barre » n'apparaissait dans bilan_i18n.py que dans une docstring) : on ne garde que
+    les fichiers où le symbole apparaît comme Name, attribut, argument nommé ou import.
+    """
+    trouves = subprocess.run(["git", "-C", str(depot), "grep", "-l", "-w", nom, "--", src],
+                             capture_output=True, text=True, check=False).stdout.split()
+    reels = []
+    for f in sorted(set(trouves) - {rel}):
+        try:
+            arbre = ast.parse((depot / f).read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for n in ast.walk(arbre):
+            if isinstance(n, ast.Name) and n.id == nom:
+                reels.append(f)
+                break
+            if isinstance(n, ast.Attribute) and n.attr == nom:
+                reels.append(f)
+                break
+            if isinstance(n, ast.keyword) and n.arg == nom:
+                reels.append(f)
+                break
+            if isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+                a.name == nom or a.name.endswith("." + nom) for a in n.names
+            ):
+                reels.append(f)
+                break
+    return reels
+
+
 def generer(depot: Path, src: str, out: Path) -> None:
     random.seed(7)
     defs, consts = [], []
@@ -63,8 +96,7 @@ def generer(depot: Path, src: str, out: Path) -> None:
     for nom, rel, _, _ in defs:
         if sum(q["type"] == "usages" for q in questions) == 6:
             break
-        trouves = subprocess.run(["git", "-C", str(depot), "grep", "-l", "-w", nom, "--", src], capture_output=True, text=True, check=False).stdout.split()
-        usages = sorted(set(trouves) - {rel})
+        usages = usages_reels(depot, rel, nom, src)
         if 1 <= len(usages) <= 3:
             questions.append(
                 {"q": f"Quels fichiers de `{src}/` (hors celui qui la définit) utilisent `{nom}` ? Donne la liste complète des chemins.",
