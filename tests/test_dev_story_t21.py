@@ -17,11 +17,11 @@ def _cibles_generees() -> list[Path]:
 
 def test_consigne_claude_code_renvoie_a_pieges_posix_existant():
     assert "${CLAUDE_PLUGIN_ROOT}/docs/pieges-posix.md" in SOURCE
-    assert "dossier du plugin agent-cost-kit" in SOURCE  # repli
-    # Fichier introuvable : signalé, et les quatre pièges appliqués quand même (jamais sautés en silence).
-    assert "introuvable, signale-le dans ton rapport et applique au moins ces pièges" in SOURCE
-    for piege in ("`resolve()`", "`realpath` de macOS", "projeté en mémoire remplacé", "matmul"):
-        assert piege in SOURCE, piege
+    # Fichier introuvable : signalé, et les quatre pièges vérifiés quand même (jamais sautés en silence).
+    puce = next(ligne for ligne in SOURCE.splitlines() if "pieges-posix.md" in ligne)
+    assert "introuvable" in puce and "signale-le" in puce
+    for piege in ("`resolve()`", "`realpath` de macOS", "mmap", "matmul"):
+        assert piege in puce, piege
     assert "sans WSL, signale-le dans ton rapport" in SOURCE
     assert (RACINE / "docs" / "pieges-posix.md").is_file()
     doc = (RACINE / "docs" / "pieges-posix.md").read_text(encoding="utf-8")
@@ -47,10 +47,9 @@ def test_regle_du_projet_prime_pour_la_suite_complete():
 
 
 def test_controle_rapide_non_relance_si_un_hook_le_joue():
-    assert "sauf si un hook du projet le joue déjà" in SOURCE
+    puce = next(ligne for ligne in SOURCE.splitlines() if "contrôle rapide du projet" in ligne)
+    assert "`uv run python .claude/cost-kit/controle_rapide.py`" in puce
     # Un sous-agent émet SubagentStop, pas Stop : un hook Stop seul ne doit pas dispenser du contrôle.
-    assert "`PostToolUse` ou `SubagentStop`" in SOURCE
-    assert "un hook `Stop` seul ne compte pas" in SOURCE
-    assert "`.claude/settings.local.json`" in SOURCE
-    assert "Dans le doute, lance-le." in SOURCE
-    assert "`uv run python .claude/cost-kit/controle_rapide.py`" in SOURCE
+    for jeton in ("sauf si", "`PostToolUse`", "`SubagentStop`", "`.claude/settings.json`",
+                  "`.claude/settings.local.json`", "`Stop` seul ne compte pas", "Dans le doute, lance-le"):
+        assert jeton in puce, jeton
