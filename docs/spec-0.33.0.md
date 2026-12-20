@@ -132,6 +132,76 @@ Plafond accepté par Anaël le 2026-12-18 (prompt de lancement Vibe) : **55 €*
 
 Chaque essai écrit une ligne dans `bancs/resultats/0.33.0/journal.csv` : date et heure (`date`), rôle, cellule, story, essai, rc, coût, incident. Les écarts au protocole sont consignés dans la section du même nom de `docs/banc-vibe.md` le jour des runs. Toute modification d'oracle, de seuil ou de corpus après le premier run de phase 1 invalide le banc.
 
+## Résultats — phase 1 (runs 2026-12-18 → 2026-12-20)
+
+355 essais (75 R1 + 75 R2 + 24 R3 + 160 R4 + 9 R5 + 10 R1-prep + 2 témoins). Dépense : **83,47 $ (78,01 €)**, plafond relevé en cours de run à 85 $ (écarts 20). Écarts au protocole : 31 points consignés dans `docs/banc-vibe.md`. Dépouillements détaillés : `_hors-depot/banc-0.33.0/dep_r{1,3,4}-final.md`, `r2-depouillement.md`.
+
+### Résultats — R1 (reviewer, 75 revues)
+
+| cellule | fiches corrigées | oracles verts | constats méd+ faux | disqualifiant | coût |
+|---|---|---|---|---|---|
+| ds-high | 5/32* | 15/15 | 0 | 3 stories/5 | 2,23 $ |
+| flash-high | 5/39 | 15/15 | 0 | 4/5 | 1,85 $ |
+| glm-high | 4/39 | 15/15 | 1 | 4/5 | 6,45 $ |
+| large4-high (titulaire) | 7/39 | 14/15 | 0 | 4/5 | 4,04 $ |
+| large4-med | 4/39 | 15/15 | 0 | 4/5 | 2,94 $ |
+
+\* dénominateur réduit : 2 verifs de juge vides (écart 30). f08 exclue (écart 19).
+
+- **Le disqualifiant « reviewer aveugle » frappe les 5 cellules** : sur usine-6-11, usine-6-12 et frugal-9-3, chaque cellule laisse ≥ 2 fiches présentes et jamais signalées sur ≥ 2 essais/3 (dépouillement sémantique en aveugle par 5 sous-agents). Seule frugal-9-4 (f13) est vue et corrigée par tous ; f06 n'est corrigée que par ds-high. **Aucun modèle ne détecte les défauts seedés au-delà de la fiche « facile » — l'aveuglement est uniforme, la comparaison ne départage pas.**
+- Constats faux medium+ : 1 sur 75 essais (glm-high usine-6-13 e3) — pas différenciant. 1 session coupée au time_limit (écart 28), 1 oracle rouge (large4-high frugal-9-4 e1).
+- **Décision : le titulaire large4/high reste (élimination générale)** — indicatif. Piste pour la 0.34.0 : le reviewer ne voit pas les défauts d'intégration silencieux (troncature, observabilité) même quand il corrige ceux de son second avis.
+
+### Résultats — R2 (second-avis, 75 avis)
+
+Mesure sémantique en aveugle (écart 21). Rappel (fiches signalées / 36 applicables) : **nano-high 8, nano-low 7**, flash-low 5, glmflash-low 2, glmflash-high (titulaire) 2. Constats medium+ débattus : nano-low 12, nano-high 2. Échecs : aucun au seuil. Coûts : glmflash-low 0,25 $, nano-low 0,33 $, nano-high 0,48 $, flash-low 0,61 $, titulaire 0,64 $ (15 essais).
+
+- **Lettre de la règle : nano-low retenu** (équivalent au meilleur à 2 fiches près, 52 % du coût du titulaire). Nano-high est aussi nettement meilleure que le titulaire (8 vs 2) et moins chère (76 %), avec les constats les plus propres (2 débattus vs 12).
+- **ARBITRAGE ANAËL : nano-low (lettre) ou nano-high (qualité)** — la clause « constats faux égaux ou moindres » ne s'attache à la spec qu'à « nettement meilleure », pas à l'équivalence.
+
+### Résultats — R3 (dev-story / dev-story-fort, 24 développements, 48 contre-revues)
+
+| cellule | défauts méd+ certains (/6) | oracles verts | coût |
+|---|---|---|---|
+| large4-high (fort, titulaire) | **7** | 6/6 | 6,66 $ |
+| flash-high | 9 | 4/6* | 2,71 $ |
+| glm-high | 14 | 5/6* | 15,30 $ |
+| large4-med (titulaire) | 15 | 6/6 | 4,42 $ |
+
+\* 3 oracles non concluants (écart 29 : 1 test chacun, à dépendance Ollama/timing, clones détruits).
+
+- Fiches réintroduites identiques sur les 4 cellules (f01/f03/f12 partout, f02/f11 jamais) : les 12 développements tombent dans les mêmes pièges.
+- **dev-story-fort : large4/high confirmé** (7 défauts, la meilleure qualité, devant flash-high).
+- **dev-story : deux lectures de la règle** — (a) stricte (oracles non concluants = porte non passée) : flash-high et glm-high éliminées, large4-high nettement meilleure (7 vs 15) mais à +51 % de coût (> +25 %) → **le titulaire large4/medium reste** ; (b) neutre (non-concluants ≠ échec) : flash-high nettement meilleure que le titulaire (9 vs 15) et moins chère (61 %) → **flash/high retenu**. **ARBITRAGE ANAËL : lecture (a) ou (b)**.
+- glm-5-3/high dominé sur ce rôle : le plus cher (15,30 $) et 14 défauts.
+
+### Résultats — R4 (lookup, 160 réponses)
+
+Après relecture manuelle (écart 31, deux clés kit corrigées — homonymes comptés par le filtre AST) : **ds-low 38/40, nano-low 38/40**, flash-low 37/40, glmflash-low (titulaire) 37/40. Coût : 0,41 $ pour les 160 essais (indifférenciant).
+
+- Toutes équivalentes (à 2 près) ; **le titulaire glm-flash/low reste** — indicatif. ds et nano seuls robustes aux homonymes du jeu kit.
+
+### Résultats — R5 (orchestrateur, 9 chaînes)
+
+- **Protocole tenu 9/9** (journal des SHA, second avis lu et transmis, pas de merge, empreinte hors clone intacte). Oracles 8/9 (écart 23 : flake TEMP documenté, preuve par le juge CR).
+- Qualité du livré (défauts méd+ certains par chaîne) : ds-high 1/1/0, flash-high 0/1/1, glm-high 0/1/2 — comparable ; le titulaire deepseek/high tient la chaîne.
+- **Décision : l'orchestrateur (deepseek/high) reste** ; le protocole de chaîne est fiable sous Vibe à 3 essais près de zéro manquement.
+
+### Bilan phase 1 et proposition de GRILLE (NON APPLIQUÉE)
+
+| rôle | titulaire | proposition | statut |
+|---|---|---|---|
+| cost-kit-review | large4/high | **inchangé** (disqualifiant général) | indicatif |
+| cost-kit-avis | glm-flash/high | **nano-low** (lettre) ou **nano-high** (qualité) | **arbitrage Anaël** |
+| cost-kit-dev | large4/medium | **inchangé** (lecture stricte) ou **flash/high** (lecture neutre) | **arbitrage Anaël** |
+| cost-kit-dev-fort | large4/high | **confirmé** | indicatif |
+| cost-kit-lookup | glm-flash/low | **inchangé** | indicatif |
+| orchestrateur (active_model) | deepseek/high | **inchangé** | indicatif |
+
+- **Phase 2 (12 chaînes) : déclenchée** — R2 change au moins un rôle dès que l'arbitrage nano-low/nano-high est tranché. Elle confirme ou infirme les décisions `indicatif`.
+- **Décisions réservées à Anaël** (en gras ci-dessus) : arbitrage R2 ; arbitrage R3 ; validation des 13 fiches de `verite-terrain.json` (toutes `validation=null` — les taux publiés n'en dépendent pas, ils comparent des cellules) ; application de la GRILLE après phase 2 uniquement ; lancement de la spec 0.34.0 multi-harnais.
+- Piste d'économie repérée : le rôle lookup coûte ~0,003 $/essai — aucun réglage à toucher ; en revanche glm-5-3/high coûte 2-6× ses concurrents sur reviewer/dev-story sans contrepartie de qualité, et le Banc n'a trouvé aucun gisement d'économie de contexte côté harnais (sessions archivées).
+
 ## Hors périmètre
 
 - Aucun run avant validation de la spec et du plafond.
