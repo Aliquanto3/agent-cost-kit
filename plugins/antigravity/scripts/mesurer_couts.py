@@ -1712,6 +1712,32 @@ ENTETES_AGENTS = [
 ] + [f"{g}_{b}" for g in GRANDEURS for b in ("min", "max")]
 
 
+ENTETES_BRANCHES = ["session", "agent", "branche"]
+
+
+def branche_agent(chemin: Path) -> str:
+    """Branche git de l'agent : ``gitBranch`` de la première entrée de sa transcription qui le porte.
+
+    Vide si le champ est absent, vaut ``HEAD`` (tête détachée) ou si le fichier n'est pas une transcription
+    JSONL lisible (sessions Vibe, Antigravity).
+    """
+    if chemin.suffix != ".jsonl" or not chemin.is_file():
+        return ""
+    try:
+        with chemin.open(encoding="utf-8") as f:
+            for ligne in f:  # arrêt à la première entrée qui porte le champ, sans lire tout le fichier
+                try:
+                    entree = json.loads(ligne)
+                except ValueError:
+                    continue
+                if isinstance(entree, dict) and entree.get("gitBranch"):
+                    branche = str(entree["gitBranch"])
+                    return "" if branche == "HEAD" else branche
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return ""
+
+
 LIGNE_COMPARAISON = (
     "Compare le coût, pas la qualité ; les deux périodes n'ont pas forcément des stories de même taille."
 )
@@ -1958,7 +1984,9 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     non_chiffres_total = {"appels": 0, "entree": 0, "lu": 0, "sortie": 0, "tokens": 0, "modeles": set()}
     agent_filtre = options.agent.lower() if options.agent else None
     premiers_ts: dict[tuple[str, str], str] = {}
+    chemins_agents: dict[tuple[str, str], Path] = {}
     for session, ident, chemin, meta, liste, tous in retenus:
+        chemins_agents[(session[:8], ident[-8:])] = chemin
         description = str(meta.get("description", ""))
         c = couts(tous, {a["id"] for a in liste})
         imp = impact_appels(liste, options.mix, options.methode)
@@ -2028,6 +2056,12 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
         writer = csv.DictWriter(f, fieldnames=ENTETES_AGENTS)
         writer.writeheader()
         writer.writerows(lignes_retenues)
+    with (options.out / "branches.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(ENTETES_BRANCHES)
+        for l in lignes_retenues:
+            chemin = chemins_agents.get((l["session"], l["agent"]))
+            writer.writerow([l["session"], l["agent"], branche_agent(chemin) if chemin else ""])
 
     index = {(l["session"], l["agent"]): l for l in lignes}
     # Parent dont tous les appels sont rattachés à une autre session (dédoublonnage) : on le cherche là.
