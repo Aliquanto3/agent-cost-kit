@@ -36,6 +36,33 @@ Le rapport liste au plus 10 capacités chargées « sans usage observé », clas
 
 **Conversion caractères vers tokens.** On calibre par différence : quand une liste de skills ou d'outils arrive seule entre deux appels consécutifs (ni message de l'utilisateur, ni autre attachement connu, ni résultat d'outil ou attachement inconnu pesant plus de 10 % de sa taille), la hausse de la taille du prompt, moins la sortie du premier appel, donne ses tokens. Mesure du 2026-12-20 sur les transcriptions de ce poste : **2,4 caractères par token** (médiane 2,36 sur 30 cas, écart interquartile 2,24 à 2,45, Claude Code 2.1.282 à 2.1.296 ; presque tous les cas sont des listes de skills, en français). Sans cas de calibration dans la période, chaque partie s'affiche en fourchette de 2,2 à 4,0 caractères par token (décision du run du 2026-12-20 : le bas suit la mesure ci-dessus, le haut le prompt système anglais, plus proche de 3,5 à 4), et le reste est borné des deux côtés ; si le bas du reste est négatif, le rapport affiche « ≤ » sa borne haute, ramenée à 0 si elle est elle-même négative (jamais un nombre négatif). Le ratio de 2,2 de `--car-par-token` vaut pour la sortie, pas pour ce texte.
 
+### Outils des sous-agents : proposer, appliquer, annuler
+
+Chaque outil de la liste `tools:` d'un agent ajoute son schéma au contexte fixe de chaque appel. Trois options, exclusives, en font un audit réversible :
+
+- `--proposer` : pour chaque type de sous-agent observé sur la période (`agentType` du fichier `agent-<id>.meta.json` ; sans ce fichier, l'agent est « introuvable » et rien n'est proposé), les outils de sa liste `tools:` qu'il n'a jamais appelés sur **au moins 10 exécutions**. Sous 10 : « pas assez d'exécutions, n = k ». Sorties `outils-agents.md` et `outils-agents.json` dans `--out` seulement. Le rapport dit « aucun usage observé », jamais « inutile ».
+- `--appliquer AGENT` : affiche le diff de la ligne `tools:` (aperçu, rien d'écrit) ; avec `--oui`, l'écrit.
+- `--annuler AGENT` : rend le fichier dans son état d'origine, à l'octet, et retire l'agent du journal. Refus si le fichier a été modifié depuis l'application ; `--forcer` restaure quand même, après avoir sauvegardé la version modifiée (ou recrée un fichier disparu). `--annuler` ne lit pas les transcriptions.
+
+**Origine de l'agent.** **Projet** si un `.claude/agents/*.md` du dépôt a ce `name:` (il prime, comme dans Claude Code) ; sinon **utilisateur** (`~/.claude/agents/`, ou `--accueil DOSSIER`) ; sinon **plugin** si l'identifiant s'écrit `<plugin>:<agent>` ; sinon **introuvable**. Un agent de plugin, dont ceux du kit, reçoit une proposition seule (liste resserrée, gain), jamais d'écriture : une copie dans `.claude/agents/` créerait un agent distinct et ne remplacerait pas `<plugin>:<agent>` (doc officielle des sous-agents et des plugins, relevée le 2026-12-20). Pour un agent du kit, ouvrir une issue.
+
+**Garde-fous.** `Read` n'est jamais retiré. Un outil nommé dans la consigne de l'agent (mot entier) est gardé. Un agent sans ligne `tools:` hérite de tous les outils : il n'est pas modifié. Seule une ligne `tools:` du front matter, en chaîne à virgules ou en liste `[a, b]`, est réécrite ; une liste en bloc (`- Bash`), une entrée avec parenthèses (`Bash(git:*)`) ou un front matter illisible donnent une proposition seule. Le fichier est lu et écrit en octets : BOM, fins de ligne et séparateurs restent ; seule la valeur de `tools:` change.
+
+**Sauvegarde et journal.** Avant toute écriture, l'état d'origine est copié dans `.claude/cost-kit/sauvegardes/` du projet (agent utilisateur : `~/.claude/cost-kit/sauvegardes/`), sous `<agent>-AAAAMMJJ-HHMMSS[-N].md`, sans jamais écraser une sauvegarde. `journal.json`, à côté, garde par fichier d'agent la sauvegarde d'origine et l'empreinte SHA-256 du fichier écrit. Ordre : sauvegarde, journal, puis fichier, chacun écrit par un temporaire et `os.replace`. Un agent déjà resserré n'est pas resserré de nouveau : `--appliquer` refuse et demande `--annuler` d'abord, si bien que `--annuler` rend toujours l'état d'origine.
+
+**Gain estimé.** Les transcriptions ne donnent pas le poids d'un outil. Le gain multiplie un ordre de grandeur **non mesuré** de la taille de chaque schéma (table `TAILLE_SCHEMA_TOKENS` du script, de 150-400 tokens pour `Glob` à 1 500-4 000 pour `Bash`) par les appels de l'agent sur la période, au prix de lecture du cache, ramené à 30 jours. Il s'affiche en fourchette, marqué « estimation ».
+
+**Codes de sortie.** 0 succès ; 1 aucune transcription (`--proposer`, `--appliquer`) ; 2 refus, raison sur la sortie d'erreur : agent de plugin ou introuvable, moins de 10 exécutions, rien à retirer, déjà resserré, format non pris en charge, journal absent (« rien à annuler ») ou illisible, fichier modifié ou disparu sans `--forcer`.
+
+**Risque résiduel accepté.** Un outil utile mais rare, ou appelé sans être nommé dans la consigne (`Bash` pour `git`), peut être proposé au retrait. D'où l'aperçu par défaut, le seuil de 10 exécutions, la mention « aucun usage observé » et `--annuler`.
+
+```bash
+uv run --no-project python scripts/contexte_fixe.py --projet . --proposer
+uv run --no-project python scripts/contexte_fixe.py --projet . --appliquer lecteur        # aperçu
+uv run --no-project python scripts/contexte_fixe.py --projet . --appliquer lecteur --oui  # écrit
+uv run --no-project python scripts/contexte_fixe.py --projet . --annuler lecteur
+```
+
 ## Comparer des sessions côte à côte
 
 `scripts/comparer_sessions.py` met deux à quatre sessions Claude Code côte à côte (même consigne sur deux modèles, kit contre sans kit) et dit d'où vient l'écart de coût. Il lit les mêmes transcriptions que `mesurer_couts.py` et en réutilise `appels`, `dedoublonner` et `tarif_appel` : aucun prix n'est recalculé. Options : `--session` (un préfixe, à répéter de 2 à 4 fois), `--projet`, `--racine`, `--out`. Sous-agents toujours inclus. Sorties : `comparer-sessions.md` et `comparer-sessions.json` dans `mesures-couts/`.
