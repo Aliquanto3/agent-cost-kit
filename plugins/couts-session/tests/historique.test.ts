@@ -3,7 +3,8 @@ import type { Engine } from 'claude-code/testing'
 import type { AgentInfo, On } from 'claude-code'
 
 import type { Cumul } from '../types'
-import { analyser, nomDossierProjet } from '../hooks/historique'
+import { analyser, nomDossierProjet, retrancher } from '../hooks/historique'
+import type { Historique } from '../hooks/historique'
 import { tete } from '../hooks/rendu'
 import { agent } from './doubles'
 
@@ -46,6 +47,15 @@ describe('analyser', () => {
       },
     })
     expect(analyser(l, fenetre, new Set())['claude-opus-5-5']).toEqual({ input: 2, output: 5, cacheRead: 0, cacheWrite: 100, cacheWrite1h: 40 })
+  })
+
+  test('retrancher un tour sans part 1 h : pas de part 1 h orpheline', () => {
+    const h: Historique = {
+      modeles: { 'claude-opus-5-5': { input: 2, output: 5, cacheRead: 0, cacheWrite: 100, cacheWrite1h: 40 } },
+      agents: {}, tours: 1, partielle: false, jusqua: MAINTENANT,
+    }
+    retrancher(h, 'claude-opus-5-5', { input: 2, output: 5, cacheRead: 0, cacheWrite: 100 })
+    expect(h.modeles['claude-opus-5-5']).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
   })
 
   test('id recopié par une session reprise : compté une fois sur plusieurs textes', () => {

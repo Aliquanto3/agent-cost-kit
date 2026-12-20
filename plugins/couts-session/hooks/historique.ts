@@ -86,12 +86,15 @@ function sommer(a: ParModele, b: ParModele): ParModele {
 
 function moins(a: Compteurs, b: Compteurs): Compteurs {
   const m = (x: number, y: number) => Math.max(0, x - y)
-  const h = m(a.cacheWrite1h ?? 0, b.cacheWrite1h ?? 0)
+  const ecrit = m(a.cacheWrite, b.cacheWrite)
+  // Un tour en direct sans part 1 h retranché d'un historique qui la ventile : la part 1 h restante ne
+  // dépasse pas l'écriture restante, sinon elle passerait au tarif 1 h des écritures 5 min du cumul.
+  const h = Math.min(m(a.cacheWrite1h ?? 0, b.cacheWrite1h ?? 0), ecrit)
   return {
     input: m(a.input, b.input),
     output: m(a.output, b.output),
     cacheRead: m(a.cacheRead, b.cacheRead),
-    cacheWrite: m(a.cacheWrite, b.cacheWrite),
+    cacheWrite: ecrit,
     ...(h > 0 ? { cacheWrite1h: h } : {}),
   }
 }
