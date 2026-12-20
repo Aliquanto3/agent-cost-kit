@@ -480,6 +480,38 @@ def hors_liste(modeles) -> list[str]:
     )
 
 
+def tarif_appel(appel: dict, *, strict_prix: bool = True) -> dict | None:
+    """Prix effectifs d'un appel en $/Mtok : entrée, sortie, lecture, écriture 5 min et 1 h.
+
+    Applique le tarif du modèle, le long contexte (contexte de l'appel au-delà du seuil) et le facteur
+    ``inference_geo`` US. ``ecriture`` donne les facteurs d'écriture du cache (multiples du prix d'entrée) ;
+    ``ecriture_5m`` et ``ecriture_1h`` les prix d'écriture effectifs. ``None`` si le modèle n'a pas de tarif
+    public (``strict_prix`` faux) ou pour un alias Vibe non résolu ; un modèle inconnu fait sinon échouer
+    la mesure (voir ``prix``).
+    """
+    if appel.get("source") == "vibe-alias-inconnu":
+        return None
+    tarif = prix(appel["modele"], strict=strict_prix and appel.get("source") != "antigravity")
+    if tarif is None:
+        return None
+    p_entree, p_sortie, p_lu = tarif["entree"], tarif["sortie"], tarif["lecture"]
+    ecriture = tarif.get("ecriture_cache", ECRITURE)  # Mistral / Gemini : pas de surcoût d'écriture de cache
+    ctx = appel["entree"] + appel["ecrit_5m"] + appel["ecrit_1h"] + appel["lu"]
+    long = tarif.get("long_contexte")
+    if long and ctx > long["seuil_tokens"]:
+        p_entree, p_sortie, p_lu = (p * long["facteur"] for p in (p_entree, p_sortie, p_lu))
+    if appel.get("geo") == "us" and tarif.get("geo_us", True):
+        p_entree, p_sortie, p_lu = (p * GEO_US_FACTEUR for p in (p_entree, p_sortie, p_lu))
+    return {
+        "entree": p_entree,
+        "sortie": p_sortie,
+        "lecture": p_lu,
+        "ecriture": ecriture,
+        "ecriture_5m": p_entree * ecriture["5m"],
+        "ecriture_1h": p_entree * ecriture["1h"],
+    }
+
+
 def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bool = True) -> dict:
     """Coût réel, expirations et contrefactuel avec l'autre TTL.
 
@@ -516,15 +548,11 @@ def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bo
             precedent = a
             ctx_precedent = ctx + a["sortie"]
             continue
-        p_entree, p_sortie, p_lu = tarif["entree"], tarif["sortie"], tarif["lecture"]
-        ecriture = tarif.get("ecriture_cache", ECRITURE)  # Mistral / Gemini : pas de surcoût d'écriture de cache
+        prix_appel = tarif_appel(a, strict_prix=strict_prix)
+        p_entree, p_sortie, p_lu = prix_appel["entree"], prix_appel["sortie"], prix_appel["lecture"]
+        ecriture = prix_appel["ecriture"]
         ttl = "1h" if a["ecrit_1h"] > a["ecrit_5m"] else "5m"
         autre = "5m" if ttl == "1h" else "1h"
-        long = tarif.get("long_contexte")
-        if long and ctx > long["seuil_tokens"]:
-            p_entree, p_sortie, p_lu = (p * long["facteur"] for p in (p_entree, p_sortie, p_lu))
-        if a.get("geo") == "us" and tarif.get("geo_us", True):
-            p_entree, p_sortie, p_lu = (p * GEO_US_FACTEUR for p in (p_entree, p_sortie, p_lu))
         total["entree"] += a["entree"] * p_entree / 1e6
         total["ecriture"] += (a["ecrit_5m"] * ecriture["5m"] + a["ecrit_1h"] * ecriture["1h"]) * p_entree / 1e6
         total["lecture"] += a["lu"] * p_lu / 1e6
