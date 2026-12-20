@@ -12,11 +12,13 @@ export const METHODE: Methode = TARIFS.impact_methode_par_defaut
 export const VIDE: Compteurs = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
 export function additionner(a: Compteurs, b: Compteurs): Compteurs {
+  const h = (a.cacheWrite1h ?? 0) + (b.cacheWrite1h ?? 0)
   return {
     input: a.input + b.input,
     output: a.output + b.output,
     cacheRead: a.cacheRead + b.cacheRead,
     cacheWrite: a.cacheWrite + b.cacheWrite,
+    ...(h > 0 ? { cacheWrite1h: h } : {}),
   }
 }
 
@@ -29,7 +31,7 @@ export function famille(modele: string): string | undefined {
   return Object.keys(PRIX.familles).find(nom => modele.includes(nom))
 }
 
-type Tarif = { entree: number; sortie: number; lecture: number }
+type Tarif = { entree: number; sortie: number; lecture: number; ecriture_cache?: { '5m': number; '1h': number } }
 
 /** `cle` préfixe `modele` sans couper un numéro : claude-opus-4-5 couvre claude-opus-4-5[1m], pas claude-opus-4-50. */
 export function prefixe(modele: string, cle: string): boolean {
@@ -47,8 +49,10 @@ export function tarif(modele: string): Tarif | undefined {
 }
 
 /**
- * Coût API estimé en dollars, ou undefined pour un modèle hors table. L'usage ne ventile pas
- * l'écriture du cache entre 5 min et 1 h : tarif 5 min. Deux limites : le palier Haiku 5.5 au-delà
+ * Coût API estimé en dollars, ou undefined pour un modèle hors table. L'écriture du cache est ventilée
+ * comme mesurer_couts.py : la part 1 h (`cacheWrite1h`, sous-ensemble de `cacheWrite`) au tarif 1 h, le reste
+ * au tarif 5 min ; multiplicateurs de l'entrée du modèle (`ecriture_cache`, 1,0 pour Mistral et Gemini 4),
+ * sinon globaux. Sans `cacheWrite1h` (usage qui ne le donne pas), tout est compté à 5 min. Deux limites : le palier Haiku 5.5 au-delà
  * de 100 k tokens de prompt se juge requête par requête, l'usage d'un tour les additionne, il n'est
  * donc pas appliqué ; et l'usage du tour (ModelUsage) ne porte pas inference_geo, le multiplicateur
  * x 1,1 de `inference_geo: "us"` n'est donc pas appliqué non plus.
@@ -56,10 +60,10 @@ export function tarif(modele: string): Tarif | undefined {
 export function cout(modele: string, c: Compteurs): number | undefined {
   const f = tarif(modele)
   if (!f) return undefined
-  const ecriture = PRIX.ecriture_cache['5m']
-  return (
-    (c.input * f.entree + c.output * f.sortie + c.cacheRead * f.lecture + c.cacheWrite * ecriture * f.entree) / 1e6
-  )
+  const ecriture = f.ecriture_cache ?? PRIX.ecriture_cache
+  const h = Math.min(Math.max(c.cacheWrite1h ?? 0, 0), c.cacheWrite)
+  const ecrit = ((c.cacheWrite - h) * ecriture['5m'] + h * ecriture['1h']) * f.entree
+  return (c.input * f.entree + c.output * f.sortie + c.cacheRead * f.lecture + ecrit) / 1e6
 }
 
 type Parametres = readonly [number, number, number, number]

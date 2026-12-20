@@ -218,12 +218,12 @@ export function pied(coutMoteur: number | undefined, largeur: number, sessionId?
   const lignes = etroit
     ? [
         methode,
-        `${EMOJI.cout} Prix API, cache 5 min${moteur}`,
+        `${EMOJI.cout} Prix API, cache 5 min / 1 h${moteur}`,
         `${EMOJI.analyse} ${analyse(sessionId)}`,
       ]
     : [
         methode,
-        `${EMOJI.cout} Coût : prix API, écriture du cache au tarif 5 min${moteur}`,
+        `${EMOJI.cout} Coût : prix API, écriture du cache au tarif 5 min ou 1 h${moteur}`,
         `${EMOJI.analyse} Analyse complète et pistes d’optimisation : ${analyse(sessionId)} (plugin agent-cost-kit)`,
       ]
   return lignes.map(l => couper(l, largeur))

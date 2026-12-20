@@ -33,6 +33,21 @@ describe('analyser', () => {
     expect(m['claude-opus-5-5']).toEqual({ input: 2, output: 40, cacheRead: 1000, cacheWrite: 100 })
   })
 
+  test('cache_creation.ephemeral_1h_input_tokens : part 1 h reportée dans cacheWrite1h', () => {
+    const l = JSON.stringify({
+      type: 'assistant',
+      timestamp: new Date(MAINTENANT - 1000).toISOString(),
+      message: {
+        id: 'h1', role: 'assistant', model: 'claude-opus-5-5',
+        usage: {
+          input_tokens: 2, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 100,
+          cache_creation: { ephemeral_5m_input_tokens: 60, ephemeral_1h_input_tokens: 40 },
+        },
+      },
+    })
+    expect(analyser(l, fenetre, new Set())['claude-opus-5-5']).toEqual({ input: 2, output: 5, cacheRead: 0, cacheWrite: 100, cacheWrite1h: 40 })
+  })
+
   test('id recopié par une session reprise : compté une fois sur plusieurs textes', () => {
     const vus = new Set<string>()
     analyser(ligne('m1', 10), fenetre, vus)

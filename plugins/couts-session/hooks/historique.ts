@@ -54,11 +54,14 @@ export function analyser(texte: string, fenetre: Fenetre, vus: Set<string>, sans
   const modeles: ParModele = {}
   for (const [id, { modele, usage }] of appels) {
     vus.add(id)
+    const creation = usage.cache_creation as Record<string, unknown> | undefined
+    const h = nombre(creation?.ephemeral_1h_input_tokens)
     const tour: Compteurs = {
       input: nombre(usage.input_tokens),
       output: nombre(usage.output_tokens),
       cacheRead: nombre(usage.cache_read_input_tokens),
       cacheWrite: nombre(usage.cache_creation_input_tokens),
+      ...(h > 0 ? { cacheWrite1h: h } : {}),
     }
     modeles[modele] = additionner(modeles[modele] ?? VIDE, tour)
   }
@@ -83,7 +86,14 @@ function sommer(a: ParModele, b: ParModele): ParModele {
 
 function moins(a: Compteurs, b: Compteurs): Compteurs {
   const m = (x: number, y: number) => Math.max(0, x - y)
-  return { input: m(a.input, b.input), output: m(a.output, b.output), cacheRead: m(a.cacheRead, b.cacheRead), cacheWrite: m(a.cacheWrite, b.cacheWrite) }
+  const h = m(a.cacheWrite1h ?? 0, b.cacheWrite1h ?? 0)
+  return {
+    input: m(a.input, b.input),
+    output: m(a.output, b.output),
+    cacheRead: m(a.cacheRead, b.cacheRead),
+    cacheWrite: m(a.cacheWrite, b.cacheWrite),
+    ...(h > 0 ? { cacheWrite1h: h } : {}),
+  }
 }
 
 /**
