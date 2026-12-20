@@ -2,9 +2,9 @@
 
 # agent-cost-kit
 
-A Claude Code plugin for agent-based development at a fraction of the cost, without losing review quality. Every number below links to the line that holds it in the (French) measurement notes.
+A Claude Code plugin for agent-based development at a fraction of the cost, without losing review quality. Each headline number below links to the line of the (French) measurement notes that holds it.
 
-- **[4 to 5 times cheaper](docs/mesures.md?plain=1#L26)** ([also here](docs/mesures.md?plain=1#L54)): on a night run of 5 stories, the median story went from **[$16.57 to about $4, orchestration included, $2.36 without it](docs/genese.md?plain=1#L23)** ([same figures in the measurements](docs/mesures.md?plain=1#L26)).
+- **4 to 5 times cheaper**: [4 times](docs/mesures.md?plain=1#L26) on a night run of 5 stories, orchestration included, where the median story went from **[$16.57 to about $4 ($2.36 without orchestration)](docs/genese.md?plain=1#L23)**; [5 times](docs/mesures.md?plain=1#L54) on the same story run three times with the kit 0.1 against the old Opus setup without the kit, at comparable quality.
 - **[An agent that spawns agents takes 36 to 47 % of a story](docs/mesures.md?plain=1#L12)**: the kit forbids nesting.
 - **[A one-hour subagent cache costs 28 to 30 % more](docs/mesures.md?plain=1#L14)** for subagents that never expire it, which is [most of them](docs/mesures.md?plain=1#L15).
 
@@ -96,9 +96,9 @@ Each call is blocking, review is one pass by default (rerun only after fixing a 
 
 1. **No agent that spawns agents.** The middle agent takes 36 to 47 % of a story.
 2. **Keep the subagent cache at five minutes.** A one-hour cache costs 28 to 30 % more, and 78 to 86 % of subagents never expire it.
-3. **Count calls and context read.** The cache is about 80 % of the cost; on Opus a story costs 0.31 to 0.36 $ per million of "peak context x calls".
+3. **Count calls and context read.** The cache is about 80 % of the cost; in the historical corpus (Opus), a story cost about 0.31 to 0.36 $ per million of "peak context x calls" summed over its agents. The ratio depends on models and cache settings: a single session can land elsewhere, as in the example above.
 4. **Cut the fixed context.** Switching off the claude.ai skills removes 8.4 k tokens from every agent.
-5. **Sonnet to code, Opus to review, Haiku for the second opinion.** On a night of 5 stories: $2.36 per story at the median, against $16.57 with the old setup.
+5. **Sonnet to code, Opus to review, Haiku for the second opinion.** On a night of 5 stories, orchestration included: about $4 per story at the median, against $16.57 with the old setup ($2.36 without orchestration).
 
 Measure your starting point before changing anything: `/agent-cost-kit:mesurer-couts`. The same five rules, with how to check each one with the kit, are on the [project page](https://aliquanto3.github.io/agent-cost-kit/).
 
