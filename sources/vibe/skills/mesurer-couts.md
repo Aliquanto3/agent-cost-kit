@@ -28,3 +28,5 @@ Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite q
 Pour savoir ce que le contexte chargé à chaque appel coûte (prompt système, `CLAUDE.md`, skills, serveurs MCP) et quelles capacités n'ont aucun usage observé, le script `contexte_fixe.py`, à côté de `mesurer_couts.py`, prend les mêmes options de sélection (voir `docs/mesurer-couts.md`).
 
 Ne recopie aucun contenu de transcription.
+
+Pour comparer deux à quatre sessions côte à côte (coût décomposé par type de token, sous-agents inclus) et voir d'où vient l'écart, le script `comparer_sessions.py`, à côté de `mesurer_couts.py`, prend `--session` (répété), `--projet` et `--racine` (voir `docs/mesurer-couts.md`).

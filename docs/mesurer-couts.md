@@ -36,6 +36,18 @@ Le rapport liste au plus 10 capacités chargées « sans usage observé », clas
 
 **Conversion caractères vers tokens.** On calibre par différence : quand une liste de skills ou d'outils arrive seule entre deux appels consécutifs (ni message de l'utilisateur, ni autre attachement connu, ni résultat d'outil ou attachement inconnu pesant plus de 10 % de sa taille), la hausse de la taille du prompt, moins la sortie du premier appel, donne ses tokens. Mesure du 2026-12-20 sur les transcriptions de ce poste : **2,4 caractères par token** (médiane 2,36 sur 30 cas, écart interquartile 2,24 à 2,45, Claude Code 2.1.282 à 2.1.296 ; presque tous les cas sont des listes de skills, en français). Sans cas de calibration dans la période, chaque partie s'affiche en fourchette de 2,2 à 4,0 caractères par token (décision du run du 2026-12-20 : le bas suit la mesure ci-dessus, le haut le prompt système anglais, plus proche de 3,5 à 4), et le reste est borné des deux côtés ; si le bas du reste est négatif, le rapport affiche « ≤ » sa borne haute, ramenée à 0 si elle est elle-même négative (jamais un nombre négatif). Le ratio de 2,2 de `--car-par-token` vaut pour la sortie, pas pour ce texte.
 
+## Comparer des sessions côte à côte
+
+`scripts/comparer_sessions.py` met deux à quatre sessions Claude Code côte à côte (même consigne sur deux modèles, kit contre sans kit) et dit d'où vient l'écart de coût. Il lit les mêmes transcriptions que `mesurer_couts.py` et en réutilise `appels`, `dedoublonner` et `tarif_appel` : aucun prix n'est recalculé. Options : `--session` (un préfixe, à répéter de 2 à 4 fois), `--projet`, `--racine`, `--out`. Sous-agents toujours inclus. Sorties : `comparer-sessions.md` et `comparer-sessions.json` dans `mesures-couts/`.
+
+```
+uv run --no-project python scripts/comparer_sessions.py --projet . --session 1a2b3c4d --session 5e6f7a8b
+```
+
+Par session : modèles, nombre d'appels, pic de contexte (le plus haut contexte d'un appel, tous agents confondus), indicateur « pic × appels » en millions de tokens, tokens et coût par type (entrée, écriture 5 min, écriture 1 h, lecture, sortie), durée active (somme des écarts d'au plus 5 min entre appels consécutifs : une pause plus longue n'est pas du travail), nombre et coût des sous-agents avec une sous-ligne par sous-agent, cinq outils les plus appelés.
+
+Verdict : la session la moins chère et la plus rapide (« égalité » si deux durées sont identiques), puis l'écart de coût entre la moins chère et chacune des autres, décomposé par type de token, le type qui explique le plus d'écart en premier ; les écarts par type retombent sur l'écart total. Un préfixe qui ne correspond à aucune session est nommé sur la sortie d'erreur : s'il reste au moins deux sessions, elles sont comparées (code 0), sinon rien n'est comparé et le script sort avec le code 2 (de même pour un préfixe qui correspond à plusieurs sessions). Le script compare l'effort, pas la qualité : pour la qualité, voir les bancs (`bancs/README.md`). Claude Code seulement.
+
 ## Alerte de dérapage
 
 `resume.md` liste, dans une section « Alerte de dérapage », les agents `dev-story` et `reviewer` dont le nombre d'appels dépasse 2 x la médiane des agents du même type dans le projet mesuré, avec leur coût. C'est une alerte, jamais une coupure : sur 2 109 sous-agents, couper un `dev-story` à 2 x la médiane de son dépôt économiserait 6,7 % mais interromprait 9,7 % des agents, qu'il faudrait reprendre ([veille-agents-code](https://github.com/Aliquanto3/veille-agents-code), tests-pratiques/T1). La section n'apparaît que s'il y a au moins un dépassement. Chaque sous-agent compte pour lui seul : les appels d'un sous-agent imbriqué ne s'ajoutent pas à ceux de son parent (`dev-story` et `reviewer` n'en lancent pas).
