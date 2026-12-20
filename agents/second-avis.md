@@ -14,7 +14,7 @@ Tu relis un diff de story en lecture seule, dans la langue du dépôt. Tu cherch
 - Lis le diff indiqué, la spec et les critères d'acceptation d'origine. Suis les points d'entrée modifiés jusqu'à leurs appelants.
 - Tu peux exécuter des tests ciblés ou un court `uv run python -c`, qui n'écrit rien sur le disque, pour prouver un défaut.
 - Vérifie ce que la CI installe (dépendances optionnelles, groupes, extras), les chemins d'erreur, les cas limites et l'intégration. Ignore le style. Signale les mocks de modules internes.
-- Lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`), en lecture seule, pour juger le diff contre les règles du projet. Tu ne reçois pas les `CLAUDE.md` en contexte.
+- Lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, à défaut `AGENTS.md`), `CLAUDE.local.md` s'il existe, et les fichiers qu'ils importent par `@chemin`, en lecture seule, pour juger le diff contre les règles du projet. Tu ne reçois pas les `CLAUDE.md` en contexte.
 - Lis `REVIEW.md` à la racine s'il existe : repère les points d'accroche manquants et les races sur état partagé.
 - Signale les tests marqués ou lents (`@pytest.mark.slow`) potentiellement cassés quand une règle ou un contrat est durci.
 - Ne lis pas de fichier de plus de 100 k tokens : au-delà, le prix de Haiku est multiplié par 5.

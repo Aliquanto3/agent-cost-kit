@@ -84,10 +84,10 @@ SANS_CLAUSE_HOOK = (CLAUSE_HOOK_CLAUDE, ".")
 # est dans le frontmatter, que la génération ne recopie pas) et lisent eux-mêmes le CLAUDE.md du projet.
 # Vibe et Antigravity chargent `AGENTS.md` nativement : la ligne est retirée de leurs cibles.
 LIGNES_CONSIGNES_PROJET = {
-    "dev-story": "- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`) et ceux des sous-dossiers touchés : commandes de test, lint et contrôle rapide, conventions. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
-    "reviewer": "- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`) et ceux des sous-dossiers touchés : commandes, conventions, règles à faire respecter. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
-    "second-avis": "- Lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`), en lecture seule, pour juger le diff contre les règles du projet. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
-    "lookup": "\nSi la question porte sur les conventions ou commandes du projet, lis son `CLAUDE.md` (ou `AGENTS.md`) : tu ne le reçois pas en contexte.\n",
+    "dev-story": "- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, à défaut `AGENTS.md`), `CLAUDE.local.md` s'il existe, et les fichiers qu'ils importent par `@chemin` : commandes de test, lint et contrôle rapide, conventions. Avant de modifier un sous-dossier, lis aussi son `CLAUDE.md` s'il en a un. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
+    "reviewer": "- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, à défaut `AGENTS.md`), `CLAUDE.local.md` s'il existe, et les fichiers qu'ils importent par `@chemin` : commandes, conventions, règles à faire respecter ; une fois le diff lu, lis aussi le `CLAUDE.md` des sous-dossiers qu'il touche. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
+    "second-avis": "- Lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, à défaut `AGENTS.md`), `CLAUDE.local.md` s'il existe, et les fichiers qu'ils importent par `@chemin`, en lecture seule, pour juger le diff contre les règles du projet. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
+    "lookup": "\nSi la question porte sur les conventions ou commandes du projet, lis son `CLAUDE.md` (ou `AGENTS.md`) et les fichiers qu'il importe par `@chemin` : tu ne le reçois pas en contexte.\n",
 }
 SANS_LIGNE_CONSIGNES = {nom: (ligne, "") for nom, ligne in LIGNES_CONSIGNES_PROJET.items()}
 SANS_LIGNE_CONSIGNES["dev-story-fort"] = SANS_LIGNE_CONSIGNES["dev-story"]
