@@ -25,4 +25,6 @@ Sans `uv`, lance `python …` (`python3` hors Windows) ; `--no-project` évite q
    5. les trois agents les plus chers, avec ce qui les distingue (appels, pic, modèle) ;
    6. l'empreinte totale en fourchette (gCO2e, Wh, litres d'eau), la part du modèle le plus émetteur, et un rappel selon la méthode (`--methode`, défaut `impactia`) : en ImpactIA, expérimental (PR EcoLogits #259 non fusionnée), l'entrée compte et la fourchette porte surtout la lecture du cache (0 en bas, prefill complet en haut) ; en EcoLogits, seule la sortie compte. Dans les deux cas, la réflexion masquée n'est pas comptée.
 
+Pour savoir ce que le contexte chargé à chaque appel coûte (prompt système, `CLAUDE.md`, skills, serveurs MCP) et quelles capacités n'ont aucun usage observé, lance `uv run --no-project python <depot>/scripts/contexte_fixe.py --projet .` (voir `docs/mesurer-couts.md`).
+
 Ne recopie aucun contenu de transcription.
