@@ -82,7 +82,7 @@ def test_accroche_du_readme_liee_aux_sources():
     fichiers = {"mesures": mesures, "genese": genese}
     accroche = README.split("\n\n## ", 1)[0]
     liens = re.findall(r"docs/(mesures|genese)\.md\?plain=1#L(\d+)", accroche)
-    assert sorted(set(liens)) == [("genese", "23"), ("mesures", "12"), ("mesures", "14"), ("mesures", "15"), ("mesures", "26"), ("mesures", "54")]
+    assert sorted(set(liens)) == [("genese", "23"), ("mesures", "12"), ("mesures", "14"), ("mesures", "15"), ("mesures", "26"), ("mesures", "54"), ("mesures", "85"), ("mesures", "86"), ("mesures", "87"), ("mesures", "89"), ("mesures", "96"), ("mesures", "97")]
     ligne = {(f, int(n)): fichiers[f][int(n) - 1] for f, n in liens}
     # chaque borne de « 4 à 5 fois » a sa ligne : 4 fois (nuit, orchestration comprise), 5 fois (kit 0.1 contre l'ancien setup)
     assert re.search(r"\b4 fois moins\b", ligne[("mesures", 26)]) and "orchestration" in ligne[("mesures", 26)]
