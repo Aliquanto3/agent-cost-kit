@@ -1717,6 +1717,8 @@ LIGNE_COMPARAISON = (
 )
 N_MIN_RAPPORT = 5
 JOURS_AVANT = 30
+# Fuseau des dates de période : None = celui de la machine (les tests le fixent à UTC).
+FUSEAU = None
 
 
 def date_iso(texte: str) -> date:
@@ -1744,7 +1746,7 @@ def periodes_avant_apres(depuis: date, aujourdhui: date) -> tuple[tuple[date, da
 
 def date_locale_arbre(premier_ts: str) -> date:
     """Date locale (fuseau de la machine) du premier appel de l'arbre."""
-    return instant(premier_ts).astimezone().date()
+    return instant(premier_ts).astimezone(FUSEAU).date()
 
 
 def statistiques_periode(arbres: list[dict], du: date, au: date) -> dict:
@@ -1892,7 +1894,10 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     if options.du and options.au and options.du > options.au:
         analyseur.error("--du est après --au")
     if options.avant_apres:
-        options.comparer = list(periodes_avant_apres(options.avant_apres, aujourdhui or date.today()))
+        aujourdhui = aujourdhui or date.today()
+        if options.avant_apres > aujourdhui:
+            analyseur.error(f"--avant-apres {options.avant_apres} est dans le futur")
+        options.comparer = list(periodes_avant_apres(options.avant_apres, aujourdhui))
     if (options.comparer or options.du or options.au) and (options.codex is not None or options.opencode is not None):
         analyseur.error("--du, --au, --comparer et --avant-apres ne s'appliquent pas à --codex ni --opencode")
     projet_explicite = options.projet is not None

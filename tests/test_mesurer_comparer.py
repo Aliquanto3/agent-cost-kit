@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import sys
-from datetime import date
+from datetime import date, timezone
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,12 @@ from test_bilan_tokens import ligne
 DEPOT = Path("C:/depot/projetB") if sys.platform == "win32" else Path("/depot/projetB")
 NOVEMBRE = [8.0, 9.0, 9.5, 10.0, 10.0, 10.0, 10.0, 10.5, 11.0, 12.0]
 DECEMBRE = [2.0, 2.2, 2.4, 2.5, 2.5, 2.5, 2.5, 2.6, 2.8, 3.0]
+
+
+@pytest.fixture(autouse=True)
+def fuseau_utc(monkeypatch):
+    """Les fixtures sont à midi UTC : en UTC+13 (Nouvelle-Zélande l'été), la date locale changerait."""
+    monkeypatch.setattr(mc, "FUSEAU", timezone.utc)
 
 
 def faux_projet(tmp_path: Path, arbres: list[tuple[str, float]], *, reviewer: bool = False) -> Path:
@@ -185,6 +191,7 @@ def test_sans_options_pas_de_section_ni_de_json(tmp_path):
         ["--avant-apres", "2026-12-01", "--comparer", "2026-11-01..2026-11-30", "2026-12-01..2026-12-31"],
         ["--du", "2026-11-01", "--avant-apres", "2026-12-01"],
         ["--du", "2026-12-01", "--au", "2026-11-01"],
+        ["--avant-apres", "2999-01-01"],
     ],
 )
 def test_arguments_invalides(tmp_path, args):
