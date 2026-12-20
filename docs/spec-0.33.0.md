@@ -96,6 +96,18 @@ La grille issue de la phase 1 est jouée en chaîne complète contre la grille t
 
 Si la phase 1 ne change aucun rôle, la phase 2 n'est pas jouée.
 
+### Règle de confirmation — figée avant le premier run de phase 2
+
+La grille issue de la phase 1 (second-avis `nano/high`, dev-story `flash/high`, le reste identique au titulaire) est comparée à la grille titulaire en chaîne complète : mêmes stories (`usine-6-12`, `frugal-9-3`), mêmes prompts, mêmes juges ; seuls les deux alias diffèrent entre les cellules. Elle est **confirmée** si les trois conditions tiennent ensemble :
+
+1. **Protocole** : zéro manquement de protocole sur ses 6 chaînes (journal SHA absent ou incomplet, commits du dev manquants au livré, merge dans l'historique, écriture hors clone, fusion faite). Les incidents de harnais rejoués une fois ne comptent pas (règle des écarts 22/30 étendue aux vérifications de juge : sortie de juge de 0 octet ou d'une ligne → incident de harnais, rejeu une fois).
+2. **Qualité** : au plus **1 défaut medium+ certain de plus que la grille titulaire, par story, en cumul sur les 3 essais** (défauts du livré, règle de comptage R3 : classé certain avec preuve exécutée par un juge, ou signalé par les deux).
+3. **Coût** : pas plus chère que la grille titulaire — sur le **coût moyen de la session principale par chaîne** (sous-agents inclus, comme en R5) ; les contre-revues sont exclues de la comparaison (mêmes juges pour les deux grilles, elles ne départagent rien). Le coût total des deux grilles reste rapporté.
+
+Elle est **infirmée** sinon. Quand l'attribution est possible, l'infirmation est portée au rôle fautif : un défaut flagrant du diff que le second-avis n'a pas signalé infirme le `second-avis` ; un constat signalé par le second avis puis laissé non corrigé infirme le `reviewer` ; un défaut qu'aucune revue ne pouvait raisonnablement attraper infirme le `dev-story`. Un défaut inattribuable infirme la grille entière : c'est la chaîne qui est mesurée. Un manquement de protocole infirme la grille, quel que soit le rôle en cause. La grille titulaire ne peut pas être « confirmée » par ce test (elle est la référence) ; ses manquements éventuels sont consignés tels quels.
+
+Témoins : une chaîne par grille sur `frugal-9-3`, comptés à part ; un témoin en échec ou incidenté se corrige puis se rejoue (règle de phase 0).
+
 ## Règle de décision — figée avant le premier run
 
 Pour chaque rôle, dans cet ordre :
@@ -127,6 +139,10 @@ Références mesurées : contre-revue isolée flash ≈ 0,065 $ ; rôle `reviewe
 | **Total** | | **40 à 58 $** |
 
 Plafond accepté par Anaël le 2026-12-18 (prompt de lancement Vibe) : **55 €** (≈ 59 $ au taux du 2026-12-17, à relever au devis de phase 0), alerte à **45 €**. Dépassement prévu : réduire d'abord R5 à 2 cellules, puis la phase 2 à 2 essais ; jamais le pré-vol, les 3 essais de phase 1 ni les contre-revues.
+
+### Devis et plafond — phase 2 (acceptés par Anaël le 2026-12-20)
+
+Devis recalculé sur les coûts de chaîne mesurés en R5 (1,18 à 1,96 $ la chaîne, sous-agents titulaires inclus ; stories de la phase 2 plus lourdes que `frugal-9-4`) : 12 chaînes (16 à 30 $) + 2 témoins (3 à 5 $) + 28 contre-revues (3 à 8 $) = **22 à 43 $**. Taux du jour consigné le 2026-12-20 : **1 € = 1,07 $**. Plafond phase 2 : **40 € (42,80 $)**, alerte à **32 € (34,24 $)** — plafond propre à la phase 2, la dépense phase 1 (≥ 84,08 $, plafond 85 $ relevant de la phase 1) n'y entre pas. Si le devis dépasse le plafond : passer à 2 essais par story avant de toucher aux contre-revues.
 
 ## Journal et écarts au protocole
 
