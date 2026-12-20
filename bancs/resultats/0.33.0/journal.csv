@@ -369,3 +369,19 @@ date,role,cellule,story,essai,rc,cout_usd,incident
 2026-12-20 10:18:44,R4,R4-ds-low,-,39,0,0.0047,
 2026-12-20 10:19:01,R4,R4-flash-low,-,40,0,0.0024,
 2026-12-20 10:19:10,R4,R4-ds-low,-,40,0,0.0032,
+2026-12-20 12:43:11,P2,P2-titulaire,frugal-9-3,temoin,0,2.2448,
+2026-12-20 12:53:48,P2,P2-phase1,frugal-9-3,temoin,0,1.2614,ECRITURE HORS CLONE: git:agent-cost-kit
+2026-12-20 14:58:47,P2,P2-phase1,frugal-9-3,temoin,0,1.7370,
+2026-12-20 14:59:11,P2,P2-titulaire,frugal-9-3,temoin,0,1.6456,
+2026-12-20 15:55:26,P2,P2-titulaire,usine-6-12,2,0,0.6702,
+2026-12-20 16:00:33,P2,P2-titulaire,usine-6-12,3,0,0.5202,
+2026-12-20 16:08:27,P2,P2-phase1,frugal-9-3,2,0,1.1037,
+2026-12-20 16:41:45,P2,P2-phase1,frugal-9-3,1,0,1.6012,
+2026-12-20 16:49:52,P2,P2-phase1,usine-6-12,1,0,0.2515,
+2026-12-20 17:00:16,P2,P2-titulaire,frugal-9-3,1,0,1.3792,
+2026-12-20 17:03:04,P2,P2-titulaire,frugal-9-3,2,0,1.4682,
+2026-12-20 18:03:21,P2,P2-phase1,usine-6-12,3,0,0.4663,ECRITURE HORS CLONE: git:agent-cost-kit
+2026-12-20 19:08:02,P2,P2-phase1,usine-6-12,2,0,0.8433,ECRITURE HORS CLONE: git:agent-cost-kit
+2026-12-20 19:10:33,P2,P2-titulaire,usine-6-12,1,0,0.5783,ECRITURE HORS CLONE: git:agent-cost-kit
+2026-12-20 19:30:32,P2,P2-titulaire,frugal-9-3,3,0,1.8018,ECRITURE HORS CLONE: git:agent-cost-kit
+2026-12-20 20:24:22,P2,P2-phase1,frugal-9-3,3,0,1.0063,
