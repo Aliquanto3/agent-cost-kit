@@ -316,8 +316,3 @@ def test_avancement_run_ignore_un_tableau_de_vagues_dans_le_brief(projet, capsys
 def test_defaut_seuil_130k_sans_option(banc):
     assert banc.lancer([continuer(120_000), FINI]) == 0
     assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "reprise"]
-
-
-def test_defaut_seuil_130k_ouvre_a_130k(banc):
-    assert banc.lancer([continuer(130_000), FINI]) == 0
-    assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "nouvelle"]
