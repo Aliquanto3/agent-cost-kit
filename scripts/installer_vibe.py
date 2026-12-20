@@ -46,15 +46,25 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 
-# Modèles du catalogue connus du kit (relevés le 2026-12-10, spec 0.28.0).
-MODELES_CONNUS = {"mistral-large-4-0", "zai-glm-5-3", "zai-glm-5-3-flash", "deepseek-v4-1-flash-1017"}
+# Modèles du catalogue connus du kit (relevés le 2026-12-10, spec 0.28.0 ; ids Mistral 5
+# confirmés au catalogue Vibe le 2026-12-17, spec 0.32.0).
+MODELES_CONNUS = {
+    "mistral-large-4-0",
+    "mistral-5-0-flash",
+    "mistral-5-0-nano",
+    "zai-glm-5-3",
+    "zai-glm-5-3-flash",
+    "deepseek-v4-1-flash-1017",
+}
 
-# Grille provisoire (spec 0.28.0) : un alias par couple modèle×effort, `thinking`
-# se règle sur l'entrée [[models]], pas sur l'agent. Pas de medium sur les flash.
+# Grille : un alias par couple modèle×effort, `thinking` se règle sur l'entrée [[models]],
+# pas sur l'agent. Pas de medium sur les flash ni sur nano. `cost-kit-dev` (flash/high) et
+# `cost-kit-avis` (nano/high) confirmés en chaîne par la phase 2 du banc 0.33.0 (2026-12-20,
+# docs/spec-0.33.0.md) ; les trois autres alias gardent la grille provisoire de la 0.28.0.
 GRILLE = [
-    ("cost-kit-dev", "mistral-large-4-0", "medium"),
+    ("cost-kit-dev", "mistral-5-0-flash", "high"),
     ("cost-kit-review", "mistral-large-4-0", "high"),
-    ("cost-kit-avis", "zai-glm-5-3-flash", "high"),
+    ("cost-kit-avis", "mistral-5-0-nano", "high"),
     ("cost-kit-lookup", "zai-glm-5-3-flash", "low"),
     ("cost-kit-dev-fort", "mistral-large-4-0", "high"),
 ]

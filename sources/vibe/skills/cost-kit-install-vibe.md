@@ -19,7 +19,7 @@ Tu installes le kit pour Mistral Vibe : la partie machine (une fois par PC), pui
 
 3. **Enchaînement des agents.** Explique à l'utilisateur comment l'orchestrateur (la session principale) procède pour chaque story, avec attente explicite du rapport de chaque sous-agent (le spawn rend la main immédiatement) :
    1. `dev-story` (ou `dev-story-fort` pour une story transverse multi-couches ou à risque, sans toucher aux `dev-story` déjà lancés) implémente et commite dans un worktree ;
-   2. `second-avis` (modèle flash, lecture seule par consigne) relit le diff ;
+   2. `second-avis` (modèle nano, lecture seule par consigne) relit le diff ;
    3. `reviewer` relit le diff avec la liste du second avis, puis corrige et consigne ;
    4. l'orchestrateur intègre.
 

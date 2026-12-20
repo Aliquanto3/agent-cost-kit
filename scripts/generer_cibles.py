@@ -939,7 +939,7 @@ AGENTS_VIBE: dict[str, dict] = {
         "outils": ["read_file", "bash", "git_bash"],
         "delais_shell": False,
         "description": (
-            "Relecture adversariale en lecture seule d'un diff de story, sur un modèle flash, pour quelques "
+            "Relecture adversariale en lecture seule d'un diff de story, sur un modèle nano, pour quelques "
             "centimes. À lancer par l'orchestrateur après dev-story et avant reviewer, à qui l'on transmet sa "
             "liste. Il trouve des défauts que les autres relecteurs manquent (dépendance absente en CI, "
             "branchement oublié). Ne corrige rien, ne décide pas seul."

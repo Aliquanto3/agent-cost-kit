@@ -15,10 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import installer_vibe as iv
 
 RACINE = Path(__file__).resolve().parent.parent
-ALIAS_ATTENDUS = {
-    "cost-kit-dev": ("mistral-large-4-0", "medium"),
+ALIAS_ATTENDUS = {  # grille confirmée par la phase 2 du banc 0.33.0 (dev flash/high, avis nano/high)
+    "cost-kit-dev": ("mistral-5-0-flash", "high"),
     "cost-kit-review": ("mistral-large-4-0", "high"),
-    "cost-kit-avis": ("zai-glm-5-3-flash", "high"),
+    "cost-kit-avis": ("mistral-5-0-nano", "high"),
     "cost-kit-lookup": ("zai-glm-5-3-flash", "low"),
     "cost-kit-dev-fort": ("mistral-large-4-0", "high"),
 }
@@ -80,7 +80,7 @@ def test_apercu_sans_ecriture(tmp_path, capsys):
     avant = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     retour = _main(tmp_path, capsys)
     assert "Aperçu seulement" in retour
-    assert "+ cost-kit-dev (mistral-large-4-0, thinking medium)" in retour
+    assert "+ cost-kit-dev (mistral-5-0-flash, thinking high)" in retour
     assert "bloc du kit à écrire (remplace le portage manuel)" in retour
     assert {p.name for p in tmp_path.iterdir()} == set(avant)  # rien d'écrit, aucune sauvegarde
     for nom, contenu in avant.items():
@@ -169,7 +169,7 @@ Suite personnelle.
     _main(tmp_path, capsys, appliquer=True)
     texte = (tmp_path / "config.toml").read_text(encoding="utf-8")
     assert texte.count(iv.DEBUT_MODELES) == 1
-    # le bloc périmé est remplacé : cost-kit-dev repasse en medium, la grille entière est écrite
+    # le bloc périmé est remplacé : cost-kit-dev repasse à la grille, la grille entière est écrite
     assert {e["alias"]: (e["name"], e["thinking"]) for e in _config(tmp_path)["models"]} == ALIAS_ATTENDUS
     consignes = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert "ANCIEN BLOC" not in consignes
@@ -422,17 +422,41 @@ def _entree_kit(alias, modele, effort):
 
 
 def _config_sans_reperes(thinking_review="high"):
-    """Les cinq alias du kit sans repères, au milieu de réglages perso et d'un [[models]] perso de chaque côté."""
+    """Les cinq alias du kit (grille à jour) sans repères, au milieu de réglages perso et d'un
+    [[models]] perso de chaque côté."""
     return (
         PERSO_AVANT
-        + _entree_kit("cost-kit-dev", "mistral-large-4-0", "medium")
+        + _entree_kit("cost-kit-dev", *ALIAS_ATTENDUS["cost-kit-dev"])
         + _entree_kit("cost-kit-review", "mistral-large-4-0", thinking_review)
         + MILIEU
-        + _entree_kit("cost-kit-avis", "zai-glm-5-3-flash", "high")
-        + _entree_kit("cost-kit-lookup", "zai-glm-5-3-flash", "low")
-        + _entree_kit("cost-kit-dev-fort", "mistral-large-4-0", "high")
+        + _entree_kit("cost-kit-avis", *ALIAS_ATTENDUS["cost-kit-avis"])
+        + _entree_kit("cost-kit-lookup", *ALIAS_ATTENDUS["cost-kit-lookup"])
+        + _entree_kit("cost-kit-dev-fort", *ALIAS_ATTENDUS["cost-kit-dev-fort"])
         + PERSO_APRES
     )
+
+
+def test_grille_0_28_0_migree_vers_la_grille_confirmee(tmp_path, capsys):
+    """Poste installé avant la 0.33.0 : le bloc du kit porte la grille provisoire de la 0.28.0
+    (dev large4/medium, avis glm-flash/high). L'aperçu annonce les deux alias changés et eux seuls ;
+    --appliquer écrit la grille confirmée, une seconde exécution n'a plus rien à faire."""
+    ancienne = {
+        "cost-kit-dev": ("mistral-large-4-0", "medium"),
+        "cost-kit-review": ("mistral-large-4-0", "high"),
+        "cost-kit-avis": ("zai-glm-5-3-flash", "high"),
+        "cost-kit-lookup": ("zai-glm-5-3-flash", "low"),
+        "cost-kit-dev-fort": ("mistral-large-4-0", "high"),
+    }
+    bloc = "".join(_entree_kit(alias, modele, effort) for alias, (modele, effort) in ancienne.items())
+    config = CONFIG_PERSONNEL + f"\n{iv.DEBUT_MODELES}\n{bloc}{iv.FIN_MODELES}\n"
+    (tmp_path / "config.toml").write_text(config, encoding="utf-8")
+    apercu = _main(tmp_path, capsys)
+    assert "~ cost-kit-dev " in apercu and "~ cost-kit-avis" in apercu
+    for inchange in ("cost-kit-review", "cost-kit-lookup", "cost-kit-dev-fort"):
+        assert f"~ {inchange}" not in apercu
+    _main(tmp_path, capsys, appliquer=True)
+    assert {e["alias"]: (e["name"], e["thinking"]) for e in _config(tmp_path)["models"]} == ALIAS_ATTENDUS
+    assert "Rien à faire." in _main(tmp_path, capsys, appliquer=True)
 
 
 def test_sans_reperes_alias_du_kit_reconnus_et_replaces(tmp_path, capsys):
