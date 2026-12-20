@@ -75,13 +75,19 @@ UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python
 # Prix et coefficients EcoLogits : une seule table, plugins/couts-session/donnees/tarifs.json
 # (partagée avec le mod couts-session). Ce script la lit, il n'a plus de constantes de prix.
 _RACINE_SCRIPT = Path(__file__).resolve().parent.parent
-TARIFS_JSON = _RACINE_SCRIPT / "plugins" / "couts-session" / "donnees" / "tarifs.json"
-if not TARIFS_JSON.is_file() and (_RACINE_SCRIPT / "donnees" / "tarifs.json").is_file():
-    TARIFS_JSON = _RACINE_SCRIPT / "donnees" / "tarifs.json"
+# Ordre : à côté du module (roue installée, `uvx`), puis le dépôt (plugins/couts-session/donnees/), puis donnees/.
+_CANDIDATS_TARIFS = (
+    Path(__file__).resolve().parent / "tarifs.json",
+    _RACINE_SCRIPT / "plugins" / "couts-session" / "donnees" / "tarifs.json",
+    _RACINE_SCRIPT / "donnees" / "tarifs.json",
+)
+TARIFS_JSON = next((c for c in _CANDIDATS_TARIFS if c.is_file()), _CANDIDATS_TARIFS[1])
 try:
     _TARIFS = json.loads(TARIFS_JSON.read_text(encoding="utf-8"))
 except (OSError, ValueError) as erreur:
-    sys.exit(f"Table des prix illisible ({TARIFS_JSON}) : {erreur}. Ce script doit rester dans le dépôt agent-cost-kit.")
+    essayes = ", ".join(str(c) for c in _CANDIDATS_TARIFS)
+    sys.exit(f"Table des prix illisible ({TARIFS_JSON}) : {erreur}. Chemins essayés : {essayes}. "
+             "Ce script doit rester dans le dépôt agent-cost-kit, ou être installé avec sa table (tarifs.json).")
 _PRIX = _TARIFS["prix"]
 _ECO = _TARIFS["ecologits"]
 

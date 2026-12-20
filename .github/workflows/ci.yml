@@ -36,6 +36,15 @@ jobs:
       # Une seule commande pour les deux cibles générées : plugins/antigravity/ et vibe/skills/.
       - name: Vérifier les cibles générées (Antigravity, Vibe)
         run: uv run --no-project python scripts/generer_cibles.py --verifier
+      # Paquet d'essai (uvx) : roue construite depuis la branche, installée dans un environnement vide.
+      - name: Roue agent-cost-kit (construction, installation, --help)
+        shell: bash
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+          uv venv "$RUNNER_TEMP/venv-roue"
+          if [ -d "$RUNNER_TEMP/venv-roue/Scripts" ]; then BIN="$RUNNER_TEMP/venv-roue/Scripts"; else BIN="$RUNNER_TEMP/venv-roue/bin"; fi
+          uv pip install --python "$BIN/python" "$RUNNER_TEMP"/dist/agent_cost_kit-*.whl
+          cd "$RUNNER_TEMP" && "$BIN/agent-cost-kit-mesurer" --help
       # cosmic-ray (test_mutation_story.py) est installé à la demande par 'uv run --with'.
       - name: Suite complète
         run: uv run --no-project --with pytest python -m pytest -q --tb=short

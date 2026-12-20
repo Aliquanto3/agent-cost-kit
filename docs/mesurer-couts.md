@@ -2,6 +2,8 @@
 
 [← README](../README.md)
 
+> **Essai sans installer le plugin** : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.36.0 agent-cost-kit-mesurer --projet .` lance ce même script (mêmes options, mêmes sorties) depuis un paquet construit à la volée ; voir `pyproject.toml`.
+
 ## Ce que `/usage` fait déjà, ce que le kit ajoute
 
 Claude Code a sa commande `/usage`. Commencez par elle pour la session en cours. Le kit sert pour le reste. Faits relevés le 2026-12-20 sur la [doc officielle des coûts](https://code.claude.com/docs/en/costs) (section « Using the /usage command »).
