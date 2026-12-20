@@ -83,8 +83,6 @@ SANS_CLAUSE_HOOK = (CLAUSE_HOOK_CLAUDE, ".")
 REMPLACEMENTS_CORPS_AGENT = (
     (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE),
     SANS_CLAUSE_HOOK,
-    ("(`uv run python .claude/cost-kit/controle_rapide.py` s'il existe",
-     "(`uv run python .agents/cost-kit/controle_rapide.py`, ou `uv run python .claude/cost-kit/controle_rapide.py`, s'il existe"),
     ("(`CLAUDE.md` ou `AGENTS.md`)", "(`AGENTS.md` ou `CLAUDE.md`)"),
     ("Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.",
      "N'invoque aucun sous-agent ni workflow : applique les méthodes demandées directement ou signale-le dans ton rapport."),
@@ -309,6 +307,8 @@ def _generer_plugin_json() -> str:
 def _generer_agent(nom: str) -> str:
     src = (RACINE / "agents" / f"{nom}.md").read_text(encoding="utf-8")
     _, corps = _separer_frontmatter(src)
+    if nom == "dev-story" and SANS_CLAUSE_HOOK[0] not in corps:
+        raise RuntimeError(f"agent Antigravity {nom} : clause des hooks absente (source reformulée ?)")
     corps = _appliquer(corps, REMPLACEMENTS_CORPS_AGENT)
     conf = AGENTS_AG[nom]
     outils = "\n".join(f"  - {t}" for t in conf["tools"])

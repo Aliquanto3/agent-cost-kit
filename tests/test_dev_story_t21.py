@@ -71,10 +71,11 @@ def test_cibles_sans_clause_des_hooks_claude_code():
         assert "sinon le lint du projet). S'il renvoie des erreurs" in puce, cible.name
 
 
-def test_antigravity_controle_rapide_sous_agents_dabord():
+def test_antigravity_controle_rapide_sous_claude():
+    # Aucun installeur ne place le contrôle rapide sous `.agents/cost-kit/` : la cible garde la commande source.
     puce = _puce_controle((RACINE / "plugins" / "antigravity" / "agents" / "dev-story.md").read_text(encoding="utf-8"))
-    assert "`uv run python .agents/cost-kit/controle_rapide.py`" in puce
-    assert puce.index(".agents/cost-kit/") < puce.index(".claude/cost-kit/")
+    assert "`uv run python .claude/cost-kit/controle_rapide.py`" in puce
+    assert ".agents/cost-kit/" not in puce
 
 
 def test_vibe_controle_rapide_sous_claude_comme_son_hook():
