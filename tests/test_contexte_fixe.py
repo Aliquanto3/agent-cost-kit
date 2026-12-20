@@ -82,8 +82,8 @@ def test_poids_de_chaque_source_et_capacites_sans_usage(tmp_path):
     r, donnees = lancer(projet, racine, tmp_path / "out")
     assert r.returncode == 0, r.stderr
     main = agent_main(donnees)
-    # 3500 / 1400 caractères, fourchette sans calibration : 4,0 à 3,0 caractères par token
-    assert main["sources"]["prompt"] == {"caracteres": 3500, "tokens_min": 875, "tokens_max": 1167, "cout_usd": main["sources"]["prompt"]["cout_usd"]}
+    # 3500 / 1400 caractères, fourchette sans calibration : 4,0 à 2,2 caractères par token
+    assert main["sources"]["prompt"] == {"caracteres": 3500, "tokens_min": 875, "tokens_max": 1591, "cout_usd": main["sources"]["prompt"]["cout_usd"]}
     assert (main["sources"]["instructions"]["caracteres"], main["sources"]["instructions"]["tokens_min"]) == (1400, 350)
     assert main["sources"]["skills"]["caracteres"] == 147  # 55 + 56 + 36 : chaque ligne et son saut de ligne
     assert main["sources"]["mcp"]["caracteres"] == len("## srv-used\n" + "u" * 300) + len("## srv-idle\n" + "d" * 500)
@@ -230,7 +230,7 @@ def test_reste_borne_haute_quand_le_bas_est_negatif(tmp_path):
     ecrire(mc.dossier_transcriptions(projet, racine) / "ffff6666.jsonl", lignes)
     r, donnees = lancer(projet, racine, tmp_path / "out")
     assert r.returncode == 0, r.stderr
-    # 30 000 caractères : 7 500 à 10 000 tokens ; 9 000 - 7 500 = 1 500 en haut, 9 000 - 10 000 < 0 en bas
+    # 30 000 caractères : 7 500 à 13 636 tokens ; 9 000 - 7 500 = 1 500 en haut, 9 000 - 13 636 < 0 en bas
     reste = agent_main(donnees)["reste"]
     assert reste["tokens_min"] is None
     assert reste["tokens_max"] == 1500
@@ -325,3 +325,54 @@ def test_tarif_appel_facteur_us_et_tarif_sans_ecriture_distincte():
 
 def test_tarif_appel_alias_vibe_inconnu_sans_tarif():
     assert mc.tarif_appel(appel_tarif("claude-sonnet-5-5", source="vibe-alias-inconnu")) is None
+
+
+# --- revue passe 1 : bruit de calibration, reste jamais négatif, formes atypiques ---------------------------------
+
+
+def test_attachement_inconnu_dans_l_intervalle_ecarte_la_calibration(tmp_path):
+    projet, racine = installer(tmp_path)
+    liste = "\n".join(f"- skill-{i}: " + "d" * 20 for i in range(2))
+    lignes = [
+        attachement(0, {"type": "prompt_snapshot", "systemPrompt": ["s" * 400]}),
+        appel(1, "m1", usage(0, 5000, 0, 100)),
+        attachement(1, {"type": "skill_listing", "content": liste, "names": ["skill-0", "skill-1"], "isInitial": False}),
+        attachement(1, {"type": "date_change", "texte": "x" * 8000}),
+        appel(2, "m2", usage(0, 0, 5000 + 100 + 4000, 5)),
+    ]
+    ecrire(mc.dossier_transcriptions(projet, racine) / "abab1212.jsonl", lignes)
+    r, donnees = lancer(projet, racine, tmp_path / "out")
+    assert r.returncode == 0, r.stderr
+    # sans le bruit compté, 63 / 4 000 donnerait 0,016 car/token ; le cas est écarté : repli 2,2 à 4,0
+    assert donnees["conversion"] == {"car_par_token_min": 2.2, "car_par_token_max": 4.0, "cas_calibration": 0}
+
+
+def test_reste_jamais_negatif_meme_en_borne_haute(tmp_path):
+    projet, racine = installer(tmp_path)
+    lignes = [
+        attachement(0, {"type": "prompt_snapshot", "systemPrompt": ["s" * 40000]}),
+        appel(1, "m1", usage(0, 5000, 0, 5)),
+    ]
+    ecrire(mc.dossier_transcriptions(projet, racine) / "cdcd3434.jsonl", lignes)
+    r, donnees = lancer(projet, racine, tmp_path / "out")
+    assert r.returncode == 0, r.stderr
+    # 40 000 caractères : 10 000 à 18 182 tokens, au-dessus des 5 000 du prompt : reste borné à 0
+    reste = agent_main(donnees)["reste"]
+    assert (reste["tokens_min"], reste["tokens_max"], reste["cout_usd"]) == (None, 0, 0.0)
+    md = (tmp_path / "out" / "contexte-fixe.md").read_text(encoding="utf-8")
+    assert "≤ 0 (estimé)" in md
+    assert "-" not in md.split("Reste")[1].split("\n")[0]
+
+
+def test_formes_atypiques_ne_font_pas_planter(tmp_path):
+    projet, racine = installer(tmp_path)
+    lignes = [
+        attachement(0, {"type": "prompt_snapshot", "systemPrompt": ["s" * 40, {"type": "text"}, 7]}),
+        attachement(0, {"type": "instructions", "files": {"CLAUDE.md": "x"}}),
+        attachement(0, {"type": "instructions", "files": ["brut", {"path": "A.md", "content": "a" * 10}]}),
+        appel(1, "m1", usage(0, 5000, 0, 5)),
+    ]
+    ecrire(mc.dossier_transcriptions(projet, racine) / "efef5656.jsonl", lignes)
+    r, donnees = lancer(projet, racine, tmp_path / "out")
+    assert r.returncode == 0, r.stderr
+    assert agent_main(donnees)["sources"]["instructions"]["caracteres"] == 10

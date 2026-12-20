@@ -17,7 +17,8 @@ du prompt du premier appel et les parties mesurées donne le reste. Une transcri
 ``attachment`` (versions anciennes) donne « indisponible » (``null`` en JSON), jamais zéro.
 
 Conversion caractères -> tokens : par différence quand un attachement connu arrive seul entre deux appels
-consécutifs (ratio médian des cas de la période), sinon fourchette de 3,0 à 4,0 caractères par token.
+consécutifs (ratio médian des cas de la période), sinon fourchette de 2,2 à 4,0 caractères par token
+(décision du run du 2026-12-20 : 2,4 mesuré sur 30 cas, surtout des listes de skills en français).
 
 Usage :
     uv run --no-project python scripts/contexte_fixe.py --projet C:/chemin/du/depot --jours 30 --out mesures-couts/
@@ -48,11 +49,11 @@ from mesurer_couts import (  # noqa: E402
 )
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
-CAR_PAR_TOKEN_MIN = 3.0  # fourchette sans calibration : 3,0 à 4,0 caractères par token
+CAR_PAR_TOKEN_MIN = 2.2  # fourchette sans calibration : 2,2 à 4,0 caractères par token (décision du run du 2026-12-20)
 CAR_PAR_TOKEN_MAX = 4.0
 JOURS_DEFAUT = 30
 MAX_CANDIDATS = 10
-CALIBRATION_RESULTATS_MAX = 0.1  # un cas de calibration est écarté si les résultats d'outil de l'intervalle pèsent plus de 10 % de l'attachement
+CALIBRATION_RESULTATS_MAX = 0.1  # un cas de calibration est écarté si les résultats d'outil et attachements inconnus de l'intervalle pèsent plus de 10 % de l'attachement
 SOURCES = ("prompt", "instructions", "skills", "mcp", "outils")
 LIBELLES = {
     "prompt": "Prompt système",
@@ -128,15 +129,21 @@ class Etat:
         t = a.get("type")
         if t == "prompt_snapshot":
             sp = a.get("systemPrompt")
-            self.prompt = sum(len(x) for x in sp) if isinstance(sp, list) else len(str(sp or ""))
+            if isinstance(sp, list):
+                self.prompt = sum(len(x) if isinstance(x, str) else len(json.dumps(x)) for x in sp)
+            else:
+                self.prompt = len(str(sp or ""))
             return self.prompt
         if t == "instructions":
             if self.instructions is None:
                 self.instructions = {}
             total = 0
-            for i, f in enumerate(a.get("files") or []):
-                n = len(str((f or {}).get("content") or ""))
-                self.instructions[str((f or {}).get("path") or i)] = n
+            fichiers = a.get("files")
+            for i, f in enumerate(fichiers if isinstance(fichiers, list) else []):
+                if not isinstance(f, dict):
+                    continue
+                n = len(str(f.get("content") or ""))
+                self.instructions[str(f.get("path") or i)] = n
                 total += n
             return total
         if t == "skill_listing":
@@ -183,7 +190,7 @@ def lire_transcription(chemin: Path) -> dict:
     ``etats`` : {message.id: état au moment du premier enregistrement de l'appel} ;
     ``skills_invoques`` : noms invoqués (outil ``Skill`` ou commande ``/nom``) ; ``outils_appeles`` : noms des
     ``tool_use`` ; ``calibration`` : [(caractères, id appel précédent, id appel suivant, caractères des
-    résultats d'outil de l'intervalle)] pour les attachements ``skill_listing`` et ``deferred_tools_delta`` arrivés
+    résultats d'outil et attachements inconnus de l'intervalle)] pour les attachements ``skill_listing`` et ``deferred_tools_delta`` arrivés
     seuls (sans autre attachement connu ni message de l'utilisateur) entre deux appels consécutifs.
     """
     etat = Etat()
@@ -194,7 +201,7 @@ def lire_transcription(chemin: Path) -> dict:
     vus_attachement: set[str] = set()
     precedent: str | None = None
     entre: list[tuple[str, int]] = []  # attachements connus depuis le dernier appel : (type, caractères)
-    caracteres_resultats = 0  # caractères des résultats d'outil depuis le dernier appel
+    caracteres_resultats = 0  # caractères des résultats d'outil et attachements inconnus depuis le dernier appel
     messages_utilisateur = 0  # messages de l'utilisateur (hors résultats d'outil) depuis le dernier appel
     instantane: dict | None = None
     sale = True
@@ -211,10 +218,15 @@ def lire_transcription(chemin: Path) -> dict:
             if car is not None:
                 vus_attachement.add(a["type"])
                 sale = True
-            if car is not None:
                 entre.append((str(a["type"]), car))
+            else:
+                # Attachement inconnu (date_change, rappel…) : il peut peser dans le prompt sans être mesuré ;
+                # compté comme bruit du cas de calibration, au même titre qu'un résultat d'outil.
+                caracteres_resultats += len(json.dumps(a, ensure_ascii=False))
             continue
-        message = e.get("message") or {}
+        message = e.get("message")
+        if not isinstance(message, dict):
+            message = {}
         if message.get("role") == "assistant" and message.get("id"):
             for bloc in message.get("content") or []:
                 if isinstance(bloc, dict) and bloc.get("type") == "tool_use":
@@ -343,7 +355,7 @@ def analyser(projet: Path, racine: Path, sessions: list[str] | None, jours: int,
             ecrit = a["ecrit_5m"] + a["ecrit_1h"]
             parts = {s: tokens(_chars_source(e, s)) if _chars_source(e, s) is not None else None for s in SOURCES}
             mid_i = sum(p[2] for p in parts.values() if p)
-            fixe = p0 + (mid_i - mid0)  # exactement p0 tant que l'état ne change pas
+            fixe = max(0.0, p0 + (mid_i - mid0))  # exactement p0 tant que l'état ne change pas
             reecrit = ecrit >= fixe
             prix_tok = (tarif["ecriture_1h"] if a["ecrit_1h"] > 0 else tarif["ecriture_5m"]) if reecrit else tarif["lecture"]
             prix_tok /= 1e6
@@ -351,7 +363,7 @@ def analyser(projet: Path, racine: Path, sessions: list[str] | None, jours: int,
             g["appels_reste"] += 1
             g["reste_min"] += reste_min
             g["reste_max"] += reste_max
-            g["cout"]["reste"] += reste_mid * prix_tok
+            g["cout"]["reste"] += max(0.0, reste_mid) * prix_tok  # jamais de coût négatif
             g["cout_total"] += fixe * prix_tok
             for s in SOURCES:
                 if parts[s] is not None:
@@ -369,7 +381,7 @@ def analyser(projet: Path, racine: Path, sessions: list[str] | None, jours: int,
                 c["sessions"].add(session)
                 c["gain"] += tokens(car)[2] * prix_tok
                 c["poids"] = max(c["poids"], round(tokens(car)[2]))
-    # Capacités sans usage observé dans aucune session de la période où elles étaient chargées.
+    # Capacités sans usage observé : aucun usage dans aucune session lue (session et sous-agents), qu'elle l'ait chargée ou non.
     candidats = []
     connus_par_session: dict[str, set[str]] = defaultdict(set)
     verifiables: set[str] = set()  # serveurs dont au moins un nom d'outil différé est rattaché
@@ -449,6 +461,7 @@ def construire(resultat: dict, projet_nom: str) -> tuple[dict, str]:
         mesure = g["appels_reste"] > 0
         if mesure:
             rmin, rmax = g["reste_min"] / g["appels_reste"], g["reste_max"] / g["appels_reste"]
+            rmax = max(0.0, rmax)  # jamais un nombre négatif : au pire « ≤ 0 »
             if rmin < 0:
                 reste_json = {"tokens_min": None, "tokens_max": round(rmax), "estime": True, "cout_usd": round(g["cout"]["reste"], 6)}
                 reste_txt = f"≤ {_fmt_tokens(rmax, rmax)} (estimé)"
