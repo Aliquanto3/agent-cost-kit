@@ -4,6 +4,8 @@ export type Compteurs = {
   output: number
   cacheRead: number
   cacheWrite: number
+  /** Part de `cacheWrite` écrite avec le cache de 1 h (`cache_creation.ephemeral_1h_input_tokens`) ; absent = 0, tout à 5 min. */
+  cacheWrite1h?: number
 }
 
 /** Un sous-agent : son type, sa description courte et ses tokens par modèle. */

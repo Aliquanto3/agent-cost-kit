@@ -54,11 +54,14 @@ export function analyser(texte: string, fenetre: Fenetre, vus: Set<string>, sans
   const modeles: ParModele = {}
   for (const [id, { modele, usage }] of appels) {
     vus.add(id)
+    const creation = usage.cache_creation as Record<string, unknown> | undefined
+    const h = nombre(creation?.ephemeral_1h_input_tokens)
     const tour: Compteurs = {
       input: nombre(usage.input_tokens),
       output: nombre(usage.output_tokens),
       cacheRead: nombre(usage.cache_read_input_tokens),
       cacheWrite: nombre(usage.cache_creation_input_tokens),
+      ...(h > 0 ? { cacheWrite1h: h } : {}),
     }
     modeles[modele] = additionner(modeles[modele] ?? VIDE, tour)
   }
@@ -83,7 +86,17 @@ function sommer(a: ParModele, b: ParModele): ParModele {
 
 function moins(a: Compteurs, b: Compteurs): Compteurs {
   const m = (x: number, y: number) => Math.max(0, x - y)
-  return { input: m(a.input, b.input), output: m(a.output, b.output), cacheRead: m(a.cacheRead, b.cacheRead), cacheWrite: m(a.cacheWrite, b.cacheWrite) }
+  const ecrit = m(a.cacheWrite, b.cacheWrite)
+  // Un tour en direct sans part 1 h retranché d'un historique qui la ventile : la part 1 h restante ne
+  // dépasse pas l'écriture restante, sinon elle passerait au tarif 1 h des écritures 5 min du cumul.
+  const h = Math.min(m(a.cacheWrite1h ?? 0, b.cacheWrite1h ?? 0), ecrit)
+  return {
+    input: m(a.input, b.input),
+    output: m(a.output, b.output),
+    cacheRead: m(a.cacheRead, b.cacheRead),
+    cacheWrite: ecrit,
+    ...(h > 0 ? { cacheWrite1h: h } : {}),
+  }
 }
 
 /**

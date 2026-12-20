@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer, TurnUsage } from 'claude-code'
 
-import type { Cumul, Niveau } from '../types'
+import type { Compteurs, Cumul, Niveau } from '../types'
 import { additionner, VIDE } from './calcul'
 import { analyser, fusionner, idSousAgent, nombre, nomDossierProjet, retrancher } from './historique'
 import type { Historique, ParModele } from './historique'
@@ -216,12 +216,16 @@ async function ecrire($: EngineInterface): Promise<void> {
   await $.store.set('sessions', suite.slice(-SESSIONS_GARDEES))
 }
 
-function compteurs(u: TurnUsage) {
+function compteurs(u: TurnUsage): Compteurs {
+  // Part 1 h de l'écriture du cache, seulement si l'usage du tour la donne (sinon absente : tout à 5 min).
+  const creation = (u as { cache_creation?: Record<string, unknown> }).cache_creation
+  const h = nombre(creation?.ephemeral_1h_input_tokens)
   return {
     input: nombre(u.input_tokens),
     output: nombre(u.output_tokens),
     cacheRead: nombre(u.cache_read_input_tokens),
     cacheWrite: nombre(u.cache_creation_input_tokens),
+    ...(h > 0 ? { cacheWrite1h: h } : {}),
   }
 }
 

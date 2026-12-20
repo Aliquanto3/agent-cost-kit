@@ -4,7 +4,7 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 
 ## 1. Invariants non négociables
 
-- Scripts `scripts/*.py` : bibliothèque standard seulement, Python 3.10 compatible (`timezone.utc`, pas de `datetime.UTC`), lancés par `uv run --no-project`.
+- Scripts `scripts/*.py` : bibliothèque standard seulement, lancés par `uv run --no-project`. Minimum Python 3.10 (`timezone.utc`, pas de `datetime.UTC`), sauf `scripts/installer_vibe.py` qui exige 3.11+ (`tomllib`). La CI ne joue que Python 3.13 : la compatibilité 3.10 n'est pas testée, elle se vérifie à la relecture.
 - Sorties figées : une story qui ne vise pas une sortie Markdown ne la change pas (`tests/fixtures/avancement-attendu/`, sorties de `mesurer_couts`, `bilan_tokens`). Le JSON gagne des clés, n'en retire ni n'en renomme aucune.
 - Mods (`plugins/*`) : aucun appel de modèle, aucun appel réseau, rien ajouté au prompt ; tout hook enveloppé pour ne jamais faire échouer la session.
 - Compatibilité Claude Code : un mod charge sous la version de la CI la plus ancienne (`plugins.yml`) ; une API absente de cette version est testée par présence (`$.ui.notify ?`), jamais nommée en dur dans un `on(...)` qui ferait échouer le chargement.

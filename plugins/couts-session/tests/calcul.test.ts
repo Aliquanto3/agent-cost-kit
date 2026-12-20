@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { carbone, cout, dollars, famille, impact, METHODE, nomCourt, parametres, tokens, ttft } from '../hooks/calcul'
+import { additionner, carbone, cout, dollars, famille, impact, METHODE, nomCourt, parametres, tokens, ttft } from '../hooks/calcul'
 
 const sortieSeule = (output: number) => ({ input: 0, output, cacheRead: 0, cacheWrite: 0 })
 
@@ -112,19 +112,52 @@ describe('coût API', () => {
     expect(cout('mistral-5-0-flash', entree)).toBe(0.21)
     expect(cout('mistral-5-0-flash', lecture)).toBe(0.025)
     expect(cout('mistral-5-0-flash', sortie)).toBe(0.6)
-    // le mod applique le tarif global d'écriture 5m (1,25 x l'entrée), comme pour tous les modèles ;
-    // la ventilation 5m/1h (1,0 pour Mistral) n'est faite que par mesurer_couts.py
-    expect(cout('mistral-5-0-flash', ecriture)).toBe(0.2625)
+    // écriture sans surcoût (ecriture_cache 1,0 de l'entrée du modèle) : exactement l'entrée
+    expect(cout('mistral-5-0-flash', ecriture)).toBe(0.21)
     expect(cout('mistral-5-0-nano', entree)).toBe(0.105)
     expect(cout('mistral-5-0-nano', lecture)).toBe(0.0125)
     expect(cout('mistral-5-0-nano', sortie)).toBe(0.3)
-    expect(cout('mistral-5-0-nano', ecriture)).toBe(0.13125)
+    expect(cout('mistral-5-0-nano', ecriture)).toBe(0.105)
     // le repli famille mistral (0,70/0,07/2,10) reste pour les générations inconnues
     expect(cout('mistral-modele-pas-encore-la', entree)).toBe(0.7)
     expect(ttft('mistral-5-0-flash')).toBe(1.11) // pas de médiane publique au 2026-12-17 : repli famille
     expect(ttft('mistral-5-0-nano')).toBe(1.11)
     expect(parametres('mistral-5-0-flash')).toEqual([422.1, 422.1, 24.1, 24.1])
     expect(parametres('mistral-5-0-nano')).toEqual([95.2, 95.2, 6.7, 6.7])
+  })
+})
+
+describe('écriture du cache : durée et tarif du modèle', () => {
+  const ecriture = (cacheWrite: number, cacheWrite1h?: number) => ({
+    input: 0, output: 0, cacheRead: 0, cacheWrite, ...(cacheWrite1h === undefined ? {} : { cacheWrite1h }),
+  })
+  // claude-opus-5-5 : entrée 4 $/Mtok ; multiplicateurs globaux 5m 1,25 et 1h 2,0 (tarifs.json)
+  test('tout en 1 h : entrée x multiplicateur 1 h', () => {
+    expect(cout('claude-opus-5-5', ecriture(1e6, 1e6))).toBe(8)
+  })
+  test('sans part 1 h : entrée x multiplicateur 5 min', () => {
+    expect(cout('claude-opus-5-5', ecriture(1e6))).toBe(5)
+    expect(cout('claude-opus-5-5', ecriture(1e6, 0))).toBe(5)
+  })
+  test('mélange : somme des deux parts', () => {
+    // 600 k à 5 min (4 x 1,25 = 5 $/M) + 400 k à 1 h (4 x 2 = 8 $/M) = 3 + 3,2
+    expect(Math.abs(cout('claude-opus-5-5', ecriture(1e6, 4e5))! - 6.2)).toBeLessThan(1e-9)
+  })
+  test('part 1 h plafonnée à l’écriture totale', () => {
+    expect(cout('claude-opus-5-5', ecriture(1e6, 3e6))).toBe(8)
+  })
+  test('modèle à écriture sans surcoût (Mistral, Gemini 4) : exactement l’entrée, quelle que soit la durée', () => {
+    for (const modele of ['mistral-5-0-flash', 'gemini-4-hydrogen']) {
+      const entree = cout(modele, { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 })
+      expect(entree).toBeGreaterThan(0)
+      expect(cout(modele, ecriture(1e6))).toBe(entree)
+      expect(cout(modele, ecriture(1e6, 1e6))).toBe(entree)
+      expect(cout(modele, ecriture(1e6, 4e5))).toBe(entree)
+    }
+  })
+  test('additionner propage la part 1 h, et ne l’ajoute pas quand elle vaut 0', () => {
+    expect(additionner(ecriture(10, 4), ecriture(5))).toEqual(ecriture(15, 4))
+    expect(additionner(ecriture(10), ecriture(5))).toEqual(ecriture(15))
   })
 })
 

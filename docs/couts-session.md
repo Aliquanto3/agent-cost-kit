@@ -26,7 +26,7 @@ Limites :
 - un sous-agent au milieu d'un tour quand le mod se charge n'est compté que par la fin de ce tour : s'il avait été relancé par SendMessage, ses tours précédents ne sont pas repris ;
 - une fin de tour dont le mod n'a pas vu le début est retirée de l'historique relu : ce tour peut être sous-compté, jamais compté deux fois ;
 - une session rouverte par `/resume` dans un process où le mod tourne déjà n'est pas reprise depuis ses transcriptions ;
-- l'écriture du cache est comptée au tarif 5 min : l'usage d'un tour ne sépare pas 5 min et 1 h ;
+- l'écriture du cache est ventilée 5 min / 1 h d'après `cache_creation.ephemeral_1h_input_tokens` quand l'usage le donne (transcriptions) ; un usage de fin de tour qui ne porte pas ce champ est compté tout à 5 min ;
 - le surcoût Haiku au-delà de 100 k tokens de prompt n'est pas appliqué : l'usage d'un tour additionne ses requêtes ;
 - l'impact suit la méthode ImpactIA, expérimentale (PR EcoLogits #259 non fusionnée, [impact-input-impactia.md](impact-input-impactia.md)) : l'entrée et l'écriture du cache comptent, la lecture du cache de 0 (borne basse) au prefill complet (borne haute) ; le pied l'indique. `impact_methode_par_defaut: "ecologits"` dans `tarifs.json` revient à la sortie seule. Les cumuls ne disent pas le nombre d'appels : l'ordonnée de 17,88 ms par appel est omise. C'est une estimation, en fourchette ;
 - les tokens de sortie sont ceux que déclare l'usage du tour, exacts en direct ; `mesurer_couts.py`, qui relit des transcriptions où ce compte est parfois tronqué, les réestime (`max(sortie, caractères / 2,2)`) : les deux totaux peuvent donc différer pour une même session.
