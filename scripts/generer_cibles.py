@@ -788,7 +788,7 @@ def fichiers_antigravity() -> dict[str, str]:
             (RACINE / "skills" / "bilan-tokens" / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
         )
     for script in (
-        "mesurer_couts.py", "contexte_fixe.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
+        "mesurer_couts.py", "contexte_fixe.py", "comparer_sessions.py", "mesure_opencode.py", "mesure_codex.py", "avancement_run.py",
         "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py",
         "file_prs.py", "menage_run.py",
     ):
