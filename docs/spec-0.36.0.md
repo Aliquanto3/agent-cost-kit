@@ -112,6 +112,22 @@ Critères :
 - Étant donné le fichier modifié à la main après application, alors `--annuler` sort avec le code 2 sans rien toucher ; avec `--forcer`, l'original est restauré et la version modifiée sauvegardée.
 - Étant donné `--appliquer` sans `--oui`, alors aucun fichier n'est écrit.
 
+### Précisions de 2.5 après la relecture de sa spec (2026-12-20, `second-avis` Haiku, base b5eadd8)
+
+Décisions techniques de l'orchestrateur ; elles complètent les puces ci-dessus et l'emportent en cas d'écart.
+
+- **Identifiant** : l'`agentType` vient du `agent-<id>.meta.json` (comme dans `mesurer_couts.agents_du_projet`), pas du `.jsonl`. Sans `.meta.json`, l'agent est « introuvable » : rien de proposé ni d'appliqué. `MAIN` est exclu.
+- **Origine** : projet si un `.claude/agents/*.md` du dépôt a un `name:` de front matter égal à l'identifiant (le projet prime sur l'utilisateur, comme dans Claude Code) ; sinon utilisateur (`<accueil>/.claude/agents/*.md`) ; sinon plugin si l'identifiant contient `:` ; sinon introuvable. Option `--accueil DOSSIER` (défaut `Path.home()`) : les tests n'écrivent jamais dans le vrai `~`.
+- **Ce qui est écrit** : la liste `tools:` d'origine moins les outils proposés au retrait, dans l'ordre d'origine, recalculée au moment de `--appliquer` sur la même période (`--jours`, `--fin`). Sous 10 exécutions, ou rien à retirer : refus (code 2). La liste écrite n'est jamais vide (`Read` gardé).
+- **Format pris en charge** : seulement une ligne `tools:` dans le front matter (entre les deux `---` du début), en chaîne à virgules ou en liste `[a, b]`. Liste en bloc (`- Bash` sur les lignes suivantes), entrée avec parenthèses (`Bash(git:*)`) ou front matter illisible : proposition seule, `--appliquer` refuse (code 2) en nommant le format. Une ligne `tools:` dans le corps n'est jamais touchée.
+- **Octets** : lecture et écriture en octets ; BOM, fins de ligne (CRLF ou LF) et séparateurs conservés ; seule la valeur de `tools:` change. Critères ajoutés : un fichier CRLF avec BOM ressort identique hors de la valeur, et `--annuler` le rend identique à l'octet.
+- **Ordre et atomicité** (REVIEW.md §4) : 1) sauvegarde créée en exclusif (`open(..., "xb")`, suffixe `-N` en cas de collision) ; 2) contenu nouveau calculé et haché ; 3) `journal.json` écrit (temporaire puis `os.replace`) avec la sauvegarde d'origine et l'empreinte attendue ; 4) fichier d'agent remplacé (temporaire puis `os.replace`). `--annuler` restaure par copie d'octets atomique.
+- **Gain estimé** : les transcriptions ne donnent pas le poids d'un outil. Le gain est une estimation par un ordre de grandeur de taille de schéma par outil intégré (table dans le script, source et « non mesuré » écrits à côté), multiplié par les appels de l'agent sur la période et le prix de lecture du cache (`tarif_appel`, garde si `None`), ramené à 30 jours, affiché en fourchette et marqué « estimation ».
+- **Agents de plugin** : liste resserrée = outils appelés ∪ {Read} ; si la définition est trouvée sous `<accueil>/.claude/plugins/**/agents/<agent>.md`, sa liste `tools:` d'origine sert de base, sinon le rapport le dit.
+- **Codes** : 0 succès ; 1 aucune transcription (mode rapport existant et `--proposer`, `--appliquer`) ; 2 refus, avec la raison sur stderr. `--annuler` ne lit pas les transcriptions.
+- **Cas d'erreur couverts par des tests** : journal absent (« rien à annuler », code 2), journal illisible (code 2, rien écrit), fichier d'agent disparu (code 2 ; `--forcer` le restaure), collision de nom de sauvegarde, agent sans `.meta.json`, deux fichiers projet et utilisateur de même nom (le projet est choisi).
+- **Risque résiduel accepté** : un outil utile mais rare, ou appelé sans être nommé dans la consigne (Bash pour `git`), peut être proposé au retrait. D'où l'aperçu par défaut, le seuil de 10 exécutions, la mention « aucun usage observé » et l'annulation ; la doc le dit.
+
 ## Story 2.6 — Coût par PR fusionnée ou abandonnée (piste 4)
 
 Fiche courte (taille M). Fichiers : `scripts/mesurer_couts.py` (nouvelle sortie `branches.csv`), `scripts/cout_par_pr.py` (nouveau), `tests/test_cout_par_pr.py`, `docs/mesurer-couts.md`.
