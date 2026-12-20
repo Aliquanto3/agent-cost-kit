@@ -2,6 +2,19 @@
 
 [← README](../README.md)
 
+### Ce que `/usage` fait déjà, ce que le kit ajoute
+
+Claude Code a sa commande `/usage`. Commencez par elle pour la session en cours. Le kit sert pour le reste. Faits relevés le 2026-12-20 sur la [doc officielle des coûts](https://code.claude.com/docs/en/costs) (section « Using the /usage command »).
+
+| `/usage` (Claude Code) | Le kit en plus |
+|---|---|
+| Tokens et coût estimé de la session en cours, remis à zéro par `/clear`. Sur Pro, Max et Ultra, ce coût estimé n'est pas la facture. | Le coût par story et par rôle (`dev-story`, `second-avis`, `reviewer`…), relu dans vos transcriptions. |
+| Cache lu et écrit par modèle, ligne « Prompt cache (main) » : part servie par le cache, échecs, état chaud ou froid. La page précise qu'elle couvre la conversation principale, pas les sous-agents. | Le cache et les expirations des sous-agents. |
+| Usage récent par skill, sous-agent, plugin et serveur MCP, en pourcentage, avec des recommandations (formules Pro, Max, Ultra, Team, Enterprise). La touche `f` les applique, chaque changement étant montré avant (v2.1.305 ou plus). | Les contrefactuels : le coût avec un cache d'une heure, ou avec un autre modèle. |
+| Données de la machine locale seulement. | L'empreinte carbone estimée, la comparaison avant / après (`--comparer`, `--avant-apres`) et plusieurs harnais (Claude Code, Vibe, Antigravity, Codex, OpenCode). |
+
+La page officielle ne confirme pas le cache des sous-agents, le coût par story, les contrefactuels ni le carbone : c'est ce que le kit ajoute.
+
 ## Mesurer avant de changer
 
 ```
