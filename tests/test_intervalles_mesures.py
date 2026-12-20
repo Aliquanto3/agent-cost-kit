@@ -77,8 +77,11 @@ def test_valeurs_du_fichier_publie():
 
 # --- README et vitrine : chaque chiffre de tête porte son effectif et renvoie à sa ligne ---
 
-_LIEN = re.compile(r"\]\(docs/mesures\.md\?plain=1#L(\d+)\)")
-_EFFECTIF = re.compile(r"n = \d|\d+ (?:projects|dépôts)|count not published|effectif non publié")
+# README : lien relatif ; site : URL absolue du dépôt (la page est servie par GitHub Pages)
+_LIEN = re.compile(
+    r"(?:\]\(|href=\")(?:https://github\.com/Aliquanto3/agent-cost-kit/blob/master/)?docs/mesures\.md\?plain=1#L(\d+)[)\"]"
+)
+_EFFECTIF = re.compile(r"\bn = \d+ (?:stories|projects|projets|runs|essais)\b|\b\d+ (?:projects|projets)\b|count not published|effectif non publié")
 FIGURES = {
     README_EN: ["4 to 5 times", "36 to 47 %", "28 to 30 %", "78 to 86 %", "0.31 to 0.36", "$2.36", "$16.57", "about 80 %"],
     README_FR: ["4 à 5 fois", "36 à 47 %", "28 à 30 %", "78 à 86 %", "0,31 à 0,36", "2,36 $", "16,57 $", "environ 80 %"],
@@ -101,7 +104,7 @@ def test_chaque_chiffre_de_tete_porte_son_effectif(chemin):
         positions = [m.start() for m in re.finditer(re.escape(figure), texte)]
         assert positions, figure
         for debut in positions:
-            suite = texte[debut : debut + 450]
+            suite = texte[debut : debut + 250]
             assert _EFFECTIF.search(suite), (figure, suite[:120])
 
 
@@ -110,7 +113,7 @@ def _ligne_de(lignes: list[str], jeton: str) -> int:
     return next(i + 1 for i in range(debut, len(lignes)) if jeton in lignes[i])
 
 
-@pytest.mark.parametrize("chemin", [README_EN, README_FR], ids=["en", "fr"])
+@pytest.mark.parametrize("chemin", [README_EN, README_FR, PAGE], ids=["en", "fr", "site"])
 def test_liens_vers_les_lignes_de_mesures(chemin):
     lignes = MESURES.read_text(encoding="utf-8").splitlines()
     cibles = {
@@ -123,7 +126,9 @@ def test_liens_vers_les_lignes_de_mesures(chemin):
         "| 5 fois moins cher": "6,77 à 7,31 $",
         "| 0,31 à 0,36 $": "3 projets",
     }
-    liens = {int(n) for n in _LIEN.findall(chemin.read_text(encoding="utf-8"))}
+    texte = chemin.read_text(encoding="utf-8")
+    assert "mesures.md#" not in texte, "lien vers un titre : renvoyer à la ligne (?plain=1#Lnn)"
+    liens = {int(n) for n in _LIEN.findall(texte)}
     for debut, contenu in cibles.items():
         numero = _ligne_de(lignes, debut)
         assert contenu in lignes[numero - 1], (debut, contenu)

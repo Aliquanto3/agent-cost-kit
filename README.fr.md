@@ -4,9 +4,9 @@
 
 Un plugin Claude Code pour développer par agents en payant une fraction du prix, sans perdre en qualité de revue. Chaque chiffre de l'accroche ci-dessous renvoie à la ligne qui le contient.
 
-- **4 à 5 fois moins cher** : [4 fois](docs/mesures.md?plain=1#L26) sur une nuit de 5 stories d'un seul projet, orchestration comprise ([n = 5 stories](docs/mesures.md?plain=1#L96)), où la story médiane est passée de **[16,57 $ à environ 4 $ (2,36 $ hors orchestration)](docs/genese.md?plain=1#L23)** (16,57 $ est la médiane des stories antérieures de ce projet, effectif non publié ; 2,36 $ est la médiane des 5 stories, étendue 1,21 à 3,37 $, [n = 5 stories](docs/mesures.md?plain=1#L89)) ; [5 fois](docs/mesures.md?plain=1#L54) sur la même story jouée trois fois avec le kit 0.1 contre l'ancien setup Opus sans kit, à qualité comparable ([n = 3 essais par setup](docs/mesures.md?plain=1#L97), bornes seulement).
-- **[L'agent qui relance des agents pèse 36 à 47 % d'une story](docs/mesures.md?plain=1#L12)** ([n = 3 dépôts](docs/mesures.md?plain=1#L85)) : le kit interdit l'imbrication.
-- **[Un cache de sous-agent à 1 h coûte 28 à 30 % de plus](docs/mesures.md?plain=1#L14)** pour les sous-agents sans expiration ([n = 3 dépôts](docs/mesures.md?plain=1#L86)), [la grande majorité](docs/mesures.md?plain=1#L15) (78 à 86 %, [n = 3 dépôts](docs/mesures.md?plain=1#L87)).
+- **4 à 5 fois moins cher** : [4 fois](docs/mesures.md?plain=1#L26) sur une nuit de 5 stories d'un seul projet, orchestration comprise ([n = 5 stories](docs/mesures.md?plain=1#L96)), où la story médiane est passée de **[16,57 $ à environ 4 $ (2,36 $ hors orchestration)](docs/genese.md?plain=1#L23)** (16,57 $ est la story médiane du même projet avec l'ancien setup, effectif non publié ; 2,36 $ est la médiane des 5 stories, étendue 1,21 à 3,37 $, [n = 5 stories](docs/mesures.md?plain=1#L89)) ; [5 fois](docs/mesures.md?plain=1#L54) sur la même story jouée trois fois avec le kit 0.1 contre l'ancien setup Opus sans kit, à qualité comparable ([n = 3 essais par setup](docs/mesures.md?plain=1#L97), bornes seulement).
+- **[L'agent qui relance des agents pèse 36 à 47 % d'une story](docs/mesures.md?plain=1#L12)** ([n = 3 projets](docs/mesures.md?plain=1#L85)) : le kit interdit l'imbrication.
+- **[Un cache de sous-agent à 1 h coûte 28 à 30 % de plus](docs/mesures.md?plain=1#L14)** pour les sous-agents sans expiration ([n = 3 projets](docs/mesures.md?plain=1#L86)), [la grande majorité](docs/mesures.md?plain=1#L15) (78 à 86 %, [n = 3 projets](docs/mesures.md?plain=1#L87)).
 
 Ces choix viennent de mesures sur 109 stories et environ 1 850 $ d'équivalent API ([détail](docs/mesures.md)), puis d'une veille de 47 dépôts et de 20 tests pratiques : [d'où vient le kit et ce que les tests ont conclu](docs/genese.md).
 
@@ -101,11 +101,11 @@ Autre règle expérimentale, avant dev-story : une petite story bien décrite da
 
 ## Les cinq règles qui comptent
 
-1. **Pas d'agent qui relance des agents.** L'agent intermédiaire pèse 36 à 47 % d'une story ([n = 3 dépôts](docs/mesures.md?plain=1#L85)).
-2. **Garder le cache des sous-agents à 5 min.** Le cache à 1 h coûte 28 à 30 % de plus ([n = 3 dépôts](docs/mesures.md?plain=1#L86)), et 78 à 86 % des sous-agents n'ont aucune expiration ([n = 3 dépôts](docs/mesures.md?plain=1#L87)).
-3. **Compter les appels et le contexte lu.** Le cache représente environ 80 % du coût (79 à 80 % dans chacun de [3 dépôts](docs/mesures.md?plain=1#L88)) ; dans le corpus historique (Opus), une story coûtait environ 0,31 à 0,36 $ par million de « pic de contexte × appels » cumulé sur ses agents ([n = 3 dépôts](docs/mesures.md?plain=1#L98), étendue seulement). Le rapport dépend des modèles et du cache : une session isolée peut s'en écarter, comme dans l'exemple ci-dessus.
+1. **Pas d'agent qui relance des agents.** L'agent intermédiaire pèse 36 à 47 % d'une story ([n = 3 projets](docs/mesures.md?plain=1#L85)).
+2. **Garder le cache des sous-agents à 5 min.** Le cache à 1 h coûte 28 à 30 % de plus ([n = 3 projets](docs/mesures.md?plain=1#L86)), et 78 à 86 % des sous-agents n'ont aucune expiration ([n = 3 projets](docs/mesures.md?plain=1#L87)).
+3. **Compter les appels et le contexte lu.** Le cache représente environ 80 % du coût (79 à 80 % dans chacun de [3 projets](docs/mesures.md?plain=1#L88)) ; dans le corpus historique (Opus), une story coûtait environ 0,31 à 0,36 $ par million de « pic de contexte × appels » cumulé sur ses agents ([n = 3 projets](docs/mesures.md?plain=1#L98), étendue seulement). Le rapport dépend des modèles et du cache : une session isolée peut s'en écarter, comme dans l'exemple ci-dessus.
 4. **Réduire le contexte fixe.** Couper les skills claude.ai retire 8,4 k tokens à chaque agent.
-5. **Sonnet pour coder, Opus pour relire, Haiku pour le second avis.** Sur une nuit de 5 stories, orchestration comprise : environ 4 $ par story en médiane, contre 16,57 $ avec l'ancien setup (2,36 $ hors orchestration, [n = 5 stories](docs/mesures.md?plain=1#L89) ; la médiane de 16,57 $ vient des stories antérieures du même projet, effectif non publié).
+5. **Sonnet pour coder, Opus pour relire, Haiku pour le second avis.** Sur une nuit de 5 stories, orchestration comprise : environ 4 $ par story en médiane, contre 16,57 $ avec l'ancien setup (2,36 $ hors orchestration, [n = 5 stories](docs/mesures.md?plain=1#L89) ; 16,57 $ est la story médiane du même projet avec l'ancien setup, effectif non publié).
 
 Mesurez votre point de départ avant de changer de méthode : `/agent-cost-kit:mesurer-couts`.
 
