@@ -1724,17 +1724,17 @@ def branche_agent(chemin: Path) -> str:
     if chemin.suffix != ".jsonl" or not chemin.is_file():
         return ""
     try:
-        lignes = chemin.read_text(encoding="utf-8").splitlines()
+        with chemin.open(encoding="utf-8") as f:
+            for ligne in f:  # arrêt à la première entrée qui porte le champ, sans lire tout le fichier
+                try:
+                    entree = json.loads(ligne)
+                except ValueError:
+                    continue
+                if isinstance(entree, dict) and entree.get("gitBranch"):
+                    branche = str(entree["gitBranch"])
+                    return "" if branche == "HEAD" else branche
     except (OSError, UnicodeDecodeError):
         return ""
-    for ligne in lignes:
-        try:
-            entree = json.loads(ligne)
-        except ValueError:
-            continue
-        if isinstance(entree, dict) and entree.get("gitBranch"):
-            branche = str(entree["gitBranch"])
-            return "" if branche == "HEAD" else branche
     return ""
 
 
@@ -2063,7 +2063,7 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
             chemin = chemins_agents.get((l["session"], l["agent"]))
             writer.writerow([l["session"], l["agent"], branche_agent(chemin) if chemin else ""])
 
-    index ={(l["session"], l["agent"]): l for l in lignes}
+    index = {(l["session"], l["agent"]): l for l in lignes}
     # Parent dont tous les appels sont rattachés à une autre session (dédoublonnage) : on le cherche là.
     par_agent = {l["agent"]: l for l in lignes if l["type"] != "MAIN"}
 

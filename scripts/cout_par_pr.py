@@ -5,7 +5,9 @@ Lit ``agents.csv`` et ``branches.csv`` d'un dossier de mesures (sortie de ``mesu
 agents par branche git, puis rattache chaque branche à sa PR par un seul ``gh pr list`` (``--hors-ligne FICHIER``
 pour un JSON enregistré, sans réseau). Écrit ``cout_par_pr.md`` et ``cout_par_pr.json`` dans le dossier.
 
-    python cout_par_pr.py [DOSSIER] [--hors-ligne prs.json]
+    python cout_par_pr.py [DOSSIER] [--repo PROPRIETAIRE/DEPOT] [--hors-ligne prs.json]
+
+Sans ``--repo``, ``gh`` prend le dépôt du dossier courant : lancer depuis le projet mesuré.
 
 Codes de sortie : 0 succès ; 1 fichier de mesures absent ; 2 JSON de PR illisible ou ``gh`` en échec.
 Bibliothèque standard seulement.
@@ -43,22 +45,36 @@ def lire_csv(chemin: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def charger_prs(hors_ligne: Path | None) -> list[dict]:
+def commande_gh(repo: str | None) -> list[str]:
+    """Arguments de l'unique ``gh pr list``."""
+    commande = ["gh", "pr", "list", "--state", "all", "--limit", str(LIMITE_PR), "--json", CHAMPS_GH]
+    return commande + ["--repo", repo] if repo else commande
+
+
+def charger_prs(hors_ligne: Path | None, repo: str | None = None) -> list[dict]:
     """Liste des PR : fichier JSON enregistré, ou un seul ``gh pr list``."""
     if hors_ligne is not None:
         texte = hors_ligne.read_text(encoding="utf-8")
     else:
-        resultat = subprocess.run(
-            ["gh", "pr", "list", "--state", "all", "--limit", str(LIMITE_PR), "--json", CHAMPS_GH],
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
+        try:
+            resultat = subprocess.run(
+                commande_gh(repo), capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+        except FileNotFoundError:
+            raise ValueError("`gh` introuvable : l'installer, ou passer --hors-ligne FICHIER") from None
         if resultat.returncode != 0:
             raise ValueError(f"`gh pr list` a échoué : {resultat.stderr.strip()}")
         texte = resultat.stdout
     donnees = json.loads(texte)
     if not isinstance(donnees, list):
         raise ValueError("le JSON de PR doit être une liste")
-    return [p for p in donnees if isinstance(p, dict)]
+    prs = [p for p in donnees if isinstance(p, dict)]
+    for p in prs:
+        try:
+            p["number"] = int(p["number"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"PR sans numéro entier : {p!r:.120}") from None
+    return prs
 
 
 def choisir_pr(candidates: list[dict], jour: str) -> dict:
@@ -87,12 +103,13 @@ def calculer(agents: list[dict], branches: list[dict], prs: list[dict]) -> dict:
     for a in agents:
         cout = float(a.get("cout_usd") or 0)
         branche = branche_de.get((a["session"], a["agent"]), "")
-        if not branche:
-            sans_branche["agents"] += 1
-            sans_branche["cout_usd"] += cout
-        elif branche in BRANCHES_PRINCIPALES:
+        if str(a.get("type", "")) == "MAIN" or branche in BRANCHES_PRINCIPALES:
+            # Session principale : orchestration, quelle que soit sa branche.
             principale["agents"] += 1
             principale["cout_usd"] += cout
+        elif not branche:
+            sans_branche["agents"] += 1
+            sans_branche["cout_usd"] += cout
         elif branche in par_branche_pr:
             pr = choisir_pr(par_branche_pr[branche], str(a.get("jour", "")))
             ligne = par_pr.setdefault(
@@ -157,7 +174,7 @@ def rapport(res: dict) -> str:
     o = res["orchestration_hors_story"]
     haut += [
         "",
-        (f"Orchestration et hors story (branche principale, hors des catégories ci-dessus) : {o['agents']} agents, "
+        (f"Orchestration et hors story (sessions principales et branche principale, hors des catégories ci-dessus) : {o['agents']} agents, "
         f"{o['cout_usd']:.2f} $."),
         f"Sans branche : {res['sans_branche']['agents']} agents, {res['sans_branche']['cout_usd']:.2f} $.",
         "",
@@ -195,13 +212,15 @@ def main(argv: list[str] | None = None) -> int:
                            help="dossier de mesures contenant agents.csv et branches.csv (défaut : ./mesures-couts)")
     analyseur.add_argument("--hors-ligne", type=Path, metavar="FICHIER",
                            help="JSON de PR enregistré (même forme que la sortie de `gh pr list --json`), sans appel à gh")
+    analyseur.add_argument("--repo", metavar="PROPRIETAIRE/DEPOT",
+                           help="dépôt GitHub des PR (défaut : celui du dossier courant, selon gh)")
     options = analyseur.parse_args(argv)
     for nom in ("agents.csv", "branches.csv"):
         if not (options.dossier / nom).is_file():
             print(f"{nom} absent de {options.dossier} : lancer d'abord mesurer_couts.py", file=sys.stderr)
             return 1
     try:
-        prs = charger_prs(options.hors_ligne)
+        prs = charger_prs(options.hors_ligne, options.repo)
     except (OSError, ValueError) as erreur:
         print(f"PR illisibles : {erreur}", file=sys.stderr)
         return 2

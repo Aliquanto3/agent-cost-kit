@@ -168,3 +168,53 @@ def test_fichiers_absents_et_json_invalide(tmp_path, capsys):
     faux.write_text("{}", encoding="utf-8")
     assert cpp.main([str(tmp_path), "--hors-ligne", str(faux)]) == 2
     assert "PR illisibles" in capsys.readouterr().err
+
+
+def test_session_principale_hors_pr_quelle_que_soit_sa_branche():
+    # Revue passe 1 : la session principale sur une branche de story ne doit pas gonfler sa PR.
+    agents = [
+        {"session": "s1", "agent": "MAIN", "type": "MAIN", "jour": JOUR, "cout_usd": "50"},
+        {"session": "s1", "agent": "ag1", "type": "dev-story", "jour": JOUR, "cout_usd": "2"},
+    ]
+    branches = [{"session": "s1", "agent": "MAIN", "branche": "feat/a"},
+                {"session": "s1", "agent": "ag1", "branche": "feat/a"}]
+    res = cpp.calculer(agents, branches, [pr(1, "feat/a", "MERGED", merge=True)])
+    assert res["synthese"]["fusionné"] == {"prs": 1, "agents": 1, "cout_usd": 2.0}
+    assert res["orchestration_hors_story"] == {"agents": 1, "cout_usd": 50.0}
+
+
+def test_appel_gh_unique_et_depot_explicite(monkeypatch, tmp_path):
+    appels = []
+
+    class Resultat:
+        returncode, stdout, stderr = 0, json.dumps([pr(3, "feat/a", "OPEN")]), ""
+
+    def faux_run(commande, **kwargs):
+        appels.append(commande)
+        return Resultat()
+
+    monkeypatch.setattr(cpp.subprocess, "run", faux_run)
+    assert cpp.charger_prs(None, "proprio/depot")[0]["number"] == 3
+    assert cpp.charger_prs(None)[0]["number"] == 3
+    assert appels == [
+        ["gh", "pr", "list", "--state", "all", "--limit", "1000", "--json",
+         "number,headRefName,state,mergedAt,createdAt,title", "--repo", "proprio/depot"],
+        ["gh", "pr", "list", "--state", "all", "--limit", "1000", "--json",
+         "number,headRefName,state,mergedAt,createdAt,title"],
+    ]
+
+
+def test_gh_absent_et_numero_invalide(monkeypatch, tmp_path, capsys):
+    (tmp_path / "agents.csv").write_text("session,agent\n", encoding="utf-8")
+    (tmp_path / "branches.csv").write_text("session,agent,branche\n", encoding="utf-8")
+
+    def absent(commande, **kwargs):
+        raise FileNotFoundError(2, "introuvable")
+
+    monkeypatch.setattr(cpp.subprocess, "run", absent)
+    assert cpp.main([str(tmp_path)]) == 2
+    assert "`gh` introuvable" in capsys.readouterr().err
+    faux = tmp_path / "prs.json"
+    faux.write_text(json.dumps([{"number": "abc", "headRefName": "feat/a"}]), encoding="utf-8")
+    assert cpp.main([str(tmp_path), "--hors-ligne", str(faux)]) == 2
+    assert "PR sans numéro entier" in capsys.readouterr().err

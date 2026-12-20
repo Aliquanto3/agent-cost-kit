@@ -78,13 +78,14 @@ Cela compare le coût, pas la qualité ; les deux périodes n'ont pas forcément
 `mesurer_couts.py` écrit aussi `branches.csv` (`session`, `agent`, `branche`) : la branche git de chaque agent, lue dans `gitBranch` de sa première entrée. Absente, ou `HEAD` (tête détachée) : vide. Les sessions Vibe, Antigravity, Codex et OpenCode n'ont pas ce champ (branche vide).
 
 ```bash
-uv run python scripts/cout_par_pr.py mesures-couts/               # un appel `gh pr list --state all --limit 1000`
-uv run python scripts/cout_par_pr.py mesures-couts/ --hors-ligne prs.json   # JSON enregistré, sans réseau
+uv run --no-project python scripts/cout_par_pr.py mesures-couts/               # un appel `gh pr list --state all --limit 1000`
+uv run --no-project python scripts/cout_par_pr.py mesures-couts/ --repo proprietaire/depot   # dépôt explicite
+uv run --no-project python scripts/cout_par_pr.py mesures-couts/ --hors-ligne prs.json   # JSON enregistré, sans réseau
 ```
 
-`cout_par_pr.py` regroupe les agents par branche, rattache chaque branche à sa PR et écrit `cout_par_pr.md` et `cout_par_pr.json` dans le dossier. Quatre catégories exclusives : **fusionné**, **abandonné** (PR fermée sans fusion), **en cours** (PR ouverte), **sans PR** (travail local, PR supprimée ou hors des 1 000 dernières ; le rapport signale la limite quand elle est atteinte). `master` et `main` sont rangées à part (« orchestration et hors story »), les agents sans branche aussi. Part abandonnée = abandonné / (fusionné + abandonné). Par PR : coût, nombre d'agents, passes de revue (agents de type `reviewer`) ; les 5 plus chères de chaque état.
+`cout_par_pr.py` regroupe les agents par branche, rattache chaque branche à sa PR et écrit `cout_par_pr.md` et `cout_par_pr.json` dans le dossier. Quatre catégories exclusives : **fusionné**, **abandonné** (PR fermée sans fusion), **en cours** (PR ouverte), **sans PR** (travail local, PR supprimée ou hors des 1 000 dernières ; le rapport signale la limite quand elle est atteinte). Sans `--repo`, `gh` interroge le dépôt du dossier courant : lancer depuis le projet mesuré. Les sessions principales (quelle que soit leur branche), `master` et `main` sont rangées à part (« orchestration et hors story »), les agents sans branche aussi. Part abandonnée = abandonné / (fusionné + abandonné). Par PR : coût, nombre d'agents, passes de revue (agents de type `reviewer`) ; les 5 plus chères de chaque état.
 
-Limites : une branche réutilisée par plusieurs PR est rattachée à la plus récente créée au plus tard le jour du premier appel de l'agent, ou à la plus ancienne si le travail précède toutes les PR ; la comparaison se fait au jour près. Le coût d'une PR est celui des agents de la session, pas celui de la session principale.
+Limites : une branche réutilisée par plusieurs PR est rattachée à la plus récente créée au plus tard le jour du premier appel de l'agent, ou à la plus ancienne si le travail précède toutes les PR ; la comparaison se fait au jour près. Le coût d'une PR est celui des sous-agents rattachés à sa branche, jamais celui d'une session principale.
 
 ## Alerte de dérapage
 
