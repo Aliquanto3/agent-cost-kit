@@ -35,23 +35,28 @@ DIVERGENCES = {
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
         (gc.PUCE_POSIX_COURTE, gc.PUCE_POSIX_COMPLETE),
         gc.SANS_CLAUSE_HOOK,  # pas de hooks Claude Code sous Vibe
+        gc.SANS_LIGNE_CONSIGNES["dev-story"],  # Vibe charge AGENTS.md nativement
     ],
     # dev-story-fort : même corps que dev-story, seul l'alias diffère (spec 0.28.0, story 2).
     "dev-story-fort": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
         (gc.PUCE_POSIX_COURTE, gc.PUCE_POSIX_COMPLETE),
         gc.SANS_CLAUSE_HOOK,  # pas de hooks Claude Code sous Vibe
+        gc.SANS_LIGNE_CONSIGNES["dev-story"],
     ],
     "reviewer": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
         ("outil lancé avec le délai maximal (600000 ms)",
          "appelé avec le délai maximal disponible (600 s, réglé dans ce fichier)"),
+        gc.SANS_LIGNE_CONSIGNES["reviewer"],
     ],
     "second-avis": [
         ("le prix de Haiku est multiplié par 5", "la lecture coûte cher sans besoin"),
+        gc.SANS_LIGNE_CONSIGNES["second-avis"],
     ],
     "lookup": [
         ("le prix de Haiku est multiplié par 5", "la lecture coûte cher sans besoin"),
+        gc.SANS_LIGNE_CONSIGNES["lookup"],
     ],
 }
 
@@ -72,6 +77,14 @@ def _corps_md(nom):
 
 def _toml(nom):
     return tomllib.loads(_lire(f"vibe-agents/{nom}.toml"))
+
+
+def _attendu_corps(lignes, nom):
+    # Sur le texte entier : une divergence peut retirer une ligne (SANS_LIGNE_CONSIGNES), pas seulement la réécrire.
+    texte = "\n".join(lignes) + "\n"
+    for marqueur, remplacement in DIVERGENCES[nom]:
+        texte = texte.replace(marqueur, remplacement)
+    return texte.strip("\n").split("\n")
 
 
 def _attendu(ligne, nom):
@@ -129,13 +142,13 @@ def test_sans_outil_edition(nom):
 def test_parite_corps(nom):
     corps_md = _corps_md(nom)
     corps_toml = _toml(nom)["instructions"].strip("\n").split("\n")
-    assert corps_toml == [_attendu(ligne, nom) for ligne in corps_md]
+    assert corps_toml == _attendu_corps(corps_md, nom)
     assert len(corps_toml) <= PLAFONDS[nom]
 
 
 @pytest.mark.parametrize("nom", AGENTS)
 def test_divergences_presentes(nom):
-    corps = "\n".join(_corps_md(nom))
+    corps = "\n".join(_corps_md(nom)) + "\n"
     for marqueur, _ in DIVERGENCES[nom]:
         assert marqueur in corps
 

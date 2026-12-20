@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-> **Essai sans installer le plugin** : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.36.0 agent-cost-kit-mesurer --projet .` lance ce même script (mêmes options, mêmes sorties) depuis un paquet construit à la volée ; voir `pyproject.toml`. Le paquet embarque les tables de `plugins/couts-session/donnees/` (`tarifs.json`, `tarifs-openai.json`, `impact-opencode.json`), pas les fichiers d'agents `vibe-agents/` : avec `--vibe`, le modèle d'un sous-agent se lit dans `~/.vibe/agents/` ou les plugins installés, sans le dernier repli sur le dépôt du kit.
+> **Essai sans installer le plugin** : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.37.0 agent-cost-kit-mesurer --projet .` lance ce même script (mêmes options, mêmes sorties) depuis un paquet construit à la volée ; voir `pyproject.toml`. Le paquet embarque les tables de `plugins/couts-session/donnees/` (`tarifs.json`, `tarifs-openai.json`, `impact-opencode.json`), pas les fichiers d'agents `vibe-agents/` : avec `--vibe`, le modèle d'un sous-agent se lit dans `~/.vibe/agents/` ou les plugins installés, sans le dernier repli sur le dépôt du kit.
 
 ## Ce que `/usage` fait déjà, ce que le kit ajoute
 
