@@ -70,3 +70,29 @@ La qualité est comparable, pour un coût 5 fois moindre. Sur 10 autres stories 
 - Les bancs comptent 1 à 3 essais par case. Les défauts sont jugés par une contre-revue Opus, pas par une vérité terrain postérieure. Ce sont des indications, pas des statistiques.
 - L'enchaînement de la version 0.2 (second avis Haiku, puis reviewer Opus) est maintenant mesuré en série, mais sur une seule nuit de 5 stories d'un seul projet, sans contre-revue indépendante après coup.
 - La session principale pèse 10 à 23 % du total avec l'ancienne méthode. Avec le kit, elle reste modeste (0,3 $ par story sur Opus medium) si elle ne fait qu'orchestrer.
+
+## Effectifs et intervalles des chiffres de tête
+
+Chaque chiffre de tête du README (`README.md`, `README.fr.md`) et de la page `site/` renvoie à une ligne de cette section, qui dit sur quoi il repose. **Les données brutes des 109 stories ne sont pas versionnées** : seules les valeurs publiées par story, par projet ou par essai (tableaux de cette page, `bancs/README.md`, `mesures/`) sont recopiées dans `bancs/valeurs-tete.csv`, avec le lien vers leur ligne. Aucune valeur n'est reconstituée.
+
+Méthode : `scripts/intervalles_mesures.py` lit ce fichier et donne, pour chaque chiffre, l'effectif n, la médiane et l'étendue observée. L'intervalle à 95 % est celui de la médiane par bootstrap (2 000 tirages avec remise, graine 0, `scripts/stats_kit.py`), calculé sur les valeurs individuelles (une par story, par projet ou par essai) et jamais sur des moyennes de moyennes ; il n'est donné qu'à partir de n = 10, sinon la table écrit « n < 10 ». Les bancs sont des indications, pas des statistiques : un effectif de 3 projets ou de 5 stories ne permet aucun intervalle. La table se régénère par `uv run --no-project python scripts/intervalles_mesures.py --ecrire` ; un test échoue si elle est périmée.
+
+Chiffres calculables à partir des valeurs publiées (table générée, ne pas la modifier à la main) :
+
+<!-- intervalles-mesures:debut -->
+| Chiffre | n | Médiane | Étendue | Intervalle à 95 % |
+|---|---|---|---|---|
+| Part de l'agent intermédiaire dans une story (% ; médiane de chaque projet) | 3 | 38 | 36 à 47 | n < 10 (n = 3), pas d'intervalle |
+| Surcoût du cache à 1 h sur un agent sans expiration (% ; un chiffre par projet) | 3 | 29 | 28 à 30 | n < 10 (n = 3), pas d'intervalle |
+| Sous-agents sans aucune expiration de cache (% ; un chiffre par projet) | 3 | 82 | 78 à 86 | n < 10 (n = 3), pas d'intervalle |
+| Part du cache dans le coût (% ; écriture + lecture de chaque projet) | 3 | 79 | 79 à 80 | n < 10 (n = 3), pas d'intervalle |
+| Coût de la chaîne d'une story de la nuit autonome ($ ; hors orchestration) | 5 | 2,36 | 1,21 à 3,37 | n < 10 (n = 5), pas d'intervalle |
+<!-- intervalles-mesures:fin -->
+
+Chiffres sans valeurs individuelles publiées (seuls l'effectif et l'étendue sont connus) :
+
+| Chiffre | n | Ce qu'on sait |
+|---|---|---|
+| 4 fois moins cher sur la nuit autonome | 5 stories d'un seul projet | Médiane de la chaîne de 2,36 $ (table ci-dessus), contre 16,57 $ pour la story médiane du même projet avec l'ancien setup : effectif et valeurs de ce côté non publiés (P90 61,72 $). Rapport de deux médianes, sans intervalle. |
+| 5 fois moins cher, kit 0.1 contre l'ancien setup | 3 essais par setup, une seule story | Ancien setup 6,77 à 7,31 $, kit 1,18 à 1,60 $ ; seules les bornes sont publiées. |
+| 0,31 à 0,36 $ par million de « pic × appels » | 3 projets | Étendue des trois projets ; la valeur de chaque projet n'est pas publiée. |

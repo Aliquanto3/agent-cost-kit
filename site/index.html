@@ -36,9 +36,9 @@ footer{margin-top:3rem;color:var(--mut);font-size:.9rem}
 <p class="lead">A Claude Code plugin for agent-based development at a fraction of the cost, without losing review quality. Every figure comes from measurements on 109 stories and about $1,850 of API-equivalent spend.</p>
 
 <div class="stats">
-<div class="stat"><strong>4 to 5 times</strong><span>cheaper: 4 times on a night run, orchestration included (median story from $16.57 to about $4, $2.36 without orchestration); 5 times for the kit 0.1 against the old Opus setup on the same story</span></div>
-<div class="stat"><strong>36 to 47 %</strong><span>of a story goes to an agent that spawns agents</span></div>
-<div class="stat"><strong>28 to 30 %</strong><span>extra for a one-hour subagent cache</span></div>
+<div class="stat"><strong>4 to 5 times</strong><span>cheaper: 4 times on a night run of 5 stories of a single project, orchestration included (median story from $16.57 to about $4, $2.36 without orchestration; <a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 5 stories</a>, the $16.57 median comes from earlier stories, count not published); 5 times for the kit 0.1 against the old Opus setup on the same story (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 runs per setup</a>, bounds only)</span></div>
+<div class="stat"><strong>36 to 47 %</strong><span>of a story goes to an agent that spawns agents (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>)</span></div>
+<div class="stat"><strong>28 to 30 %</strong><span>extra for a one-hour subagent cache (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>)</span></div>
 </div>
 
 <p>The kit ships Sonnet for coding, a Haiku second opinion, an Opus reviewer and a Haiku lookup agent, plus scripts that read your local transcripts to show where the money goes. The detailed documentation is in French; the <a href="https://github.com/Aliquanto3/agent-cost-kit#readme">README</a> is in English and links to every measurement.</p>
@@ -47,7 +47,7 @@ footer{margin-top:3rem;color:var(--mut);font-size:.9rem}
 
 <section class="rule">
 <h3><span class="n">1.</span>No agent that spawns agents</h3>
-<p><span class="big">36 to 47 %</span> of a story is the middle agent that relaunches the others.</p>
+<p><span class="big">36 to 47 %</span> of a story is the middle agent that relaunches the others (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>).</p>
 <dl>
 <dt>What to do</dt><dd>Forbid nesting: an agent never starts another agent; the main session calls each step and waits for it.</dd>
 <dt>How to check with the kit</dt><dd>Run <code>/agent-cost-kit:mesurer-couts</code> and read the cost per agent; or compare two sessions with <code>scripts/comparer_sessions.py</code>, which lists the subagents of each session on their own lines.</dd>
@@ -56,7 +56,7 @@ footer{margin-top:3rem;color:var(--mut);font-size:.9rem}
 
 <section class="rule">
 <h3><span class="n">2.</span>Keep the subagent cache at five minutes</h3>
-<p>A one-hour cache costs <span class="big">28 to 30 %</span> more, and 78 to 86 % of subagents never let the cache expire.</p>
+<p>A one-hour cache costs <span class="big">28 to 30 %</span> more (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>), and 78 to 86 % of subagents never let the cache expire (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>).</p>
 <dl>
 <dt>What to do</dt><dd>Do not switch subagents to the one-hour cache by reflex; do it only if your agents often wait more than five minutes.</dd>
 <dt>How to check with the kit</dt><dd><code>/agent-cost-kit:mesurer-couts</code> counts cache expirations per agent and says whether the longer cache would pay off; <code>comparer_sessions.py</code> shows the cache-write gap by token type.</dd>
@@ -65,7 +65,7 @@ footer{margin-top:3rem;color:var(--mut);font-size:.9rem}
 
 <section class="rule">
 <h3><span class="n">3.</span>Count calls and context read</h3>
-<p>The cache is about <span class="big">80 %</span> of the cost. In the historical corpus (Opus), a story cost about <span class="big">0.31 to 0.36 $</span> per million of "peak context times calls" summed over its agents; the ratio shifts with models and cache settings.</p>
+<p>The cache is about <span class="big">80 %</span> of the cost (79 to 80 % in each of 3 projects, <a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>). In the historical corpus (Opus), a story cost about <span class="big">0.31 to 0.36 $</span> per million of "peak context times calls" summed over its agents (<a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 3 projects</a>, range only); the ratio shifts with models and cache settings.</p>
 <dl>
 <dt>What to do</dt><dd>Steer by the number of calls and by the context each call re-reads, not by the number of output tokens.</dd>
 <dt>How to check with the kit</dt><dd><code>comparer_sessions.py</code> prints calls, peak context and the "peak x calls" indicator for each session; the live <code>couts-session</code> band shows the running cost above the prompt.</dd>
@@ -83,7 +83,7 @@ footer{margin-top:3rem;color:var(--mut);font-size:.9rem}
 
 <section class="rule">
 <h3><span class="n">5.</span>Sonnet to code, Opus to review, Haiku for the second opinion</h3>
-<p>On a night of 5 stories, orchestration included: about <span class="big">$4</span> per story at the median, against <span class="big">$16.57</span> with the old setup ($2.36 without orchestration).</p>
+<p>On a night of 5 stories, orchestration included: about <span class="big">$4</span> per story at the median, against <span class="big">$16.57</span> with the old setup ($2.36 without orchestration, <a href="https://github.com/Aliquanto3/agent-cost-kit/blob/master/docs/mesures.md#effectifs-et-intervalles-des-chiffres-de-tête">n = 5 stories</a>; the $16.57 median comes from earlier stories of the same project, count not published).</p>
 <dl>
 <dt>What to do</dt><dd>Route each role to the cheapest model that does it well: <code>dev-story</code> on Sonnet, <code>second-avis</code> on Haiku, <code>reviewer</code> on Opus. No single reviewer finds everything, so never skip the second opinion.</dd>
 <dt>How to check with the kit</dt><dd>Measure your starting point with <code>/agent-cost-kit:mesurer-couts</code>, then again after the change; the benchmarks in <code>bancs/</code> redo the comparison when a new model ships.</dd>

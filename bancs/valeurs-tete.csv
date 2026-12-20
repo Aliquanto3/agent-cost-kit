@@ -1,0 +1,18 @@
+chiffre,source,valeur
+Part de l'agent intermédiaire dans une story (% ; médiane de chaque projet),docs/mesures.md#L12 (projet 1),47
+Part de l'agent intermédiaire dans une story (% ; médiane de chaque projet),docs/mesures.md#L12 (projet 2),38
+Part de l'agent intermédiaire dans une story (% ; médiane de chaque projet),docs/mesures.md#L12 (projet 3),36
+Surcoût du cache à 1 h sur un agent sans expiration (% ; un chiffre par projet),docs/mesures.md#L14 (projet 1),29
+Surcoût du cache à 1 h sur un agent sans expiration (% ; un chiffre par projet),docs/mesures.md#L14 (projet 2),28
+Surcoût du cache à 1 h sur un agent sans expiration (% ; un chiffre par projet),docs/mesures.md#L14 (projet 3),30
+Sous-agents sans aucune expiration de cache (% ; un chiffre par projet),docs/mesures.md#L15 (projet 1),82
+Sous-agents sans aucune expiration de cache (% ; un chiffre par projet),docs/mesures.md#L15 (projet 2),78
+Sous-agents sans aucune expiration de cache (% ; un chiffre par projet),docs/mesures.md#L15 (projet 3),86
+Part du cache dans le coût (% ; écriture + lecture de chaque projet),docs/mesures.md#L11 (projet 1 : 42 + 38),80
+Part du cache dans le coût (% ; écriture + lecture de chaque projet),docs/mesures.md#L11 (projet 2 : 41 + 38),79
+Part du cache dans le coût (% ; écriture + lecture de chaque projet),docs/mesures.md#L11 (projet 3 : 39 + 40),79
+Coût de la chaîne d'une story de la nuit autonome ($ ; hors orchestration),mesures/2026-10-16-nuit-autonome-5-stories.md#L29 (installeurs),2.41
+Coût de la chaîne d'une story de la nuit autonome ($ ; hors orchestration),mesures/2026-10-16-nuit-autonome-5-stories.md#L30 (README et docs),1.21
+Coût de la chaîne d'une story de la nuit autonome ($ ; hors orchestration),mesures/2026-10-16-nuit-autonome-5-stories.md#L31 (panneau agrandi),2.29
+Coût de la chaîne d'une story de la nuit autonome ($ ; hors orchestration),mesures/2026-10-16-nuit-autonome-5-stories.md#L32 (démarrage sans scan),3.37
+Coût de la chaîne d'une story de la nuit autonome ($ ; hors orchestration),mesures/2026-10-16-nuit-autonome-5-stories.md#L33 (menu des modèles),2.36
