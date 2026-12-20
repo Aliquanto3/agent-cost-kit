@@ -41,12 +41,14 @@ from pathlib import Path
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 SOURCE = "codex"
 LIBELLE_COUT = "équivalent aux tarifs API OpenAI publics, pas le montant facturé par l'abonnement Codex"
-GRILLE = Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "tarifs-openai.json"
-# Script aussi copié dans plugins/antigravity/scripts/ : hors dépôt, repli sur le donnees/ embarqué du plugin.
-if not GRILLE.is_file():
-    _EMBARQUE = Path(__file__).resolve().parent.parent / "donnees" / "tarifs-openai.json"
-    if _EMBARQUE.is_file():
-        GRILLE = _EMBARQUE
+# Ordre : à côté du module (roue installée, `uvx`), puis le dépôt, puis le donnees/ embarqué du plugin
+# (script aussi copié dans plugins/antigravity/scripts/).
+_CANDIDATS_GRILLE = (
+    Path(__file__).resolve().parent / "tarifs-openai.json",
+    Path(__file__).resolve().parent.parent / "plugins" / "couts-session" / "donnees" / "tarifs-openai.json",
+    Path(__file__).resolve().parent.parent / "donnees" / "tarifs-openai.json",
+)
+GRILLE = next((c for c in _CANDIDATS_GRILLE if c.is_file()), _CANDIDATS_GRILLE[1])
 MODELE_INCONNU = "inconnu"
 PORTEE_COMPTEURS = ("doublons_ignores, anomalies et versions_cli portent sur tous les journaux lus, pas seulement la "
                     "période ; sessions et appels, sur la période.")

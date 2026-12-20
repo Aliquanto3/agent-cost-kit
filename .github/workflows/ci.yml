@@ -40,11 +40,13 @@ jobs:
       - name: Roue agent-cost-kit (construction, installation, --help)
         shell: bash
         run: |
+          # Sans glob ni chemin d'exécutable absolu : sous Windows, $RUNNER_TEMP est un chemin D:\... et python sans .exe.
           uv build --wheel --out-dir "$RUNNER_TEMP/dist"
           uv venv "$RUNNER_TEMP/venv-roue"
-          if [ -d "$RUNNER_TEMP/venv-roue/Scripts" ]; then BIN="$RUNNER_TEMP/venv-roue/Scripts"; else BIN="$RUNNER_TEMP/venv-roue/bin"; fi
-          uv pip install --python "$BIN/python" "$RUNNER_TEMP"/dist/agent_cost_kit-*.whl
-          cd "$RUNNER_TEMP" && "$BIN/agent-cost-kit-mesurer" --help
+          uv pip install --python "$RUNNER_TEMP/venv-roue" --no-index --find-links "$RUNNER_TEMP/dist" agent-cost-kit
+          cd "$RUNNER_TEMP"
+          if [ -d venv-roue/Scripts ]; then BIN=venv-roue/Scripts; else BIN=venv-roue/bin; fi
+          "./$BIN/agent-cost-kit-mesurer" --help
       # cosmic-ray (test_mutation_story.py) est installé à la demande par 'uv run --with'.
       - name: Suite complète
         run: uv run --no-project --with pytest python -m pytest -q --tb=short

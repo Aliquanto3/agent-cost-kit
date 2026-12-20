@@ -17,13 +17,16 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_mesure_opencode import T0, Base, data  # noqa: E402
 from test_mesurer_agent import DEPOT, transcriptions  # noqa: E402
+from test_mesurer_codex import session as session_codex  # noqa: E402
 
 RACINE = Path(__file__).resolve().parent.parent
 UV = shutil.which("uv")
 sans_uv = pytest.mark.skipif(UV is None, reason="uv absent")
 
-MODULES = {"mesurer_couts.py", "mesure_codex.py", "mesure_opencode.py", "stats_kit.py", "tarifs.json"}
+DONNEES = ("tarifs.json", "tarifs-openai.json", "impact-opencode.json")  # source unique : plugins/couts-session/donnees/
+MODULES = {"mesurer_couts.py", "mesure_codex.py", "mesure_opencode.py", "stats_kit.py", *DONNEES}
 
 
 def _version_pyproject(texte: str) -> str:
@@ -74,8 +77,9 @@ def test_roue_contient_les_modules_et_tarifs(installation):
     roue, _ = installation
     noms = {n for n in zipfile.ZipFile(roue).namelist() if "/" not in n}
     assert noms == MODULES
-    source = (RACINE / "plugins" / "couts-session" / "donnees" / "tarifs.json").read_bytes()
-    assert zipfile.ZipFile(roue).read("tarifs.json") == source
+    for nom in DONNEES:
+        source = (RACINE / "plugins" / "couts-session" / "donnees" / nom).read_bytes()
+        assert zipfile.ZipFile(roue).read(nom) == source, nom
 
 
 @sans_uv
@@ -101,3 +105,42 @@ def test_script_installe_et_depot_produisent_le_meme_agents_csv(installation, tm
     contenu = (out_depot / "agents.csv").read_bytes()
     assert len(contenu.splitlines()) > 1
     assert (out_installe / "agents.csv").read_bytes() == contenu
+
+
+def _comparer(exe, tmp_path, args, fichiers=("agents.csv", "resume.md")):
+    """Lance le script installé et celui du dépôt avec les mêmes options ; sorties identiques, octet pour octet."""
+    sorties = {}
+    for nom, commande in (("installe", [str(exe)]), ("depot", [sys.executable, str(RACINE / "scripts" / "mesurer_couts.py")])):
+        out = tmp_path / f"out-{nom}"
+        r = subprocess.run([*commande, *map(str, args), "--out", str(out)], cwd=tmp_path, capture_output=True,
+                           text=True, encoding="utf-8")
+        assert r.returncode == 0, (nom, r.stderr)
+        sorties[nom] = {f: (out / f).read_text(encoding="utf-8") for f in fichiers}
+    for f in fichiers:
+        assert sorties["installe"][f] == sorties["depot"][f].replace(str(tmp_path / "out-depot"), str(tmp_path / "out-installe")), f
+    return sorties["depot"]
+
+
+@sans_uv
+def test_script_installe_codex_meme_sortie_que_le_depot(installation, tmp_path):
+    # tarifs-openai.json embarqué : sans lui, --codex lève FileNotFoundError une fois installé.
+    _, exe = installation
+    sessions, projet = tmp_path / "sessions", tmp_path / "ProjA"
+    sessions.mkdir()
+    session_codex(sessions, "aaaaaaaa-1", str(projet), "gpt-5", ("a1", "a2"))
+    sortie = _comparer(exe, tmp_path, ["--codex", sessions, "--projet", projet])
+    assert len(sortie["agents.csv"].splitlines()) > 1
+
+
+@sans_uv
+def test_script_installe_opencode_meme_sortie_que_le_depot(installation, tmp_path):
+    # impact-opencode.json embarqué : sans lui, l'impact des modèles hébergés disparaît en silence.
+    _, exe = installation
+    base = Base(tmp_path / "opencode.db")
+    base.session("s1aaaaaa-1111", agg=(3000, 700, 0, 2000, 100), cout=0.1, dossier="C:/p")
+    base.msg("s1aaaaaa-1111", "assistant", data(3000, 700, 0, 2000, 100, 0.1,
+                                                model={"providerID": "anthropic", "id": "claude-sonnet-4-5"}))
+    base.msg("s1aaaaaa-1111", "assistant", data(500, 200, 0, 0, 0, 0.0, model={"providerID": "ollama", "id": "qwen3:8b"}),
+             cree=T0 + 2000)  # local : paramètres de la machine lus dans impact-opencode.json
+    sortie = _comparer(exe, tmp_path, ["--opencode", base.fini(), "--projet", "C:/p"])
+    assert len(sortie["agents.csv"].splitlines()) > 1
