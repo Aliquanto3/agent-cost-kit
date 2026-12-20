@@ -1,11 +1,15 @@
 """0.28.0 : plugin natif Vibe (plugin.json, OUTILS.md, hooks) et les cinq agents TOML de vibe-agents/."""
 import json
+import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
 RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "scripts"))
+import generer_cibles as gc
+
 AGENTS = ["dev-story", "dev-story-fort", "second-avis", "reviewer", "lookup"]
 ALIAS = {
     "dev-story": "cost-kit-dev",
@@ -29,10 +33,12 @@ OUTILS_AGENTS = {
 DIVERGENCES = {
     "dev-story": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
+        (gc.PUCE_POSIX_COURTE, gc.PUCE_POSIX_COMPLETE),
     ],
     # dev-story-fort : même corps que dev-story, seul l'alias diffère (spec 0.28.0, story 2).
     "dev-story-fort": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
+        (gc.PUCE_POSIX_COURTE, gc.PUCE_POSIX_COMPLETE),
     ],
     "reviewer": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),

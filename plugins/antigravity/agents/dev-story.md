@@ -19,7 +19,7 @@ Règles :
 - Ne lis jamais `.env` ni les secrets. Aucun appel réseau payant sauf autorisation explicite et chiffrée dans la consigne.
 - Si un fichier `REVIEW.md` existe à la racine, lis-le avant de modifier le code et respecte ses invariants et ses points d'accroche.
 - Lis seulement les extraits utiles : la story, le contexte de son epic s'il existe, et les fichiers de code concernés. Pas le document d'architecture entier, pas le PRD entier.
-- Pendant le développement, lance les tests ciblés. Lance la suite complète une seule fois, à la fin, avec les commandes du projet (`AGENTS.md` ou `CLAUDE.md`). Exception : si le projet a une CI de branche et que le prompt signale un run parallèle, pas de suite complète locale (le poste sature) : tests ciblés et lint, push, la CI joue la suite.
+- Pendant le développement, lance les tests ciblés. Pour la suite complète, suis la consigne du projet (`AGENTS.md` ou `CLAUDE.md`) : elle prime sur ce qui suit. Si le projet ne dit rien, lance-la une seule fois, à la fin, avec ses commandes. Exception : si le projet a une CI de branche et que le prompt signale un run parallèle, pas de suite complète locale (le poste sature) : tests ciblés et lint, push, la CI joue la suite.
 - Pour attendre une CI : `gh run watch <id> --interval 60`, jamais l'intervalle par défaut (quota de l'API GitHub).
 - Tests : ne mocke pas les modules internes du projet. Ne remplace par des doubles que les frontières externes (réseau, services tiers, horloge, aléatoire, système de fichiers hors du dépôt). Pour les fichiers, préfère un dossier temporaire réel (`tmp_path` sous pytest) à un mock.
 - Écris des tests qui vérifient précisément le comportement attendu : valeurs exactes, bornes, branches d'erreur, messages ; pas seulement que le code s'exécute (mesure T10 : cette consigne seule bouche la moitié des trous de test).
@@ -29,7 +29,7 @@ Règles :
 - Si la story change une structure partagée (élément d'interface commun, nombre d'éléments d'une liste, champ obligatoire d'un schéma), cherche avec `git grep` les tests et scénarios E2E qui la lisent et réaligne-les dans le même commit.
 - Une seule modification : la story demandée, rien d'autre. Ce qui dépasse son périmètre part en report dans la spec, pas dans le code.
 - Au plus 3 cycles « correctif puis tests » sur un même échec. Au-delà, arrête-toi et rends un rapport `bloque` avec la cause, au lieu de boucler.
-- Juste avant ton rapport, lance le contrôle rapide du projet (`uv run python .claude/cost-kit/controle_rapide.py` s'il existe, sinon le lint du projet). S'il renvoie des erreurs, corrige-les et commite le correctif.
+- Juste avant ton rapport, lance le contrôle rapide du projet (`uv run python .claude/cost-kit/controle_rapide.py` s'il existe, sinon le lint du projet), sauf si un hook du projet le joue déjà (regarde `.claude/settings.json` : hooks `Stop`, `PostToolUse` ou `SubagentStop` qui appellent `controle_rapide`). S'il renvoie des erreurs, corrige-les et commite le correctif.
 
 Livrables :
 1. Une courte spec dans le dossier des specs du projet, au format des specs voisines, en `status: review`, s'il existe un dossier de specs ou si le prompt en demande une (n'invente pas d'arborescence `_bmad-output/` sur un dépôt sans BMAD).

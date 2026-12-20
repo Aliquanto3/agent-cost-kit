@@ -66,7 +66,13 @@ AGENTS_AG: dict[str, dict] = {
     },
 }
 
+# Puce POSIX de dev-story : la source Claude Code renvoie à docs/pieges-posix.md via ${CLAUDE_PLUGIN_ROOT} ;
+# les cibles Vibe et Antigravity ne garantissent pas ce chemin installé, elles gardent la liste en ligne.
+PUCE_POSIX_COURTE = "- Si la story touche des chemins, un venv, des sous-processus, des fichiers projetés en mémoire (mmap) ou des comparaisons de flottants, et que la CI tourne aussi sous Linux ou macOS, lis `${CLAUDE_PLUGIN_ROOT}/docs/pieges-posix.md` avant de pousser (si ce chemin ne s'ouvre pas, cherche `pieges-posix.md` dans le dossier du plugin agent-cost-kit) et applique-le, vérification WSL comprise ; sans WSL, signale-le dans ton rapport."
+PUCE_POSIX_COMPLETE = "- Si la story touche des chemins, un venv, des sous-processus, des fichiers projetés en mémoire (mmap) ou des comparaisons de flottants, et que la CI tourne aussi sous Linux ou macOS, passe cette liste avant de pousser : un `.venv/bin/python` POSIX peut être un lien vers l'interpréteur de base (`resolve()` perd le venv) ; `realpath` de macOS réécrit `/home`, `/tmp` ou `/var` (`/System/Volumes/Data/…`, `/private/…`) : comparer des chemins résolus des deux côtés ; sous Linux, remplacer un fichier encore projeté en mémoire laisse l'ancien contenu visible à qui le tient (fermer ou recharger d'abord) ; deux formes de matmul ne donnent pas les mêmes bits (BLAS) : référence calculée avec la même forme, ou tolérance écrite dans la spec. Si WSL a une distribution (`wsl -l -q` en liste une), lance les tests ciblés sous WSL avant le push, dans un clone à part côté Linux (`wsl -- git clone /mnt/c/<chemin du worktree> ~/posix-check && cd ~/posix-check && uv run pytest <tests>`), jamais sur le worktree Windows (`uv` y réécrirait le `.venv`) ; sans WSL, signale-le dans ton rapport."
+
 REMPLACEMENTS_CORPS_AGENT = (
+    (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE),
     ("`.claude/cost-kit/controle_rapide.py`", "`.agents/cost-kit/controle_rapide.py` (ou `.claude/cost-kit/controle_rapide.py`)"),
     ("(`CLAUDE.md` ou `AGENTS.md`)", "(`AGENTS.md` ou `CLAUDE.md`)"),
     ("Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.",
@@ -942,8 +948,8 @@ AGENTS_VIBE: dict[str, dict] = {
 _SANS_SKILL = ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill")
 _SANS_PRIX_HAIKU = ("le prix de Haiku est multiplié par 5", "la lecture coûte cher sans besoin")
 REMPLACEMENTS_AGENTS_VIBE: dict[str, tuple[tuple[str, str], ...]] = {
-    "dev-story": (_SANS_SKILL,),
-    "dev-story-fort": (_SANS_SKILL,),
+    "dev-story": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE)),
+    "dev-story-fort": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE)),
     "reviewer": (
         _SANS_SKILL,
         ("outil lancé avec le délai maximal (600000 ms)",
