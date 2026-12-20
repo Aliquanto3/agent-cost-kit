@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import subprocess
 import sys
 from datetime import datetime
@@ -414,3 +416,78 @@ def test_rapport_existant_inchange_sans_nouvelle_option(banc):
     r = banc.lancer()
     assert r.returncode == 0, r.stderr
     assert sorted(p.name for p in banc.out.iterdir()) == ["contexte-fixe.json", "contexte-fixe.md"]
+
+
+# --- Revue, passe 1 ----------------------------------------------------------------------------------------------
+
+
+def test_joker_garde_quand_un_outil_couvert_est_cite(banc):
+    assert cf.cite_dans("utilise mcp__ctx__query", "mcp__ctx__*") is True
+    assert cf.cite_dans("utilise mcp__autre__query", "mcp__ctx__*") is False
+    banc.agent(LECTEUR.replace(b"tools: Read, Grep, Bash", b"tools: Read, Grep, Bash, mcp__ctx__*")
+               .replace(b"Tu lis les fichiers", b"Appelle mcp__ctx__query, puis lis les fichiers"))
+    banc.executions("lecteur", 12, ["Grep"])
+    p = agent_de(banc.proposer(), "lecteur")
+    assert (p["proposes_au_retrait"], p["gardes_cites"]) == (["Bash"], ["mcp__ctx__*"])
+
+
+@pytest.mark.parametrize("champ, valeur", [("cle", "../hors.md"), ("cle", ".claude/agents/../../hors.md"),
+                                           ("sauvegarde", ".."), ("sauvegarde", "../lecteur.md")])
+def test_entree_de_journal_forgee_refusee(banc, champ, valeur):
+    chemin = banc.agent(LECTEUR)
+    banc.executions("lecteur", 12, ["Grep"])
+    assert banc.lancer("--appliquer", "lecteur", "--oui").returncode == 0
+    fichier_journal = banc.sauvegardes() / "journal.json"
+    journal = json.loads(fichier_journal.read_text(encoding="utf-8"))
+    entree = journal["agents"].pop(".claude/agents/lecteur.md")
+    if champ == "cle":
+        journal["agents"][valeur] = entree
+    else:
+        journal["agents"][".claude/agents/lecteur.md"] = {**entree, "sauvegarde": valeur}
+    fichier_journal.write_text(json.dumps(journal), encoding="utf-8")
+    avant = fichier_journal.read_bytes()
+    r = banc.lancer("--annuler", "lecteur", "--forcer")
+    assert r.returncode == 2
+    assert "journal illisible" in r.stderr
+    assert chemin.read_bytes() == LECTEUR_RESSERRE
+    assert fichier_journal.read_bytes() == avant
+    assert not (banc.projet / "hors.md").exists() and not (banc.projet / ".claude" / "hors.md").exists()
+
+
+def test_echec_d_ecriture_ni_fichier_ni_journal_modifies(banc):
+    chemin = banc.agent(LECTEUR)
+    banc.executions("lecteur", 12, ["Grep"])
+    verrou = chemin if os.name == "nt" else chemin.parent  # Windows : fichier en lecture seule ; POSIX : dossier
+    mode = verrou.stat().st_mode
+    verrou.chmod(stat.S_IREAD | (stat.S_IEXEC if verrou.is_dir() else 0))
+    try:
+        if os.name != "nt" and os.access(chemin.parent, os.W_OK):
+            pytest.skip("droits d'écriture non retirables (administrateur)")
+        r = banc.lancer("--appliquer", "lecteur", "--oui")
+    finally:
+        verrou.chmod(mode)
+    assert r.returncode == 2
+    assert "Erreur d'accès au fichier" in r.stderr and "Traceback" not in r.stderr
+    assert chemin.read_bytes() == LECTEUR
+    assert json.loads((banc.sauvegardes() / "journal.json").read_text(encoding="utf-8"))["agents"] == {}
+    # L'agent n'est pas déclaré resserré : une nouvelle application passe.
+    assert banc.lancer("--appliquer", "lecteur", "--oui").returncode == 0
+    assert chemin.read_bytes() == LECTEUR_RESSERRE
+
+
+def test_lien_symbolique_conserve(banc):
+    cible = banc.tmp / "dotfiles" / "lecteur.md"
+    cible.parent.mkdir()
+    cible.write_bytes(LECTEUR)
+    lien = banc.projet / ".claude" / "agents" / "lecteur.md"
+    lien.parent.mkdir(parents=True)
+    try:
+        lien.symlink_to(cible)
+    except OSError:
+        pytest.skip("liens symboliques indisponibles")
+    banc.executions("lecteur", 12, ["Grep"])
+    assert banc.lancer("--appliquer", "lecteur", "--oui").returncode == 0
+    assert lien.is_symlink() and cible.read_bytes() == LECTEUR_RESSERRE
+    r = banc.lancer("--annuler", "lecteur")
+    assert r.returncode == 0, r.stderr
+    assert lien.is_symlink() and cible.read_bytes() == LECTEUR

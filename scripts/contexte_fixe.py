@@ -664,7 +664,10 @@ def reecrire(contenu: bytes, definition: dict, retirer: set[str]) -> bytes:
 
 
 def cite_dans(corps: str, outil: str) -> bool:
-    """L'outil est nommé dans la consigne de l'agent, en mot entier."""
+    """L'outil est nommé dans la consigne de l'agent, en mot entier ; un joker (``mcp__ctx__*``) l'est si l'un des
+    noms qu'il couvre y figure."""
+    if "*" in outil:
+        return any(fnmatch.fnmatchcase(mot, outil) for mot in re.findall(r"[A-Za-z0-9_.:-]+", corps))
     return re.search(rf"(?<![A-Za-z0-9_]){re.escape(outil)}(?![A-Za-z0-9_])", corps) is not None
 
 
@@ -926,6 +929,11 @@ def _empreinte(donnees: bytes) -> str:
     return hashlib.sha256(donnees).hexdigest()
 
 
+def _cible(chemin: Path) -> Path:
+    """Fichier réellement écrit : la cible d'un lien symbolique, pour ne jamais remplacer le lien par une copie."""
+    return chemin.resolve() if chemin.is_symlink() else chemin
+
+
 def appliquer(ident: str, projet: Path, racine: Path, sessions: list[str] | None, jours: int, fin: datetime,
               accueil: Path, oui: bool) -> int:
     """Retire de la ligne ``tools:`` les outils proposés ; aperçu sans ``oui``. Lève ``Refus`` (code 2)."""
@@ -964,12 +972,20 @@ def appliquer(ident: str, projet: Path, racine: Path, sessions: list[str] | None
     if not oui:
         print("Aperçu seulement : rien n'est écrit. Relancer avec --oui pour écrire.")
         return 0
+    if chemin.read_bytes() != contenu:
+        raise Refus(f"{_affichage(lieu)} a changé pendant l'analyse : rien n'est écrit, relancer --appliquer")
     sauvegarde = creer_sauvegarde(dossier, ident, contenu, datetime.now())
     empreinte = _empreinte(nouveau)
     journal["agents"][cle] = {"agent": ident, "sauvegarde": sauvegarde.name, "empreinte": empreinte,
                               "retires": retirer, "applique_le": datetime.now(UTC).isoformat(timespec="seconds")}
     _ecrire_journal(dossier, journal)
-    ecrire_atomique(chemin, nouveau)
+    try:
+        ecrire_atomique(_cible(chemin), nouveau)
+    except BaseException:
+        # Fichier d'agent inchangé : l'entrée de journal ne doit pas le déclarer resserré.
+        del journal["agents"][cle]
+        _ecrire_journal(dossier, journal)
+        raise
     print(f"Écrit. Sauvegarde de l'état d'origine : {sauvegarde.name} ; pour revenir : --annuler {ident}")
     return 0
 
@@ -991,14 +1007,17 @@ def annuler(ident: str, projet: Path, accueil: Path, forcer: bool) -> int:
     base, dossier, journal, cle = trouve
     entree = journal["agents"][cle]
     nom_sauvegarde = str(entree.get("sauvegarde") or "")
-    agents = (base / ".claude" / "agents").resolve()
     chemin = base / cle
-    if (not nom_sauvegarde or Path(nom_sauvegarde).name != nom_sauvegarde
-            or chemin.resolve().parent != agents or not isinstance(entree.get("empreinte"), str)):
+    # Chemin normalisé sans suivre les liens : un fichier d'agent lié (dotfiles) reste accepté, une entrée qui sort
+    # de .claude/agents/ (``..``, chemin absolu) est refusée.
+    if (nom_sauvegarde in ("", ".", "..") or Path(nom_sauvegarde).name != nom_sauvegarde
+            or Path(os.path.normpath(chemin)).parent != Path(os.path.normpath(base / ".claude" / "agents"))
+            or not isinstance(entree.get("empreinte"), str)):
         raise Refus(f"journal illisible (entrée de {ident}) : rien n'est modifié")
     sauvegarde = dossier / nom_sauvegarde
     if not sauvegarde.is_file():
-        raise Refus(f"sauvegarde d'origine introuvable ({nom_sauvegarde}) : rien n'est modifié")
+        raise Refus(f"sauvegarde d'origine introuvable ({nom_sauvegarde}) : rien n'est modifié. Pour lever le blocage, "
+                    f"retirer à la main l'entrée {cle} de {dossier.name}/journal.json")
     original = sauvegarde.read_bytes()
     if chemin.exists():
         actuel = chemin.read_bytes()
@@ -1010,7 +1029,7 @@ def annuler(ident: str, projet: Path, accueil: Path, forcer: bool) -> int:
             print(f"Version modifiée sauvegardée : {copie.name}")
     elif not forcer:
         raise Refus(f"{cle} a disparu depuis l'application : --forcer le restaure dans son état d'origine")
-    ecrire_atomique(chemin, original)
+    ecrire_atomique(_cible(chemin), original)
     del journal["agents"][cle]
     _ecrire_journal(dossier, journal)
     print(f"{cle} restauré dans son état d'origine (sauvegarde gardée : {nom_sauvegarde}).")
@@ -1053,6 +1072,9 @@ def main() -> int:
                              options.oui)
     except Refus as e:
         print(f"Refus : {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"Erreur d'accès au fichier : {e}", file=sys.stderr)
         return 2
     if options.proposer:
         donnees, markdown = construire_outils(
