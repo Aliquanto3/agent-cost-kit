@@ -1,8 +1,8 @@
 ---
 title: "0.36.0 — preuve avant / après, recentrage sur ce que le natif ne fait pas, essai en une commande"
-status: draft
+status: validated
 date: 2026-12-20
-source: "Pistes d'inspiration de docs/veille-concurrence-2026-12-20.md, plan validé par Anaël le 2026-12-20 (arbitrages 1 à 5 : tout en A)"
+source: "Pistes d'inspiration de docs/veille-concurrence-2026-12-20.md, plan validé par Anaël le 2026-12-20 (arbitrages 1 à 5 : tout en A ; 2 précisé en A2)"
 ---
 
 # 0.36.0 — preuve avant / après, recentrage, essai en une commande
@@ -89,21 +89,27 @@ Critères :
 - Étant donné une fixture de transcriptions, alors le script installé et `scripts/mesurer_couts.py` produisent un `agents.csv` identique.
 - Étant donné `pyproject.toml` et `plugin.json` de versions différentes, alors le test échoue.
 
-## Story 2.5 — Audit réversible du contexte fixe des sous-agents (piste 3, arbitrage 2A)
+## Story 2.5 — Audit réversible du contexte fixe des sous-agents (piste 3, arbitrage A2)
 
-Fiche courte (taille M, à risque : elle écrit des réglages). Après la fusion de la PR #108 (story 1.1 du lot 0.35.0). Fichiers : `scripts/contexte_fixe.py` (options `--proposer`, `--appliquer`, `--annuler`), `tests/test_contexte_fixe_appliquer.py`, `docs/mesurer-couts.md` (section du contexte fixe).
+Fiche courte (taille M, à risque : elle écrit des fichiers d'agents). Spec relue avant le code. Après la fusion de la PR #108 (story 1.1 du lot 0.35.0). Fichiers : `scripts/contexte_fixe.py` (options `--proposer`, `--appliquer`, `--annuler`), `tests/test_contexte_fixe_appliquer.py`, `docs/mesurer-couts.md` (section du contexte fixe créée par 1.1).
 
-- `--proposer` : pour chaque agent du kit observé sur la période, les outils de sa ligne `tools:` qu'il n'a jamais appelés sur au moins 10 exécutions, avec le gain estimé sur 30 jours (formule de coût de la story 1.1). Il ne propose rien sous 10 exécutions (« pas assez d'exécutions, n = k »). Sortie Markdown et JSON, rien n'est écrit ailleurs que dans `mesures-couts/`.
-- `--appliquer AGENT` : écrit `.claude/agents/<agent>.md` dans le **projet**, copie de l'agent du plugin avec la ligne `tools:` resserrée et un commentaire d'en-tête (date, source, outils retirés, commande d'annulation). Si le fichier existe déjà, il est sauvegardé dans `.claude/cost-kit/sauvegardes/<agent>-AAAAMMJJ-HHMMSS.md` avant écriture. Aperçu par défaut ; `--oui` pour écrire. Jamais de fichier du plugin ni de `~/.claude/` modifié.
-- `--annuler AGENT` : restaure la dernière sauvegarde, ou supprime la surcharge si l'agent n'en avait pas avant. Il refuse (code 2) si le fichier a été modifié à la main depuis l'application (empreinte gardée dans `.claude/cost-kit/sauvegardes/journal.json`).
-- Garde-fous : `Read` n'est jamais retiré ; un outil cité dans le corps de la consigne de l'agent (par ex. `PowerShell` dans `dev-story`) n'est pas retiré ; le rapport dit « aucun usage observé », jamais « inutile ».
-- Doc : une surcharge de projet masque l'agent du plugin, y compris ses mises à jour ; refaire `--proposer` après chaque mise à jour du kit.
+Fait qui fonde l'arbitrage (doc officielle, https://code.claude.com/docs/en/sub-agents et https://code.claude.com/docs/en/plugins-reference, relevé le 2026-12-20) : les agents d'un plugin sont nommés `<plugin>:<agent>` ; un `.claude/agents/lookup.md` de projet crée un agent `lookup` distinct, il ne remplace pas `agent-cost-kit:lookup`. Aucun réglage documenté ne retire un outil à un seul agent de plugin. Arbitrage A2 d'Anaël (2026-12-20) : appliquer seulement là où c'est efficace, proposer ailleurs.
+
+- `--proposer` : pour chaque agent observé sur la période (identifiant tel qu'appelé, `agentType` des transcriptions), les outils de sa liste `tools:` qu'il n'a jamais appelés sur au moins 10 exécutions, avec le gain estimé sur 30 jours (formule de coût de la story 1.1). Sous 10 exécutions : « pas assez d'exécutions, n = k », rien de proposé. Chaque agent est classé par origine : **projet** (`.claude/agents/` du dépôt mesuré), **utilisateur** (`~/.claude/agents/`), **plugin** (identifiant `<plugin>:<agent>`), ou **introuvable**. Sortie Markdown et JSON dans `mesures-couts/` seulement.
+- Agents **plugin** (dont ceux du kit) : proposition seule. Le rapport donne la liste `tools:` resserrée, le gain, et dit qu'une copie dans `.claude/agents/` ne remplacerait pas l'agent appelé ; pour le kit, il renvoie à une issue ou une story du kit. Jamais d'écriture.
+- `--appliquer AGENT` : seulement pour un agent d'origine **projet** ou **utilisateur** ; refus (code 2) pour **plugin** ou **introuvable**, avec la raison. Il modifie la ligne `tools:` du fichier lui-même, et rien d'autre (octets du reste du fichier identiques, fins de ligne comprises). Aperçu par défaut (diff de la ligne) ; `--oui` pour écrire.
+- Sauvegarde avant toute écriture : `.claude/cost-kit/sauvegardes/` du projet (pour un agent utilisateur, `~/.claude/cost-kit/sauvegardes/`), nom `<agent>-AAAAMMJJ-HHMMSS[-N].md` sans jamais écraser une sauvegarde existante. Un `journal.json` à côté garde, par chemin d'agent, la sauvegarde de **l'état d'origine** (avant la première application) et l'empreinte SHA-256 du fichier écrit.
+- Un agent déjà resserré par l'outil (entrée au journal) n'est pas resserré de nouveau : `--appliquer` refuse (code 2) et demande `--annuler` d'abord. Ainsi `--annuler` rend toujours l'état d'origine de l'utilisateur.
+- `--annuler AGENT` : restaure l'état d'origine et retire l'entrée du journal. Refus (code 2), sans rien toucher, si le fichier a été modifié depuis l'application (empreinte différente) ; `--forcer` restaure quand même, après avoir sauvegardé la version modifiée.
+- Garde-fous : `Read` n'est jamais retiré ; un outil cité dans le corps de la consigne de l'agent n'est pas retiré ; un agent sans ligne `tools:` (il hérite de tous les outils) n'est pas modifié, le rapport le dit ; le rapport dit « aucun usage observé », jamais « inutile ».
 
 Critères :
-- Étant donné 12 exécutions de `lookup` qui n'appellent jamais `Bash`, quand on lance `--proposer`, alors `Bash` est proposé au retrait et `Read` ne l'est pas.
+- Étant donné 12 exécutions d'un agent de projet `lecteur` dont `tools:` liste Read, Grep, Bash et qui n'appelle jamais `Bash`, quand on lance `--proposer`, alors `Bash` est proposé au retrait et `Read` ne l'est pas.
 - Étant donné 8 exécutions seulement, alors rien n'est proposé et le rapport donne n = 8.
-- Étant donné `--appliquer lookup --oui` puis `--annuler lookup` sans surcharge préalable, alors `.claude/agents/lookup.md` n'existe plus et le dépôt est identique à l'état de départ.
-- Étant donné une surcharge modifiée à la main après application, alors `--annuler` sort avec le code 2 sans rien toucher.
+- Étant donné 12 exécutions de `agent-cost-kit:lookup`, alors le rapport propose sa liste resserrée, classe l'agent « plugin », et `--appliquer agent-cost-kit:lookup --oui` sort avec le code 2 sans rien écrire.
+- Étant donné `--appliquer lecteur --oui` puis `--annuler lecteur`, alors `.claude/agents/lecteur.md` est identique à l'octet à l'original, et le journal n'a plus d'entrée pour lui (la sauvegarde reste dans `sauvegardes/`).
+- Étant donné un deuxième `--appliquer lecteur --oui` sans `--annuler`, alors il sort avec le code 2 et le fichier ne change pas.
+- Étant donné le fichier modifié à la main après application, alors `--annuler` sort avec le code 2 sans rien toucher ; avec `--forcer`, l'original est restauré et la version modifiée sauvegardée.
 - Étant donné `--appliquer` sans `--oui`, alors aucun fichier n'est écrit.
 
 ## Story 2.6 — Coût par PR fusionnée ou abandonnée (piste 4)
@@ -130,10 +136,25 @@ Critères :
 - Version 0.36.0 portée par la dernière story fusionnée : `.claude-plugin/plugin.json`, manifestes Vibe et Antigravity, `CHANGELOG.md`, README FR et EN, comme l'exige `REVIEW.md`. Tag annoté `v0.36.0` et release GitHub à la fin du lot (projet `ai-portfolio`).
 - Devis : 1,2 à 2,4 $ par story mesurés avec le kit, soit 10 à 17 $ pour le lot, fiches et relectures comprises.
 
+## Arbitrages d'Anaël (2026-12-20)
+
+1. **A** : le lot part de `master` après fusion du lot 0.35.0, en version 0.36.0.
+2. **A2** (après vérification de la doc : une copie de projet ne remplace pas un agent de plugin) : 2.5 applique avec sauvegarde et annulation sur les agents de projet et d'utilisateur, et propose seulement pour les agents de plugin.
+3. **A** : `uvx` depuis l'URL GitHub, pas de PyPI.
+4. **A** : bande `couts-session` inchangée, seuls la doc et le message changent.
+5. **A** : un chiffre de tête fragile est reformulé avec son effectif et signalé dans la PR avant fusion.
+
+## Revue de la spec
+
+### Passe 1 (2026-12-20, `second-avis` Haiku, base 1db0873)
+
+2 high, 9 medium, 5 low, tous repris : surcharge de projet sans effet sur un agent de plugin (vérifié dans la doc, d'où l'arbitrage A2) ; `gh pr list` limité à 30 par défaut ; catégorie « abandonné » vide par construction ; faits relevés avant le lot 0.35.0 ; conflits de fichiers dans V0 et V2 ; exclusion de `/usage` des cibles impossible sans changer le générateur (2.2 réduite à la doc) ; paquet sans `[build-system]` ni découverte possible, `_RACINE_SCRIPT` faux une fois installé ; CI sur deux OS, pas trois ; sauvegardes écrasables et annulation vers un état intermédiaire ; bootstrap de la médiane sous 10 valeurs ; colonne ajoutée à une sortie figée ; critère « dépôt identique » contradictoire ; `/usage` à revérifier en ligne ; liste des chiffres à prendre sur les README de 1.3 ; Python 3.10 ; tag cité avant d'exister.
+
 ## Hors lot
 
 - Compression des sorties shell (rtk).
 - Publication sur PyPI (arbitrage 3A).
 - Retrait du total de la session principale dans la bande `couts-session` (arbitrage 4A).
-- Regroupement du coût par story sur la branche dans la comparaison de 2.1 : possible une fois la colonne `branche` de 2.6 livrée, à décider après mesure.
+- Regroupement du coût par story sur la branche dans la comparaison de 2.1 : possible une fois `branches.csv` de 2.6 livré, à décider après mesure.
+- Resserrer les listes `tools:` des agents du kit lui-même : story du kit, après les propositions de 2.5 sur des données réelles.
 - Vibe, Antigravity, Codex et OpenCode pour 2.1, 2.5 et 2.6.
