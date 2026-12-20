@@ -62,12 +62,13 @@ import statistics
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import mesure_codex as mcx
 import mesure_opencode as mo
+import stats_kit
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 
@@ -1711,7 +1712,118 @@ ENTETES_AGENTS = [
 ] + [f"{g}_{b}" for g in GRANDEURS for b in ("min", "max")]
 
 
-def main() -> int:
+LIGNE_COMPARAISON = (
+    "Compare le coût, pas la qualité ; les deux périodes n'ont pas forcément des stories de même taille."
+)
+N_MIN_RAPPORT = 5
+JOURS_AVANT = 30
+# Fuseau des dates de période : None = celui de la machine (les tests le fixent à UTC).
+FUSEAU = None
+
+
+def date_iso(texte: str) -> date:
+    try:
+        return date.fromisoformat(texte)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"date attendue au format AAAA-MM-JJ : {texte!r}") from None
+
+
+def periode_iso(texte: str) -> tuple[date, date]:
+    """`AAAA-MM-JJ..AAAA-MM-JJ` -> (du, au), bornes incluses."""
+    debut, sep, fin = texte.partition("..")
+    if not sep:
+        raise argparse.ArgumentTypeError(f"période attendue au format AAAA-MM-JJ..AAAA-MM-JJ : {texte!r}")
+    du, au = date_iso(debut), date_iso(fin)
+    if du > au:
+        raise argparse.ArgumentTypeError(f"début après la fin : {texte!r}")
+    return du, au
+
+
+def periodes_avant_apres(depuis: date, aujourdhui: date) -> tuple[tuple[date, date], tuple[date, date]]:
+    """A = les 30 jours avant `depuis` ; B = de `depuis` à `aujourdhui`, bornes incluses."""
+    return (depuis - timedelta(days=JOURS_AVANT), depuis - timedelta(days=1)), (depuis, aujourdhui)
+
+
+def date_locale_arbre(premier_ts: str) -> date:
+    """Date locale (fuseau de la machine) du premier appel de l'arbre."""
+    return instant(premier_ts).astimezone(FUSEAU).date()
+
+
+def statistiques_periode(arbres: list[dict], du: date, au: date) -> dict:
+    """Statistiques d'une période. `arbres` : dicts `date`, `appels`, `cout_usd`, `agents` ([(type, coût)])."""
+    retenus = [a for a in arbres if du <= a["date"] <= au and a["appels"] > 1]
+    couts_ = [a["cout_usd"] for a in retenus]
+    n = len(couts_)
+    par_type: dict[str, list[float]] = defaultdict(list)
+    for a in retenus:
+        for type_agent, cout in a["agents"]:
+            par_type[type_agent or "(sans type)"].append(cout)
+    stat = {
+        "du": du.isoformat(),
+        "au": au.isoformat(),
+        "n": n,
+        "statut": "trop_petit" if n < N_MIN_RAPPORT else "n<10" if n < stats_kit.N_MIN_INTERVALLE else "ok",
+        "mediane_usd": None,
+        "intervalle_95_usd": None,
+        "etendue_usd": None,
+        "total_usd": None,
+        "mediane_par_type_usd": {},
+    }
+    if n < N_MIN_RAPPORT:
+        return stat
+    intervalle = stats_kit.intervalle_mediane(couts_)
+    stat.update(
+        mediane_usd=round(statistics.median(couts_), 4),
+        intervalle_95_usd=[round(v, 4) for v in intervalle] if intervalle else None,
+        etendue_usd=[round(min(couts_), 4), round(max(couts_), 4)],
+        total_usd=round(sum(couts_), 4),
+        mediane_par_type_usd={t: round(statistics.median(v), 4) for t, v in sorted(par_type.items())},
+    )
+    return stat
+
+
+def comparer_periodes(arbres: list[dict], a: tuple[date, date], b: tuple[date, date]) -> dict:
+    sa, sb = statistiques_periode(arbres, *a), statistiques_periode(arbres, *b)
+    ecart = rapport = None
+    if sa["mediane_usd"] is not None and sb["mediane_usd"] is not None:
+        ecart = round(sb["mediane_usd"] - sa["mediane_usd"], 4)
+        if sb["mediane_usd"]:
+            rapport = round(sa["mediane_usd"] / sb["mediane_usd"], 2)
+    return {"A": sa, "B": sb, "ecart_usd": ecart, "rapport_medianes": rapport, "avertissement": LIGNE_COMPARAISON}
+
+
+def section_avant_apres(comp: dict) -> list[str]:
+    sortie = ["", "## Avant / après", ""]
+    for nom in ("A", "B"):
+        s = comp[nom]
+        entete = f"**{nom}** : {s['du']}..{s['au']}, {s['n']} arbres de plus d'un appel"
+        if s["statut"] == "trop_petit":
+            sortie.append(f"- {entete} : échantillon trop petit (n = {s['n']}).")
+            continue
+        bas, haut = s["etendue_usd"]
+        if s["intervalle_95_usd"]:
+            ic = f"intervalle à 95 % {s['intervalle_95_usd'][0]:.2f}-{s['intervalle_95_usd'][1]:.2f} $"
+        else:
+            ic = f"étendue {bas:.2f}-{haut:.2f} $, n < 10 (pas d'intervalle)"
+        types = ", ".join(f"{t} {m:.2f} $" for t, m in s["mediane_par_type_usd"].items())
+        sortie.append(
+            f"- {entete} : coût médian {s['mediane_usd']:.2f} $ ({ic}), étendue {bas:.2f}-{haut:.2f} $, "
+            f"total {s['total_usd']:.2f} $ ; médiane par type d'agent : {types}."
+        )
+    if comp["ecart_usd"] is None:
+        sortie += ["", "Pas d'écart ni de rapport : une période a un échantillon trop petit (moins de 5 arbres)."]
+    else:
+        rapport = f"{comp['rapport_medianes']:.2f}" if comp["rapport_medianes"] is not None else "non calculable"
+        sortie += [
+            "",
+            (f"Écart des médianes B - A : {comp['ecart_usd']:+.2f} $. Rapport des médianes A / B : {rapport} "
+             "(indication, sans intervalle)."),
+        ]
+    sortie += ["", LIGNE_COMPARAISON]
+    return sortie
+
+
+def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     analyseur = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1765,7 +1877,29 @@ def main() -> int:
         "sans valeur : $CODEX_HOME/sessions, sinon ~/.codex/sessions. Coût en équivalent aux tarifs API OpenAI publics (pas la facture "
         "de l'abonnement), impact indisponible",
     )
-    options = analyseur.parse_args()
+    analyseur.add_argument("--du", type=date_iso, metavar="AAAA-MM-JJ",
+                           help="ne retenir que les arbres d'agents dont le premier appel (date locale) est à cette date ou après")
+    analyseur.add_argument("--au", type=date_iso, metavar="AAAA-MM-JJ",
+                           help="ne retenir que les arbres d'agents dont le premier appel (date locale) est à cette date ou avant")
+    analyseur.add_argument("--comparer", nargs=2, type=periode_iso, metavar=("A", "B"),
+                           help="compare le coût par arbre de deux périodes AAAA-MM-JJ..AAAA-MM-JJ : section « Avant / après » "
+                           "de resume.md et comparaison.json")
+    analyseur.add_argument("--avant-apres", type=date_iso, metavar="AAAA-MM-JJ",
+                           help="raccourci de --comparer : A = les 30 jours avant la date, B = de la date à aujourd'hui")
+    options = analyseur.parse_args(argv)
+    if options.avant_apres and options.comparer:
+        analyseur.error("--comparer et --avant-apres s'excluent")
+    if (options.comparer or options.avant_apres) and (options.du or options.au):
+        analyseur.error("--du et --au ne se combinent pas avec --comparer ni --avant-apres")
+    if options.du and options.au and options.du > options.au:
+        analyseur.error("--du est après --au")
+    if options.avant_apres:
+        aujourdhui = aujourdhui or date.today()
+        if options.avant_apres > aujourdhui:
+            analyseur.error(f"--avant-apres {options.avant_apres} est dans le futur")
+        options.comparer = list(periodes_avant_apres(options.avant_apres, aujourdhui))
+    if (options.comparer or options.du or options.au) and (options.codex is not None or options.opencode is not None):
+        analyseur.error("--du, --au, --comparer et --avant-apres ne s'appliquent pas à --codex ni --opencode")
     projet_explicite = options.projet is not None
     options.projet = options.projet or Path.cwd()
     if options.codex is not None:
@@ -1823,6 +1957,7 @@ def main() -> int:
     appels_comptes: list[dict] = []
     non_chiffres_total = {"appels": 0, "entree": 0, "lu": 0, "sortie": 0, "tokens": 0, "modeles": set()}
     agent_filtre = options.agent.lower() if options.agent else None
+    premiers_ts: dict[tuple[str, str], str] = {}
     for session, ident, chemin, meta, liste, tous in retenus:
         description = str(meta.get("description", ""))
         c = couts(tous, {a["id"] for a in liste})
@@ -1833,6 +1968,7 @@ def main() -> int:
             a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] for a in liste if not a.get("elague")
         ] or [0]
         familles = sorted({a["fam"] for a in liste})
+        premiers_ts[(session[:8], ident[-8:])] = liste[0]["ts"]
         type_agent = str(meta.get("agentType", ""))
         lignes.append(
             {
@@ -1914,8 +2050,17 @@ def main() -> int:
         r = racine(l)
         arbres[(r["session"], r["agent"])].append(l)
     lignes_arbres = []
+    arbres_stats = []
     for (session, agent), membres in arbres.items():
         tete = index[(session, agent)]
+        arbres_stats.append(
+            {
+                "date": date_locale_arbre(premiers_ts[(session, agent)]),
+                "appels": sum(m["appels"] for m in membres),
+                "cout_usd": sum(m["cout_usd"] for m in membres),
+                "agents": [(m["type"], m["cout_usd"]) for m in membres],
+            }
+        )
         cout = sum(m["cout_usd"] for m in membres)
         # Racine absente des membres (--agent l'a écartée) : sa part du coût des seuls agents retenus
         # ne veut rien dire et dépasserait 100 %.
@@ -1947,6 +2092,17 @@ def main() -> int:
                 },
             }
         )
+    if options.du or options.au:
+        lignes_arbres = [
+            l for l, s in zip(lignes_arbres, arbres_stats)
+            if (not options.du or s["date"] >= options.du) and (not options.au or s["date"] <= options.au)
+        ]
+    comparaison = None
+    if options.comparer:
+        comparaison = comparer_periodes(arbres_stats, *options.comparer)
+        (options.out / "comparaison.json").write_text(
+            json.dumps(comparaison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     if lignes_arbres:
         with (options.out / "arbres.csv").open("w", encoding="utf-8", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(lignes_arbres[0]))
@@ -1957,7 +2113,7 @@ def main() -> int:
     tokens_total = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] + a["sortie"] for a in appels_comptes)
     resume(options.out, options.projet, lignes_retenues, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
            bool(options.session or options.filtre or options.agent), options.methode, non_estimes=non_estimes, non_chiffres=non_chiffres,
-           tokens_total=tokens_total, agent=options.agent)
+           tokens_total=tokens_total, agent=options.agent, comparaison=comparaison)
     # Tableau par agent sur la sortie standard.
     print(f"{'session':8} {'agent':8} {'modèle':7} {'appels':>6} {'min':>6} {'1er ctx':>8} {'pic':>7} {'exp':>3} {'coût $':>8} {'gCO2e':>11}  description")
     for l in lignes_retenues:
@@ -1985,6 +2141,8 @@ def main() -> int:
             f"Impact non estimé (absent d'EcoLogits) : {non_estimes['tokens']:,} tokens{part_ne} sur "
             f"{non_estimes['appels']} appels ({', '.join(non_estimes['modeles'])})."
         )
+    if comparaison is not None:
+        print("\n".join(section_avant_apres(comparaison)))
     return 0
 
 
@@ -2002,7 +2160,7 @@ MISE_EN_GARDE_ENTREE = {
 def resume(
     dossier: Path, projet: Path, lignes: list[dict], arbres: list[dict], par_modele: dict, mix: str, replis: list[str] | None = None, doublons: int = 0,
     partiel: bool = False, methode: str = METHODE_DEFAUT, *, non_estimes: dict | None = None, non_chiffres: dict | None = None,
-    tokens_total: int = 0, agent: str | None = None,
+    tokens_total: int = 0, agent: str | None = None, comparaison: dict | None = None,
 ) -> None:
     sous = [l for l in lignes if l["type"] != "MAIN"]
     main_ = [l for l in lignes if l["type"] == "MAIN"]
@@ -2133,6 +2291,8 @@ def resume(
             f"- Impact environnemental non estimé (modèles absents d'EcoLogits) : {non_estimes['tokens']:,} tokens{part_ne} sur "
             f"{non_estimes['appels']} appels : " + ", ".join(f"`{m}`" for m in non_estimes["modeles"]) + "."
         )
+    if comparaison is not None:
+        sortie += section_avant_apres(comparaison)
     (dossier / "resume.md").write_text("\n".join(sortie) + "\n", encoding="utf-8")
 
 

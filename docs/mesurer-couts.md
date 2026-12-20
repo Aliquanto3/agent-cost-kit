@@ -50,6 +50,29 @@ Verdict : la session la moins chère (au micro-dollar près, « égalité » sin
 
 Préfixes écartés, nommés sur la sortie d'erreur et dans le rapport : un préfixe inconnu, un préfixe ambigu (qui correspond à plusieurs sessions) et une session sans appel reconnu suivent la même règle : s'il reste au moins deux sessions, elles sont comparées (code 0), sinon rien n'est comparé et le script sort avec le code 2. Un préfixe répété, ou qui retombe sur une session déjà retenue, est dédoublonné avec un message. Le script compare l'effort, pas la qualité : pour la qualité, voir les bancs (`bancs/README.md`). Claude Code seulement.
 
+## Vérifier le gain sur ses propres sessions
+
+Plutôt que de croire les chiffres du README, comparez le coût par arbre d'agents (la « story » de ce document) avant et après l'installation du kit. La date d'installation n'est pas devinée : prenez celle du commit qui a ajouté `.claude/cost-kit/` :
+
+```
+git log --diff-filter=A --format=%as -- .claude/cost-kit | tail -1
+```
+
+Puis, avec cette date (`AAAA-MM-JJ`) :
+
+```
+uv run --no-project python scripts/mesurer_couts.py --avant-apres 2026-12-01
+uv run --no-project python scripts/mesurer_couts.py --comparer 2026-10-01..2026-10-31 2026-12-01..2026-12-31
+```
+
+- `--avant-apres DATE` : période A = les 30 jours avant la date, période B = de la date à aujourd'hui. `--comparer A B` fixe les deux périodes (`AAAA-MM-JJ..AAAA-MM-JJ`, bornes incluses). `--du` et `--au` filtrent seulement les arbres d'`arbres.csv` et de `resume.md`, sans comparaison.
+- Une période est jugée sur la date locale du premier appel de chaque arbre, et seuls comptent les arbres de plus d'un appel.
+- Par période : nombre d'arbres, coût médian avec son intervalle à 95 % (bootstrap de la médiane, `scripts/stats_kit.py`, graine fixe), étendue, coût total et médiane par type d'agent ; puis l'écart B − A et le rapport des médianes A / B, donné comme une indication, sans intervalle.
+- Sous 10 arbres, la période affiche son étendue et « n < 10 » au lieu de l'intervalle. Sous 5 arbres, elle affiche « échantillon trop petit (n = k) » et aucun rapport n'est calculé.
+- Sorties : section `## Avant / après` de `resume.md` et `comparaison.json` dans `--out`. Sans `--comparer` ni `--avant-apres`, les sorties ne changent pas.
+
+Cela compare le coût, pas la qualité ; les deux périodes n'ont pas forcément des stories de même taille. Claude Code, Vibe et Antigravity ; pas `--codex` ni `--opencode`.
+
 ## Alerte de dérapage
 
 `resume.md` liste, dans une section « Alerte de dérapage », les agents `dev-story` et `reviewer` dont le nombre d'appels dépasse 2 x la médiane des agents du même type dans le projet mesuré, avec leur coût. C'est une alerte, jamais une coupure : sur 2 109 sous-agents, couper un `dev-story` à 2 x la médiane de son dépôt économiserait 6,7 % mais interromprait 9,7 % des agents, qu'il faudrait reprendre ([veille-agents-code](https://github.com/Aliquanto3/veille-agents-code), tests-pratiques/T1). La section n'apparaît que s'il y a au moins un dépassement. Chaque sous-agent compte pour lui seul : les appels d'un sous-agent imbriqué ne s'ajoutent pas à ceux de son parent (`dev-story` et `reviewer` n'en lancent pas).
