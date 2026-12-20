@@ -1,6 +1,6 @@
 """Relanceur d'un run autonome : nouvelle session `claude -p` seulement au-delà d'un seuil de contexte.
 
-Usage : uv run --no-project python -I scripts/relancer_run.py [--projet DOSSIER] [--seuil 100000] [--a-sec] ...
+Usage : uv run --no-project python -I scripts/relancer_run.py [--projet DOSSIER] [--seuil 130000] [--a-sec] ...
 
 Stdlib seulement ; réutilise ``mesurer_couts`` (lecture des transcriptions). Expérimental : docs/relancer-run.md.
 Codes de sortie : 0 FINI, 1 usage, 2 ATTENTE_HUMAINE, 3 BLOQUE / ligne absente / limite atteinte, 4 erreur de la CLI.
@@ -96,7 +96,7 @@ def principal(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Relanceur d'un run autonome : nouvelle session au-delà d'un seuil de contexte.")
     ap.add_argument("--projet", type=Path, default=Path("."))
     ap.add_argument("--etat", type=Path, default=Path(ETAT_DEFAUT), help="fichier d'état (relatif au projet)")
-    ap.add_argument("--seuil", type=int, default=100_000, help="pic de contexte (tokens) au-delà duquel on ouvre une nouvelle session")
+    ap.add_argument("--seuil", type=int, default=130_000, help="pic de contexte (tokens) au-delà duquel on ouvre une nouvelle session")
     ap.add_argument("--max-sessions", type=int, default=12)
     ap.add_argument("--max-tours", type=int, default=40)
     ap.add_argument("--modele", default="claude-opus-5-5")
