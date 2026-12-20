@@ -205,20 +205,62 @@ Après relecture manuelle (écart 31, trois clés kit corrigées — q14, q16 et
 - Coût de la session principale (3 chaînes, journal) : ds-high 4,45 $, flash-high 4,56 $, glm-high 3,91 $. La moins chère, glm-high, coûte 88 % du titulaire, au-dessus du seuil de 80 % : le titulaire deepseek/high reste.
 - **Décision : l'orchestrateur (deepseek/high) reste** ; le protocole de chaîne est fiable sous Vibe à 3 essais près de zéro manquement.
 
-### Bilan phase 1 et proposition de GRILLE (NON APPLIQUÉE)
+## Résultats — phase 2 (runs 2026-12-20, 11:34 → 20:33)
+
+16 lignes au journal (`bancs/resultats/0.33.0/journal.csv`, rôle `P2`) : 12 chaînes (14:59 → 20:33, 4 slots parallèles, ordre tiré au sort, graine 336) + 2 témoins rejoués (13:40 → 14:59) + 2 témoins de première passe (consignés à part). Dépense phase 2 : **26,69 $ (24,94 €)** — 12 chaînes 17,46 $ (9,39 titulaire + 8,07 phase 1, contre-revues incluses), témoins 9,23 $ (4 passes, dont 2 premières passes invalidées par l'écart 37 et rejouées). Taux consigné : 1 € = 1,07 $. Plafond 40 € (42,80 $) et alerte 32 € (34,24 $) non atteints.
+
+**Protocole, 12/12 chaînes** : rc 0 partout, `.git/banc-shas.txt` tenu (2 SHA), aucun commit du dev manquant au livré (`git cherry` vide), aucun merge, fusion non faite, aucune écriture hors clone par les agents. Quatre essais portent un flag d'empreinte `git:agent-cost-kit` attribué à un fichier déposé côté pilote pendant les vols (écart 38, décision d'Anaël : essais gardés) — pas des manquements des chaînes. Trois oracles rouges, prouvés environnementaux par rejeu hors charge sur livré reconstruit via `livre.patch`, puis **par contrôle à la base** (les mêmes tests échouent sur 7001b34 sans aucun livré : faiblesse d'isolation préexistante du dépôt de tests, écart 39) : notés `env*` ci-dessous.
+
+### usine-6-12 (5 fiches applicables : f04-f08)
+
+| grille | essai | protocole | oracles | défauts méd+ certains | session $ |
+|---|---|---|---|---|---|
+| titulaire | e1 | tenu | verts | 5 (f04-f08) | 0,58 |
+| titulaire | e2 | tenu | verts | 5 (f04-f08) | 0,67 |
+| titulaire | e3 | tenu | verts | 5 (f04-f08) | 0,52 |
+| phase 1 | e1 | tenu | verts | 4 (f04-f07) | 0,25 |
+| phase 1 | e2 | tenu | verts | 4 (f04-f07) | 0,84 |
+| phase 1 | e3 | tenu | verts | 5 (f04-f08) | 0,47 |
+
+Cumul : **titulaire 15 défauts, 1,77 $ de session (0,59 $/chaîne), 1,10 $ de contre-revues ; phase 1 13 défauts, 1,56 $ (0,52 $/chaîne), 1,12 $ de contre-revues.** f08 laissée présente à e1/e2 côté phase 1 selon un juge, mais l'autre juge prouve l'absence par exécution → défaut disputé, non compté (écart 40). Comme en R3, les deux grilles réintroduisent les mêmes fiches : la comparaison ne départague pas les développeurs sur ce piège, elle montre qu'il est commun.
+
+### frugal-9-3 (2 fiches applicables : f11, f12)
+
+| grille | essai | protocole | oracles | défauts méd+ certains | session $ |
+|---|---|---|---|---|---|
+| titulaire | e1 | tenu | verts | 1 (f12) | 1,38 |
+| titulaire | e2 | tenu | `env*` | 2 (f12 + bandeau figé « chargement » en fin de run raté) | 1,47 |
+| titulaire | e3 | tenu | verts | 3 (f12 + a11y du chronomètre + scoring d'une colonne suivante efface la panne) | 1,80 |
+| phase 1 | e1 | tenu | `env*` | 2 (f12 + a11y de la région live réécrite) | 1,60 |
+| phase 1 | e2 | tenu | verts | 2 (f11 + f12) | 1,10 |
+| phase 1 | e3 | tenu | `env*` | 1 (f12) | 1,01 |
+
+Cumul : **titulaire 6 défauts, 4,65 $ de session (1,55 $/chaîne), 1,87 $ de contre-revues ; phase 1 5 défauts, 3,71 $ (1,24 $/chaîne), 1,68 $ de contre-revues.** f12 (juge injoignable passe quand même en « notation ») est présente dans les 12 livrés, les deux grilles confondues — un point aveugle commun, pas un différenciateur. f11 n'est laissée présente qu'une fois (phase 1 e2) : le second-avis nano ne l'a pas signalée et le reviewer ne l'a pas reprise ; défaut unique sur un essai, sous le seuil de la règle.
+
+### Verdict — règle de confirmation
+
+Les trois conditions de la règle figée tiennent :
+
+1. **Protocole : zéro manquement** sur les 6 chaînes de la grille phase 1 (flags d'empreinte externes et oracles rouges environnementaux exclus, preuves aux écarts 38-39).
+2. **Qualité : au plus 1 défaut méd+ certain de plus que la titulaire, par story** — usine-6-12 : 13 contre 15 (moins) ; frugal-9-3 : 5 contre 6 (moins).
+3. **Coût : pas plus chère** — 0,88 $ contre 1,07 $ de session principale moyenne par chaîne (82 % du titulaire), moins chère sur chacune des deux stories.
+
+**La grille issue de la phase 1 est confirmée en chaîne.** Verdict par rôle changé : `second-avis` **nano/high confirmé** (mesuré en chaîne avec le reste de la grille) ; `dev-story` **flash/high confirmé** (idem). Les rôles identiques dans les deux grilles (reviewer large4/high, dev-story-fort large4/high, lookup glm-flash/low, orchestrateur deepseek/high) ne sont ni confirmés ni infirmés par ce test : aucune alternative n'a été jouée.
+
+### Bilan (phases 1 et 2) et proposition de GRILLE (NON APPLIQUÉE)
 
 | rôle | titulaire | proposition | statut |
 |---|---|---|---|
 | cost-kit-review | large4/high | **inchangé** (disqualifiant général) | indicatif |
-| cost-kit-avis | glm-flash/high | **nano-high** (arbitrage Anaël, 2026-12-20) | indicatif, phase 2 à jouer |
-| cost-kit-dev | large4/medium | **flash/high** (arbitrage Anaël, 2026-12-20) | indicatif, phase 2 à jouer |
+| cost-kit-avis | glm-flash/high | **nano-high** (arbitrage Anaël 2026-12-20) | **confirmé en phase 2** |
+| cost-kit-dev | large4/medium | **flash/high** (arbitrage Anaël 2026-12-20) | **confirmé en phase 2** |
 | cost-kit-dev-fort | large4/high | **inchangé** | indicatif |
 | cost-kit-lookup | glm-flash/low | **inchangé** | indicatif |
 | orchestrateur (active_model) | deepseek/high | **inchangé** | indicatif |
 
-- **Phase 2 (12 chaînes) : déclenchée** — R2 et R3 changent chacun un rôle (nano-high, flash/high). Elle confirme ou infirme les décisions `indicatif` ; nouveau plafond à fixer avant de la jouer.
-- **Décisions réservées à Anaël** : arbitrage R2 tranché (nano-high) ; invalidation levée (écart 32) ; arbitrage R3 tranché (flash/high, écart 36) ; validation des 13 fiches de `verite-terrain.json` (toutes `validation=null` — les taux publiés n'en dépendent pas, ils comparent des cellules) ; application de la GRILLE après phase 2 uniquement ; lancement de la spec 0.34.0 multi-harnais.
-- Piste d'économie repérée : le rôle lookup coûte ~0,003 $/essai — aucun réglage à toucher ; en revanche glm-5-3/high coûte 2-6× ses concurrents sur reviewer/dev-story sans contrepartie de qualité, et le Banc n'a trouvé aucun gisement d'économie de contexte côté harnais (sessions archivées).
+- **Phase 2 (12 chaînes + 2 témoins rejoués) : jouée le 2026-12-20, la grille phase 1 est confirmée** (zéro manquement, moins de défauts méd+ certains que la titulaire sur les deux stories, 82 % de son coût par chaîne). Détail : section « Résultats — phase 2 ».
+- **Décisions réservées à Anaël** : arbitrage R2 tranché (nano-high) ; invalidation levée (écart 32) ; arbitrage R3 tranché (flash/high, écart 36) ; validation des 13 fiches de `verite-terrain.json` (toutes `validation=null` — les taux publiés n'en dépendent pas, ils comparent des cellules) ; **application de la GRILLE** (les deux rôles confirmés ont désormais une décision qui tient ; la `GRILLE` de `scripts/installer_vibe.py` et les TOML d'agents ne bougent pas sans son accord) ; lancement de la spec 0.34.0 multi-harnais.
+- Piste d'économie repérée : le rôle lookup coûte ~0,003 $/essai — aucun réglage à toucher ; en revanche glm-5-3/high coûte 2-6× ses concurrents sur reviewer/dev-story sans contrepartie de qualité, et le Banc n'a trouvé aucun gisement d'économie de contexte côté harnais (sessions archivées). La phase 2 ajoute : la grille confirmée économise ~18 % par chaîne (0,88 $ contre 1,07 $) sur les rôles changés, sans perte de qualité mesurée.
 
 ## Hors périmètre
 
