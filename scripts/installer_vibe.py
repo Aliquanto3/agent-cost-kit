@@ -69,7 +69,12 @@ GRILLE = [
     ("cost-kit-dev-fort", "mistral-large-4-0", "high"),
 ]
 
-DEBUT_MODELES, FIN_MODELES = "# agent-cost-kit:debut", "# agent-cost-kit:fin"
+# Modèle principal (orchestrateur) recommandé : deepseek/high, titulaire gardé par le banc 0.33.0 (R5)
+# et joué dans toutes les chaînes de la phase 2. Pas d'alias posé : active_model reste au choix de
+# l'utilisateur, l'installeur ne fait que le signaler s'il sort de la grille et de ce modèle.
+ORCHESTRATEUR = "deepseek-v4-1-flash-1017"
+
+DEBUT_MODELES, FIN_MODELES ="# agent-cost-kit:debut", "# agent-cost-kit:fin"
 DEBUT_CONSIGNES, FIN_CONSIGNES = "<!-- agent-cost-kit:debut -->", "<!-- agent-cost-kit:fin -->"
 TITRE_PORTAGE = "## Coût de développement (porté d'agent-cost-kit)"  # portage manuel remplacé par le bloc marqué
 FIN_PORTAGE = re.compile(r"#{1,2}[ \t]")  # titre Markdown de niveau 1 ou 2
@@ -352,9 +357,17 @@ def alertes(donnees: dict) -> list[str]:
     if donnees.get("bypass_tool_permissions") is True:
         messages.append("bypass_tool_permissions = true : tout passe sans approbation ; le kit ne le pose jamais.")
     actif = donnees.get("active_model")
-    modeles_grille = {modele for _, modele, _ in GRILLE}
-    if actif and actif not in modeles_grille:
-        messages.append(f"active_model = {actif!r} : hors de la grille du kit ({', '.join(sorted(modeles_grille))}).")
+    if actif:
+        # active_model peut nommer un alias de [[models]] : on juge le modèle qu'il désigne.
+        alias = {e.get("alias"): e.get("name") for e in donnees.get("models", []) if isinstance(e, dict)}
+        modele = alias.get(actif) or actif
+        admis = {m for _, m, _ in GRILLE} | {ORCHESTRATEUR}
+        if modele not in admis:
+            designe = f" (alias de {modele!r})" if modele != actif else ""
+            messages.append(
+                f"active_model = {actif!r}{designe} : hors de la grille du kit ; modèle principal recommandé "
+                f"{ORCHESTRATEUR} (thinking high), sinon un modèle de la grille ({', '.join(sorted(admis - {ORCHESTRATEUR}))})."
+            )
     if donnees.get("default_approval_policy") not in (None, POLITIQUE):
         messages.append(
             f"default_approval_policy = {donnees.get('default_approval_policy')!r} (le kit pose {POLITIQUE!r}) : "

@@ -265,6 +265,27 @@ def test_avertissements_reglages_contraires(tmp_path, capsys):
     assert donnees["active_model"] == "zai-glm-5-3"
 
 
+@pytest.mark.parametrize(
+    "actif, entrees, alerte",
+    [
+        # alias perso vers le modèle principal recommandé : pas d'alerte (faux positif du 2026-12-20)
+        ("principal", '[[models]]\nname = "deepseek-v4-1-flash-1017"\nprovider = "mistral"\nalias = "principal"\nthinking = "high"\n', False),
+        ("deepseek-v4-1-flash-1017", "", False),  # nom direct du modèle principal
+        ("mistral-5-0-flash", "", False),  # modèle de la grille
+        # alias perso vers un modèle hors grille : alerte qui nomme le modèle désigné
+        ("perso", '[[models]]\nname = "zai-glm-5-3"\nprovider = "mistral"\nalias = "perso"\nthinking = "high"\n', True),
+        # entrée sans name (alias seul) : jugée sur active_model lui-même, ici un modèle de la grille
+        ("mistral-5-0-flash", '[[models]]\nthinking = "max"\nalias = "mistral-5-0-flash"\n', False),
+    ],
+)
+def test_active_model_resolu_par_alias(tmp_path, capsys, actif, entrees, alerte):
+    (tmp_path / "config.toml").write_text(f'active_model = "{actif}"\n' + CONFIG_PERSONNEL + entrees, encoding="utf-8")
+    retour = _main(tmp_path, capsys)
+    assert ("hors de la grille du kit" in retour) is alerte, retour
+    if alerte:
+        assert "alias de 'zai-glm-5-3'" in retour and "deepseek-v4-1-flash-1017" in retour
+
+
 def test_config_chargee_par_vibe(tmp_path, capsys):
     """VIBE_STRICT_CONFIG=1 : Vibe refuse une config qui ne charge pas ; skip si le CLI est absent."""
     if not shutil.which("vibe"):
