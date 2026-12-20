@@ -43,7 +43,7 @@ To follow an autonomous run without re-running `/agent-cost-kit:avancement-run`,
 | What | What it is for |
 |---|---|
 | 4 agents: `dev-story` (Sonnet), `second-avis` (Haiku), `reviewer` (Opus), `lookup` (Haiku) | Code with Sonnet, review with Haiku then Opus, search with Haiku. No single reviewer finds everything. |
-| `couts-session` mod | Cost, tokens, context and estimated carbon of the session, by model and by subagent ([doc](docs/couts-session.md)). |
+| `couts-session` mod | Cost, tokens, context and estimated carbon of the session, by model and by subagent ([doc](docs/couts-session.md)). For the main session alone, Claude Code's own `/usage` is enough ([official docs](https://code.claude.com/docs/en/costs), checked 2026-12-20; it covers the main conversation, not subagents). The kit adds subagent cache and expirations, cost per story and per role, the cost with the other cache duration (5 min or 1 h), carbon footprint, before / after comparison (`--comparer`, `--avant-apres`) and several harnesses ([table](docs/mesurer-couts.md#ce-que-usage-fait-déjà-ce-que-le-kit-ajoute), in French). |
 | `/agent-cost-kit:mesurer-couts` | The real cost of each agent and each story, read from your local transcripts (Claude Code) or session logs (Mistral Vibe, Google Antigravity, OpenAI Codex, OpenCode), with no API call ([doc](docs/mesurer-couts.md)). |
 | `scripts/contexte_fixe.py` | The fixed context each agent type reads on its first call (skills, tool schemas, instructions), over a period: where to trim ([doc](docs/mesurer-couts.md)). |
 | `scripts/comparer_sessions.py` | Two to four sessions side by side: where the cost gap comes from, by token type, subagents included ([doc](docs/mesurer-couts.md), [example below](#example-comparing-two-sessions)). |
