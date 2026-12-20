@@ -131,11 +131,11 @@ def test_vitrine_anglaise_gardee():
             assert (RACINE / cible).exists(), cible
 
 
-def test_version_0_36_0_partout():
+def test_version_0_37_0_partout():
     version = json.loads((RACINE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
-    assert version == "0.36.0"
-    assert (RACINE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[2].startswith("- **0.36.0**")
-    assert "0.36.0" in README and "0.36.0" in (RACINE / "README.fr.md").read_text(encoding="utf-8")
+    assert version == "0.37.0"
+    assert (RACINE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[2].startswith("- **0.37.0**")
+    assert "0.37.0" in README and "0.37.0" in (RACINE / "README.fr.md").read_text(encoding="utf-8")
 
 
 def test_fichiers_du_site():

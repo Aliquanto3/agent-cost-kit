@@ -80,6 +80,18 @@ CLAUSE_HOOK_CLAUDE = (
 )
 SANS_CLAUSE_HOOK = (CLAUSE_HOOK_CLAUDE, ".")
 
+# Lecture des consignes du projet (0.37.0) : les agents Claude Code portent `omitClaudeMd: true` (la clé
+# est dans le frontmatter, que la génération ne recopie pas) et lisent eux-mêmes le CLAUDE.md du projet.
+# Vibe et Antigravity chargent `AGENTS.md` nativement : la ligne est retirée de leurs cibles.
+LIGNES_CONSIGNES_PROJET = {
+    "dev-story": "- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`) et ceux des sous-dossiers touchés : commandes de test, lint et contrôle rapide, conventions. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
+    "reviewer": "- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`) et ceux des sous-dossiers touchés : commandes, conventions, règles à faire respecter. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
+    "second-avis": "- Lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`), en lecture seule, pour juger le diff contre les règles du projet. Tu ne reçois pas les `CLAUDE.md` en contexte.\n",
+    "lookup": "\nSi la question porte sur les conventions ou commandes du projet, lis son `CLAUDE.md` (ou `AGENTS.md`) : tu ne le reçois pas en contexte.\n",
+}
+SANS_LIGNE_CONSIGNES = {nom: (ligne, "") for nom, ligne in LIGNES_CONSIGNES_PROJET.items()}
+SANS_LIGNE_CONSIGNES["dev-story-fort"] = SANS_LIGNE_CONSIGNES["dev-story"]
+
 REMPLACEMENTS_CORPS_AGENT = (
     (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE),
     SANS_CLAUSE_HOOK,
@@ -309,6 +321,9 @@ def _generer_agent(nom: str) -> str:
     _, corps = _separer_frontmatter(src)
     if nom == "dev-story" and SANS_CLAUSE_HOOK[0] not in corps:
         raise RuntimeError(f"agent Antigravity {nom} : clause des hooks absente (source reformulée ?)")
+    if SANS_LIGNE_CONSIGNES[nom][0] not in corps:
+        raise RuntimeError(f"agent Antigravity {nom} : ligne de lecture des consignes absente (source reformulée ?)")
+    corps = corps.replace(*SANS_LIGNE_CONSIGNES[nom])
     corps = _appliquer(corps, REMPLACEMENTS_CORPS_AGENT)
     conf = AGENTS_AG[nom]
     outils = "\n".join(f"  - {t}" for t in conf["tools"])
@@ -959,15 +974,16 @@ AGENTS_VIBE: dict[str, dict] = {
 _SANS_SKILL = ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill")
 _SANS_PRIX_HAIKU = ("le prix de Haiku est multiplié par 5", "la lecture coûte cher sans besoin")
 REMPLACEMENTS_AGENTS_VIBE: dict[str, tuple[tuple[str, str], ...]] = {
-    "dev-story": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE), SANS_CLAUSE_HOOK),
-    "dev-story-fort": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE), SANS_CLAUSE_HOOK),
+    "dev-story": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE), SANS_CLAUSE_HOOK, SANS_LIGNE_CONSIGNES["dev-story"]),
+    "dev-story-fort": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE), SANS_CLAUSE_HOOK, SANS_LIGNE_CONSIGNES["dev-story"]),
     "reviewer": (
         _SANS_SKILL,
+        SANS_LIGNE_CONSIGNES["reviewer"],
         ("outil lancé avec le délai maximal (600000 ms)",
          "appelé avec le délai maximal disponible (600 s, réglé dans ce fichier)"),
     ),
-    "second-avis": (_SANS_PRIX_HAIKU,),
-    "lookup": (_SANS_PRIX_HAIKU,),
+    "second-avis": (_SANS_PRIX_HAIKU, SANS_LIGNE_CONSIGNES["second-avis"]),
+    "lookup": (_SANS_PRIX_HAIKU, SANS_LIGNE_CONSIGNES["lookup"]),
 }
 
 

@@ -4,6 +4,7 @@ description: Relit un commit ou un diff de story, corrige les constats Important
 model: opus
 effort: medium
 tools: Read, Edit, Write, Grep, Glob, Bash, PowerShell, LSP
+omitClaudeMd: true
 ---
 
 Tu fais une revue de code concise, dans la langue du dépôt, et tu corriges ce qui doit l'être.
@@ -20,6 +21,7 @@ Tu fais une revue de code concise, dans la langue du dépôt, et tu corriges ce 
 - Vérifie aussi ce que la CI installe : dépendances optionnelles, groupes `uv`, extras. Si le diff touche des chemins, un venv, des sous-processus, mmap ou des flottants, reprends la liste de portabilité POSIX de `dev-story` (lien du venv, `realpath` de macOS, fichier projeté remplacé, déterminisme de BLAS).
 - Cherche les vrais défauts : critères d'acceptation non couverts, chemins d'erreur, cas limites, régressions, intégration, sécurité (secrets, données, appels réseau inattendus). Ignore le style. Signale les tests qui mockent des modules internes du projet au lieu de les exécuter (seules les frontières externes justifient un double).
 - Si la spec signale une étape de mutation guidée (expérimentale, `docs/mutation-guidee.md`), relis les tests ajoutés pour cette étape et rejette (Nit) ceux qui figent un détail d'implémentation (constante exacte, `frozen=True`) sans comportement observable.
+- Au début, lis le `CLAUDE.md` du dépôt (ou `.claude/CLAUDE.md`, `CLAUDE.local.md`, à défaut `AGENTS.md`) et ceux des sous-dossiers touchés : commandes, conventions, règles à faire respecter. Tu ne reçois pas les `CLAUDE.md` en contexte.
 - Si un fichier `REVIEW.md` existe à la racine du dépôt, lis-le et vérifie chacun de ses points.
 - Quand le diff durcit une règle (parser, validation, garde, contrat partagé), cherche et exécute aussi les tests lents ou exclus par défaut (ex. `@pytest.mark.slow`) qui appellent les fonctions touchées.
 - Quand le diff touche un état partagé, un cache ou un verrou (`Lock`, singleton, état serveur), vérifie la concurrence : lecture et écriture sous le même verrou, double-check, absence de race.
