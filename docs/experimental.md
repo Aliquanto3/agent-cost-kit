@@ -115,6 +115,16 @@ Commits et licences relevés le 2026-10-25. Un nouveau commit n'est pas essayé 
 - **Sortie** : après un run réel, stable si le coût de l'orchestrateur par story baisse sans story reprise pour perte de contexte ; retiré sinon.
 - **Veille** : [T16](https://github.com/Aliquanto3/veille-agents-code/tree/main/tests-pratiques/T16-compaction-brief) : relance à chaque story +95 %, 4 reprises sur 4 sans perte avec un brief de 40 lignes ; arXiv 2611.05306.
 
+## token-meter
+
+- **Dépôt** : [splunk/token-meter](https://github.com/splunk/token-meter) · **Commit** : `e236a3159399545841f245e916596556063cec35` · **Licence** : MIT · faits relevés le 2026-12-20
+- **Problème visé** : savoir si son tableau de bord, en continu, révèle des dérives que `mesurer-couts` et `couts-session` ne montrent pas (outils inutilisés, coût par branche, recadrages).
+- **Quand** : une semaine d'usage normal, sans run autonome en cours. Demande Anaël : installer et regarder le tableau de bord. Réserves : installation Windows en bêta ; démarrage automatique et mises à jour automatiques, à couper pour garder la version épinglée ; serveur local sur le port 8722 ; « Work insights » exige Ollama, environ 10 Go de mémoire et macOS, donc hors essai. C'est une application à part, installée dans son propre dossier : le contrôle 5 s'applique à ses skills et à son serveur MCP, qu'on n'installe pas dans `~/.claude/` (bouton « Token Meter skills » laissé de côté, connexion MCP au niveau projet seulement si l'essai en a besoin).
+- **Protocole** : 1. les cinq contrôles de la règle d'essai ; 2. installation sans compagnon (`-BackendOnly`) ; 3. une semaine d'usage ; 4. comparer ses constats avec ceux de `mesurer-couts` et du rapport de contexte fixe (`scripts/contexte_fixe.py`) sur la même période ; 5. désinstallation par son script si le verdict n'est pas favorable.
+- **Observer** : dérives qu'il montre et que le kit ne montre pas, écart entre ses coûts et ceux de `mesurer-couts` sur les mêmes sessions, charge du poste.
+- **Sortie** : garder à côté du kit s'il révèle au moins une dérive chiffrée que le kit ne voit pas ; écarter sinon.
+- **Veille** : comparaison du 2026-12-20 (spec du lot 0.35.0), pas encore passé par la veille.
+
 ## Écartés après essai
 
 Retirés du catalogue quand la veille a tranché contre eux. Ils ne s'essaient plus sans nouveau motif.
