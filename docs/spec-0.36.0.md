@@ -1,0 +1,135 @@
+---
+title: "0.36.0 — preuve avant / après, recentrage sur ce que le natif ne fait pas, essai en une commande"
+status: draft
+date: 2026-12-20
+source: "Pistes d'inspiration de docs/veille-concurrence-2026-12-20.md, plan validé par Anaël le 2026-12-20 (arbitrages 1 à 5 : tout en A)"
+---
+
+# 0.36.0 — preuve avant / après, recentrage, essai en une commande
+
+La veille du 2026-12-20 range le kit parmi dix outils qui mesurent ou réduisent le coût des agents de code. Aucun ne prescrit une méthode justifiée par des mesures de qualité de revue, et c'est l'atout à garder. Mais les concurrents font mieux sur quatre points : faire vérifier le gain par l'utilisateur sur ses propres sessions (CodeBurn), publier leurs chiffres avec un protocole et des intervalles (caveman, TokenEconomizer), s'essayer en une commande (`npx ccusage`), et appliquer leurs conseils de façon réversible (CodeBurn `--apply` / `undo`, Token Optimizer `apply-safe`). Enfin, `/usage` couvre désormais la session principale : le kit doit renvoyer vers lui et se concentrer sur ce que `/usage` ne fait pas.
+
+Ce lot part de `master` **après la fusion du lot 0.35.0** (arbitrage 1A) : les stories 1.1 (`scripts/contexte_fixe.py`, `tarif_appel`) et 1.3 (README réécrit en anglais, `README.fr.md`, `site/`) de ce lot sont des prérequis. Le lot 0.36.0 ne copie pas la compression des sorties shell (rtk, environ 2,7 % de gain mesuré par la veille d'Anaël).
+
+Correspondance avec les pistes de la veille : 2.1 = piste 1, 2.2 = piste 2, 2.3 = piste 5, 2.4 = piste 6, 2.5 = piste 3, 2.6 = piste 4.
+
+## Faits vérifiés sur `master` (1db0873, 2026-12-20)
+
+- `mesurer_couts.py` lit `timestamp`, `cwd` et `sessionId` de chaque entrée, jamais `gitBranch`. Aucune option de période (ni `--depuis`, ni `--jours`). La « story » de `docs/mesurer-couts.md` est l'**arbre d'agents** (racine de profondeur 1 et descendants, `arbres.csv`) ; dans la chaîne du kit, `dev-story`, `second-avis` et `reviewer` sont trois arbres distincts d'une même story.
+- `mesurer_couts.py` n'utilise que la bibliothèque standard, importe `mesure_codex` et `mesure_opencode` (dossier `scripts/`) et lit `plugins/couts-session/donnees/tarifs.json` au chargement (repli `donnees/tarifs.json`). Pas d'en-tête PEP 723, pas de `pyproject.toml`.
+- `file_prs.py` ne relie pas story, branche et PR : il reçoit des numéros de PR et les fusionne dans l'ordre par `gh`.
+- **Aucune donnée brute des 109 stories n'est versionnée** ; seules existent `bancs/resultats/0.33.0/journal.csv` et les tableaux de `docs/mesures.md` et `bancs/README.md`. Aucun intervalle n'est publié pour les chiffres de tête, sauf celui de T21 dans le `CHANGELOG.md` (0.31.1). Le chiffre « 80 % du coût » (README, ligne du cache) n'a pas de ligne source dans `docs/mesures.md`.
+- Ni le README, ni `docs/couts-session.md`, ni `docs/mesures.md` ne citent `/usage`.
+- Outils des agents : `dev-story` et `reviewer` ont Read, Edit, Write, Grep, Glob, Bash, PowerShell, LSP ; `second-avis` et `lookup` ont Read, Grep, Glob, Bash.
+
+## Story 2.1 — Comparer deux périodes (piste 1)
+
+Fichiers : `scripts/mesurer_couts.py`, `scripts/stats_kit.py` (nouveau), `tests/test_mesurer_comparer.py` et `tests/test_stats_kit.py` (nouveaux), `docs/mesurer-couts.md` (section « Vérifier le gain sur ses propres sessions »). Les cibles Vibe et Antigravity sont régénérées par `scripts/generer_cibles.py` si une source change ; la ligne `scripts/mesurer_couts.py" … $ARGUMENTS` de `commands/mesurer-couts.md` ne bouge pas.
+
+But : que l'utilisateur voie son propre gain, au lieu de croire celui du README.
+
+- `--du AAAA-MM-JJ` et `--au AAAA-MM-JJ` (bornes incluses, date locale du premier appel de l'arbre) filtrent les arbres d'agents.
+- `--comparer A B`, où A et B s'écrivent `AAAA-MM-JJ..AAAA-MM-JJ`. `--avant-apres AAAA-MM-JJ` en est le raccourci : A = les 30 jours avant la date, B = de la date à aujourd'hui. La date d'installation du kit n'est pas devinée : la doc dit de prendre celle du commit qui a ajouté `.claude/cost-kit/` (`git log --diff-filter=A --format=%as -- .claude/cost-kit | tail -1`).
+- Par période : nombre d'arbres de plus d'un appel, coût médian par arbre avec son intervalle à 95 % (bootstrap de la médiane, `scripts/stats_kit.py`), coût total, coût médian par type d'agent ; puis l'écart B − A et le rapport A / B.
+- `stats_kit.intervalle_mediane(valeurs, niveau=0.95, tirages=2000, graine=0)` : déterministe (graine fixe), rend `None` sous 5 valeurs. Sous 5 arbres dans une période, le rapport affiche « échantillon trop petit (n = k) » au lieu de l'intervalle et du rapport.
+- Une ligne fixe : « Compare le coût, pas la qualité ; les deux périodes n'ont pas forcément des stories de même taille. »
+- Sorties : section `## Avant / après` de `resume.md` et `comparaison.json` dans `--out`. Sans `--comparer` ni `--avant-apres`, les sorties existantes ne changent pas à l'octet.
+
+Critères :
+- Étant donné une fixture de 6 arbres en novembre (médiane 10 $) et 6 en décembre (médiane 2,50 $), quand on lance `--comparer 2026-11-01..2026-11-30 2026-12-01..2026-12-31`, alors le rapport donne n = 6 de chaque côté, les deux médianes, un rapport de 4,0 et un intervalle par période.
+- Étant donné une période de 3 arbres, alors elle affiche « échantillon trop petit (n = 3) » et aucun rapport, code de sortie 0.
+- Étant donné `--avant-apres 2026-12-01` lancé le 2026-12-20, alors A = 2026-11-01..2026-11-30 et B = 2026-12-01..2026-12-20.
+- Étant donné les mêmes valeurs et la même graine, alors `intervalle_mediane` rend deux fois le même intervalle.
+- Les tests existants de `mesurer_couts.py` restent verts sans changement.
+
+## Story 2.2 — Renvoyer vers `/usage`, recentrer le message (piste 2, arbitrage 4A)
+
+Fichiers : `docs/couts-session.md`, `docs/mesurer-couts.md` (introduction), `README.md` et `README.fr.md` (section des outils de mesure), `commands/mesurer-couts.md` et `sources/vibe/skills/mesurer-couts.md` (une ligne, Claude Code seulement), cibles régénérées. Documentation seule : la bande `couts-session` ne change pas.
+
+- Une sous-section « Ce que `/usage` fait déjà, ce que le kit ajoute », en deux colonnes. `/usage` : coût et cache de la session principale, part par skill, sous-agent, plugin et MCP, recommandations et touche `f`. Le kit : cache et expirations **des sous-agents**, coût **par story** et par rôle, contrefactuels (TTL 1 h, autre modèle), empreinte carbone, comparaison avant / après (2.1), plusieurs harnais. Chaque affirmation sur `/usage` cite `https://code.claude.com/docs/en/costs`, avec sa date de relevé.
+- `docs/couts-session.md` : pour la session principale seule, `/usage` suffit ; la bande sert au détail par sous-agent et au carbone.
+- Vibe, Antigravity, Codex et OpenCode n'ont pas `/usage` : leur doc ne change pas, et la ligne ajoutée au gabarit Vibe est absente de la cible Vibe (la génération le vérifie).
+
+Critères :
+- Étant donné les deux README et `docs/couts-session.md`, alors chacun cite `/usage` une fois au moins, avec le lien de la doc officielle.
+- Étant donné `scripts/generer_cibles.py --verifier`, alors il passe, et aucune cible Vibe ni Antigravity ne contient `/usage`.
+
+## Story 2.3 — Effectifs et intervalles des chiffres de tête (piste 5, arbitrage 5)
+
+Fiche courte (taille M). Fichiers : `scripts/intervalles_mesures.py` (nouveau, importe `stats_kit`), `tests/test_intervalles_mesures.py`, `docs/mesures.md` (colonne n et intervalle, paragraphe de méthode), `README.md`, `README.fr.md`, `site/index.html` si un chiffre change.
+
+Constat qui borne la story : les données brutes des 109 stories ne sont pas versionnées. On ne calcule donc un intervalle que là où des valeurs par story ou par essai sont publiées (tableaux de `docs/mesures.md` et `bancs/README.md`, `bancs/resultats/`). Ailleurs, on donne l'effectif et l'étendue observée.
+
+- `intervalles_mesures.py` lit un fichier de valeurs déclaré (`bancs/valeurs-tete.csv`, nouveau : `chiffre,source,valeur`, une ligne par story ou par essai, recopiée des tableaux sources avec le lien vers la ligne) et écrit pour chaque chiffre : n, médiane, étendue, intervalle à 95 % si n ≥ 5. La table de `docs/mesures.md` est régénérée entre deux marqueurs ; un test échoue si elle est périmée.
+- Chaque chiffre de tête du README (4 à 5 fois, 36 à 47 %, 28 à 30 %, 78 à 86 %, 0,31 à 0,36 $, 2,36 $ / 16,57 $) porte son effectif, par exemple « (n = 3 dépôts) », et renvoie à sa ligne de `docs/mesures.md`.
+- Un chiffre dont la source ne permet ni intervalle ni effectif clair est reformulé avec ce qu'on sait. Il est **listé dans la description de la PR pour Anaël avant la fusion** (arbitrage 5). C'est déjà le cas de « 80 % du coût », à sourcer ou retirer.
+- Méthode écrite dans `docs/mesures.md` : bootstrap de la médiane, 2 000 tirages, graine 0, valeurs individuelles et non des moyennes de moyennes, et rappel que les bancs sont des indications.
+
+Critères :
+- Étant donné `bancs/valeurs-tete.csv`, quand on lance le script, alors la table de `docs/mesures.md` est identique à sa sortie (test de péremption).
+- Étant donné un chiffre de n = 3, alors la table affiche son étendue et « n < 5 », sans intervalle.
+- Étant donné le README livré, alors chaque chiffre de tête est suivi de son effectif et lié à une ligne de `docs/mesures.md` qui le contient.
+
+## Story 2.4 — Essai en une commande, sans installer le plugin (piste 6, arbitrage 3A)
+
+Fiche courte (taille M). Fichiers : `pyproject.toml` (nouveau), `scripts/mesurer_couts.py` (lecture de `tarifs.json` par chemin de paquet, sans changer le comportement depuis le dépôt), `tests/test_uvx_paquet.py`, `.github/workflows/ci.yml` (une étape), `README.md`, `README.fr.md`, `docs/mesurer-couts.md`.
+
+- Commande cible, depuis l'URL GitHub seulement (pas de PyPI) : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.36.0 agent-cost-kit-mesurer --projet .`
+- `pyproject.toml` : paquet sans dépendance tierce, `requires-python >= 3.11`, script `agent-cost-kit-mesurer` qui appelle `mesurer_couts.main`. Les modules `mesurer_couts`, `mesure_codex`, `mesure_opencode` et `tarifs.json` sont embarqués ; les autres scripts ne le sont pas. Le dépôt reste utilisable comme avant (`uv run python scripts/mesurer_couts.py`).
+- `tarifs.json` : lu d'abord à côté du module installé, puis aux chemins actuels ; une seule source, `plugins/couts-session/donnees/tarifs.json`, copiée par la construction du paquet, jamais dupliquée dans le dépôt.
+- La version du paquet est celle de `.claude-plugin/plugin.json`, et un test vérifie l'égalité.
+- CI : une étape construit la roue, l'installe dans un environnement vide et lance `agent-cost-kit-mesurer --help`, sur les trois OS.
+- README : un encadré « Essayer en 30 secondes » en tête de l'installation, avec la commande épinglée sur le tag et ce qu'elle lit (transcriptions locales, rien envoyé).
+
+Critères :
+- Étant donné la roue construite, quand on lance `agent-cost-kit-mesurer --help` hors du dépôt, alors l'aide s'affiche, code 0.
+- Étant donné une fixture de transcriptions, alors le script installé et `scripts/mesurer_couts.py` produisent un `agents.csv` identique.
+- Étant donné `pyproject.toml` et `plugin.json` de versions différentes, alors le test échoue.
+
+## Story 2.5 — Audit réversible du contexte fixe des sous-agents (piste 3, arbitrage 2A)
+
+Fiche courte (taille M, à risque : elle écrit des réglages). Après la fusion de la PR #108 (story 1.1 du lot 0.35.0). Fichiers : `scripts/contexte_fixe.py` (options `--proposer`, `--appliquer`, `--annuler`), `tests/test_contexte_fixe_appliquer.py`, `docs/mesurer-couts.md` (section du contexte fixe).
+
+- `--proposer` : pour chaque agent du kit observé sur la période, les outils de sa ligne `tools:` qu'il n'a jamais appelés sur au moins 10 exécutions, avec le gain estimé sur 30 jours (formule de coût de la story 1.1). Il ne propose rien sous 10 exécutions (« pas assez d'exécutions, n = k »). Sortie Markdown et JSON, rien n'est écrit ailleurs que dans `mesures-couts/`.
+- `--appliquer AGENT` : écrit `.claude/agents/<agent>.md` dans le **projet**, copie de l'agent du plugin avec la ligne `tools:` resserrée et un commentaire d'en-tête (date, source, outils retirés, commande d'annulation). Si le fichier existe déjà, il est sauvegardé dans `.claude/cost-kit/sauvegardes/<agent>-AAAAMMJJ-HHMMSS.md` avant écriture. Aperçu par défaut ; `--oui` pour écrire. Jamais de fichier du plugin ni de `~/.claude/` modifié.
+- `--annuler AGENT` : restaure la dernière sauvegarde, ou supprime la surcharge si l'agent n'en avait pas avant. Il refuse (code 2) si le fichier a été modifié à la main depuis l'application (empreinte gardée dans `.claude/cost-kit/sauvegardes/journal.json`).
+- Garde-fous : `Read` n'est jamais retiré ; un outil cité dans le corps de la consigne de l'agent (par ex. `PowerShell` dans `dev-story`) n'est pas retiré ; le rapport dit « aucun usage observé », jamais « inutile ».
+- Doc : une surcharge de projet masque l'agent du plugin, y compris ses mises à jour ; refaire `--proposer` après chaque mise à jour du kit.
+
+Critères :
+- Étant donné 12 exécutions de `lookup` qui n'appellent jamais `Bash`, quand on lance `--proposer`, alors `Bash` est proposé au retrait et `Read` ne l'est pas.
+- Étant donné 8 exécutions seulement, alors rien n'est proposé et le rapport donne n = 8.
+- Étant donné `--appliquer lookup --oui` puis `--annuler lookup` sans surcharge préalable, alors `.claude/agents/lookup.md` n'existe plus et le dépôt est identique à l'état de départ.
+- Étant donné une surcharge modifiée à la main après application, alors `--annuler` sort avec le code 2 sans rien toucher.
+- Étant donné `--appliquer` sans `--oui`, alors aucun fichier n'est écrit.
+
+## Story 2.6 — Coût par PR fusionnée ou abandonnée (piste 4)
+
+Fiche courte (taille M). Fichiers : `scripts/mesurer_couts.py` (colonne `branche`, lue dans `gitBranch` de la première entrée de chaque agent), `scripts/cout_par_pr.py` (nouveau), `tests/test_cout_par_pr.py`, `docs/mesurer-couts.md`.
+
+- `mesurer_couts.py` : colonne `branche` ajoutée à la fin de `agents.csv` et `arbres.csv` (vide si absente). C'est le seul changement de sortie, nommé dans le `CHANGELOG.md`.
+- `cout_par_pr.py` : lit `agents.csv`, regroupe par branche les agents des sessions du projet, puis rattache chaque branche à sa PR par `gh pr list --state all --json number,headRefName,state,mergedAt,title` (un appel par lot, pas un par branche ; `--hors-ligne FICHIER` pour un JSON enregistré, utilisé par les tests). Par PR : état (fusionnée, fermée sans fusion, ouverte), coût, nombre d'agents, passes de revue. Une branche sans PR est « sans PR ».
+- Synthèse : coût total fusionné, coût total abandonné (fermé sans fusion et sans PR), part abandonnée en %, les 5 PR les plus chères de chaque état. La branche principale (`master`, `main`) est rangée à part, « orchestration et hors story ».
+- Une branche réutilisée par deux PR successives est rattachée à la plus récente dont la date de création précède le premier appel de l'agent.
+
+Critères :
+- Étant donné une fixture de 3 branches (une fusionnée, une fermée sans fusion, une sans PR) et un JSON de PR enregistré, alors chaque coût tombe dans le bon état et la part abandonnée est exacte au centime.
+- Étant donné des agents sur `master`, alors leur coût n'entre ni dans le fusionné ni dans l'abandonné.
+- Étant donné une transcription sans `gitBranch`, alors la colonne `branche` est vide et l'agent est compté « sans branche ».
+- Les tests existants de `mesurer_couts.py` restent verts, après la seule mise à jour des en-têtes de CSV attendus.
+
+## Vagues et chaîne
+
+- Base : `master` après fusion du lot 0.35.0. Une branche et une PR par story ; la fiche de veille et cette spec vont dans la PR `docs/spec-0.36.0`.
+- Vagues par fichiers touchés : V0 = 2.1 · 2.2 ; V1 = 2.3 · 2.5 ; V2 = 2.4 · 2.6. Dépendances : 2.3 ← 2.1 (`stats_kit`) ; 2.3 ← 2.2 (README) ; 2.4 ← 2.3 (README) ; 2.6 ← 2.1 (`mesurer_couts.py`) ; 2.5 ← PR #108.
+- Chaîne : `dev-story` (Sonnet) → `second-avis` (Haiku) → `reviewer` (Opus). 2.2 en revue Sonnet (documentation seule). 2.5 : spec relue avant le code (story à risque), revue Opus.
+- Version 0.36.0 portée par la dernière story fusionnée : `.claude-plugin/plugin.json`, manifestes Vibe et Antigravity, `CHANGELOG.md`, README FR et EN, comme l'exige `REVIEW.md`. Tag annoté `v0.36.0` et release GitHub à la fin du lot (projet `ai-portfolio`).
+- Devis : 1,2 à 2,4 $ par story mesurés avec le kit, soit 10 à 17 $ pour le lot, fiches et relectures comprises.
+
+## Hors lot
+
+- Compression des sorties shell (rtk).
+- Publication sur PyPI (arbitrage 3A).
+- Retrait du total de la session principale dans la bande `couts-session` (arbitrage 4A).
+- Regroupement du coût par story sur la branche dans la comparaison de 2.1 : possible une fois la colonne `branche` de 2.6 livrée, à décider après mesure.
+- Vibe, Antigravity, Codex et OpenCode pour 2.1, 2.5 et 2.6.
