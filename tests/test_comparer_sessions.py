@@ -89,7 +89,8 @@ def test_le_cout_par_type_retombe_sur_celui_de_mesurer_couts(tmp_path):
     dossier = mc.dossier_transcriptions(projet, racine)
     for prefixe in (HAIKU, OPUS):
         fichier = next(dossier.glob(f"{prefixe}*.jsonl"))
-        attendu = mc.couts(mc.appels(fichier))["cout"]
+        attendu = {HAIKU: 0.016775, OPUS: 0.651}[prefixe]
+        assert mc.couts(mc.appels(fichier))["cout"] == pytest.approx(attendu, abs=1e-6)
         assert session(d, prefixe)["cout_usd"] == pytest.approx(attendu, abs=1e-6)
 
 
@@ -187,4 +188,91 @@ def test_resoudre_deduplique_et_garde_l_ordre(tmp_path):
     projet, racine = installer(tmp_path, "modeles", "sousagents")
     dossier = mc.dossier_transcriptions(projet, racine)
     assert cs.resoudre(dossier, [OPUS, "aaaa", "bbbb2222-0000", "nope"]) == (
-        [f"{OPUS}-0000-0000-0000-000000000002", f"{HAIKU}-0000-0000-0000-000000000001"], ["nope"], [])
+        [f"{OPUS}-0000-0000-0000-000000000002", f"{HAIKU}-0000-0000-0000-000000000001"], ["nope"], [], ["bbbb2222-0000"])
+
+
+# --- cas limites (revue, passe 1) -------------------------------------------------------------------------------
+
+
+def copier_session(dossier: Path, source: str, cible: str, lignes: int | None = None) -> None:
+    """Copie la session ``source`` sous l'identifiant ``cible``, message.id renommés (sinon dédoublonnés)."""
+    texte = next(dossier.glob(f"{source}*.jsonl")).read_text(encoding="utf-8")
+    garde = texte.splitlines()[:lignes] if lignes else texte.splitlines()
+    (dossier / f"{cible}-0000-0000-0000-000000000009.jsonl").write_text(
+        "\n".join(garde).replace('"msg_', f'"msg_{cible}_') + "\n", encoding="utf-8")
+
+
+def test_session_sans_appel_traitee_comme_inconnue(tmp_path):
+    projet, racine = installer(tmp_path, "modeles")
+    dossier = mc.dossier_transcriptions(projet, racine)
+    (dossier / "dddd4444-0000-0000-0000-000000000004.jsonl").write_text('{"type": "user", "message": {}}\n', encoding="utf-8")
+    r, d = lancer(projet, racine, tmp_path / "out", HAIKU, "dddd4444", OPUS)
+    assert r.returncode == 0, r.stderr
+    assert "Session(s) sans appel reconnu : dddd4444-0000-0000-0000-000000000004" in r.stderr
+    assert [s["session"][:8] for s in d["sessions"]] == [HAIKU, OPUS]
+    assert d["sessions_sans_appel"] == ["dddd4444-0000-0000-0000-000000000004"]
+    assert d["verdict"]["moins_chere"].startswith(HAIKU)
+    md = (tmp_path / "out" / "comparer-sessions.md").read_text(encoding="utf-8")
+    assert "Sessions sans appel reconnu, non comparées : `dddd4444`." in md
+    r, d = lancer(projet, racine, tmp_path / "out2", HAIKU, "dddd4444")
+    assert r.returncode == 2 and d is None
+
+
+def test_session_d_un_appel_duree_non_mesurable(tmp_path):
+    projet, racine = installer(tmp_path, "modeles")
+    copier_session(mc.dossier_transcriptions(projet, racine), HAIKU, "eeee5555", lignes=1)
+    r, d = lancer(projet, racine, tmp_path / "out", "eeee5555", OPUS)
+    assert r.returncode == 0, r.stderr
+    assert session(d, "eeee5555")["duree_active_s"] == 0.0
+    assert d["verdict"]["plus_rapide"] == [session(d, OPUS)["session"]]
+    md = (tmp_path / "out" / "comparer-sessions.md").read_text(encoding="utf-8")
+    assert "| Durée active | non mesurable | 2 min 00 s |" in md
+    assert "- Plus rapide : `bbbb2222`." in md
+
+
+def test_egalite_de_cout(tmp_path):
+    projet, racine = installer(tmp_path, "modeles")
+    copier_session(mc.dossier_transcriptions(projet, racine), HAIKU, "ffff6666")
+    r, d = lancer(projet, racine, tmp_path / "out", HAIKU, "ffff6666")
+    assert r.returncode == 0, r.stderr
+    v = d["verdict"]
+    assert [x[:8] for x in v["moins_cheres"]] == [HAIKU, "ffff6666"]
+    assert v["moins_chere"].startswith(HAIKU)
+    assert v["ecarts"][0]["ecart_usd"] == 0.0
+    md = (tmp_path / "out" / "comparer-sessions.md").read_text(encoding="utf-8")
+    assert "- Moins chère : `aaaa1111` et `ffff6666` (égalité)." in md
+
+
+def test_prefixe_ambigu_parmi_trois_compare_les_deux_autres(tmp_path):
+    projet, racine = installer(tmp_path, "modeles", "sousagents")
+    dossier = mc.dossier_transcriptions(projet, racine)
+    copier_session(dossier, HAIKU, "aaaa1112")
+    r, d = lancer(projet, racine, tmp_path / "out", "aaaa", OPUS, SONNET)
+    assert r.returncode == 0, r.stderr
+    assert "ambigu(s) (plusieurs sessions correspondent) : aaaa" in r.stderr
+    assert [s["session"][:8] for s in d["sessions"]] == [OPUS, SONNET]
+    assert d["prefixes_ambigus"] == ["aaaa"]
+
+
+def test_prefixe_repete_dedoublonne_avec_message(tmp_path):
+    projet, racine = installer(tmp_path, "modeles")
+    r, d = lancer(projet, racine, tmp_path / "out", HAIKU, HAIKU, OPUS)
+    assert r.returncode == 0, r.stderr
+    assert f"Préfixe(s) en double, session déjà retenue : {HAIKU}" in r.stderr
+    assert [s["session"][:8] for s in d["sessions"]] == [HAIKU, OPUS]
+    r, d = lancer(projet, racine, tmp_path / "out2", HAIKU, HAIKU)
+    assert r.returncode == 2 and d is None
+
+
+def test_decomposition_signee_parts_entre_0_et_100():
+    def s(nom, couts):
+        return {"session": nom, "cout_usd": sum(couts.values()), "duree_active_s": 60.0,
+                "couts": dict(zip(cs.TYPES, couts.values()))}
+    a = s("a", {"entree": 0.10, "ecriture_5m": 0.0, "ecriture_1h": 0.0, "lecture": 0.50, "sortie": 0.0})
+    b = s("b", {"entree": 0.40, "ecriture_5m": 0.0, "ecriture_1h": 0.0, "lecture": 0.30, "sortie": 0.0})
+    v = cs.verdict([a, b])
+    assert v["moins_chere"] == "a"
+    (e,) = v["ecarts"]
+    assert [(x["type"], round(x["ecart_usd"], 6), round(x["part"], 6)) for x in e["par_type"][:2]] == [
+        ("entree", 0.3, 0.6), ("lecture", -0.2, 0.4)]
+    assert all(x["part"] == 0.0 for x in e["par_type"][2:])

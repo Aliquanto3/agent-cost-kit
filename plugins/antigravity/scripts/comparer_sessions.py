@@ -9,7 +9,8 @@ sous-agents (une sous-ligne par sous-agent), outils les plus appelés. Le verdic
 et la plus rapide, puis décompose l'écart de coût entre la moins chère et chacune des autres par type de token.
 
 La durée active additionne les écarts entre appels consécutifs (tous agents confondus) d'au plus 5 minutes :
-une pause plus longue (le cache a expiré) n'est pas du temps de travail. Le pic de contexte est le plus haut
+une pause plus longue (le cache a expiré) n'est pas du temps de travail. Une durée nulle (un seul appel, ou
+aucun écart de 5 minutes au plus) est « non mesurable » et ne compte pas pour le verdict « plus rapide ». Le pic de contexte est le plus haut
 contexte (entrée + écriture + lecture) d'un appel de n'importe quel agent de la session ; « pic x appels » le
 multiplie par le nombre total d'appels.
 
@@ -19,6 +20,8 @@ Usage :
 
 Sorties : comparer-sessions.md et comparer-sessions.json dans --out. Aucun contenu de transcription n'est
 recopié : seulement des identifiants de session, des modèles, des noms d'outils et de types d'agent.
+Un préfixe inconnu, ambigu (plusieurs sessions) ou dont la session n'a aucun appel reconnu est nommé sur la sortie
+d'erreur et écarté ; un préfixe qui retombe sur une session déjà retenue est dédoublonné (avec un message).
 Code de sortie : 0 si au moins deux sessions sont comparées, 2 sinon, 1 sans transcription.
 """
 
@@ -56,21 +59,24 @@ MIN_SESSIONS, MAX_SESSIONS = 2, 4
 LIGNE_FIXE = "Compare l'effort, pas la qualité : pour la qualité, voir les bancs (`bancs/README.md`)."
 
 
-def resoudre(dossier: Path, prefixes: list[str]) -> tuple[list[str], list[str], list[str]]:
-    """(sessions retenues dans l'ordre des préfixes, préfixes inconnus, préfixes ambigus)."""
+def resoudre(dossier: Path, prefixes: list[str]) -> tuple[list[str], list[str], list[str], list[str]]:
+    """(sessions retenues dans l'ordre des préfixes, préfixes inconnus, ambigus, en double)."""
     existantes = sorted(p.stem for p in dossier.glob("*.jsonl")) if dossier.is_dir() else []
     retenues: list[str] = []
     inconnus: list[str] = []
     ambigus: list[str] = []
+    doubles: list[str] = []
     for prefixe in prefixes:
         trouvees = [s for s in existantes if s.startswith(prefixe)] if prefixe else []
         if not trouvees:
             inconnus.append(prefixe)
         elif len(trouvees) > 1:
             ambigus.append(prefixe)
-        elif trouvees[0] not in retenues:
+        elif trouvees[0] in retenues:
+            doubles.append(prefixe)
+        else:
             retenues.append(trouvees[0])
-    return retenues, inconnus, ambigus
+    return retenues, inconnus, ambigus, doubles
 
 
 def duree_active(horodatages: list[str]) -> float:
@@ -136,19 +142,30 @@ def analyser(dossier: Path, sessions: list[str]) -> list[dict]:
 
 
 def verdict(sessions: list[dict]) -> dict:
-    moins_chere = min(sessions, key=lambda s: s["cout_usd"])
-    plus_court = min(s["duree_active_s"] for s in sessions)
-    rapides = [s["session"] for s in sessions if s["duree_active_s"] == plus_court]
+    """Moins chère(s) au micro-dollar près, plus rapide(s) parmi les durées mesurables (> 0), écarts par type.
+
+    Les écarts par type sont triés par valeur absolue décroissante (signe gardé) ; ``part`` est la part de chaque
+    type dans la somme des écarts absolus, donc entre 0 et 100 %, même quand des types se compensent.
+    """
+    moins = round(min(s["cout_usd"] for s in sessions), 6)
+    moins_cheres = [s["session"] for s in sessions if round(s["cout_usd"], 6) == moins]
+    moins_chere = next(s for s in sessions if s["session"] == moins_cheres[0])
+    mesurables = [s for s in sessions if s["duree_active_s"] > 0]
+    plus_court = min((s["duree_active_s"] for s in mesurables), default=None)
+    rapides = [s["session"] for s in mesurables if s["duree_active_s"] == plus_court]
     ecarts = []
     for s in sessions:
         if s is moins_chere:
             continue
         par_type = sorted(
             ({"type": t, "ecart_usd": s["couts"][t] - moins_chere["couts"][t]} for t in TYPES),
-            key=lambda x: (-x["ecart_usd"], TYPES.index(x["type"])),
+            key=lambda x: (-abs(x["ecart_usd"]), TYPES.index(x["type"])),
         )
+        somme_abs = sum(abs(x["ecart_usd"]) for x in par_type)
+        for x in par_type:
+            x["part"] = abs(x["ecart_usd"]) / somme_abs if somme_abs > 0 else 0.0
         ecarts.append({"session": s["session"], "ecart_usd": s["cout_usd"] - moins_chere["cout_usd"], "par_type": par_type})
-    return {"moins_chere": moins_chere["session"], "plus_rapide": rapides, "ecarts": ecarts}
+    return {"moins_chere": moins_chere["session"], "moins_cheres": moins_cheres, "plus_rapide": rapides, "ecarts": ecarts}
 
 
 def _n(valeur: int) -> str:
@@ -156,16 +173,33 @@ def _n(valeur: int) -> str:
 
 
 def _duree(secondes: float) -> str:
+    if secondes <= 0:
+        return "non mesurable"
     minutes, reste = divmod(round(secondes), 60)
     return f"{minutes} min {reste:02d} s"
 
 
-def construire(sessions: list[dict], v: dict, inconnus: list[str], projet_nom: str) -> tuple[dict, str]:
+def _egalite(court: dict[str, str], liste: list[str]) -> str:
+    if not liste:
+        return "non mesurable."
+    if len(liste) == 1:
+        return f"`{court[liste[0]]}`."
+    return " et ".join(f"`{court[x]}`" for x in liste) + " (égalité)."
+
+
+def construire(sessions: list[dict], v: dict, inconnus: list[str], projet_nom: str,
+               ambigus: list[str] | None = None, sans_appel: list[str] | None = None) -> tuple[dict, str]:
+    ambigus = ambigus or []
+    sans_appel = sans_appel or []
     noms = [s["session"][:8] for s in sessions]
     court = {s["session"]: s["session"][:8] for s in sessions}
     md = [f"# Comparaison de sessions : {projet_nom}", ""]
     if inconnus:
         md += ["Préfixes inconnus, non comparés : " + ", ".join(f"`{p}`" for p in inconnus) + ".", ""]
+    if ambigus:
+        md += ["Préfixes ambigus (plusieurs sessions), non comparés : " + ", ".join(f"`{p}`" for p in ambigus) + ".", ""]
+    if sans_appel:
+        md += ["Sessions sans appel reconnu, non comparées : " + ", ".join(f"`{p[:8]}`" for p in sans_appel) + ".", ""]
     md += [
         "Coûts en équivalent API, sous-agents inclus.", "",
         "| | " + " | ".join(f"`{n}`" for n in noms) + " |",
@@ -200,17 +234,15 @@ def construire(sessions: list[dict], v: dict, inconnus: list[str], projet_nom: s
         md.append(f"- `{court[s['session']]}` : {liste}")
     md += [
         "", "## Verdict", "",
-        f"- Moins chère : `{court[v['moins_chere']]}`.",
-        "- Plus rapide : " + (
-            f"`{court[v['plus_rapide'][0]]}`." if len(v["plus_rapide"]) == 1
-            else " et ".join(f"`{court[x]}`" for x in v["plus_rapide"]) + " (égalité)."),
+        "- Moins chère : " + _egalite(court, v["moins_cheres"]),
+        "- Plus rapide : " + _egalite(court, v["plus_rapide"]),
     ]
     for e in v["ecarts"]:
         titre = (f"Écart de `{court[e['session']]}` avec la moins chère : {e['ecart_usd']:.4f} $, "
                  "par type de token, le plus gros d'abord :")
         md += ["", titre, ""]
         for x in e["par_type"]:
-            part = f" ({x['ecart_usd'] / e['ecart_usd'] * 100:.0f} %)" if e["ecart_usd"] > 0 else ""
+            part = f" ({x['part'] * 100:.0f} %)" if x["part"] > 0 else ""
             md.append(f"- {LIBELLES[x['type']]} : {x['ecart_usd']:.4f} ${part}")
     md += ["", LIGNE_FIXE]
     donnees = {
@@ -235,14 +267,18 @@ def construire(sessions: list[dict], v: dict, inconnus: list[str], projet_nom: s
         ],
         "verdict": {
             "moins_chere": v["moins_chere"],
+            "moins_cheres": v["moins_cheres"],
             "plus_rapide": v["plus_rapide"],
             "ecarts": [
                 {"session": e["session"], "ecart_usd": round(e["ecart_usd"], 6),
-                 "par_type": [{"type": x["type"], "ecart_usd": round(x["ecart_usd"], 6)} for x in e["par_type"]]}
+                 "par_type": [{"type": x["type"], "ecart_usd": round(x["ecart_usd"], 6), "part": round(x["part"], 6)}
+                              for x in e["par_type"]]}
                 for e in v["ecarts"]
             ],
         },
         "prefixes_inconnus": inconnus,
+        "prefixes_ambigus": ambigus,
+        "sessions_sans_appel": sans_appel,
         "avertissement": LIGNE_FIXE,
     }
     return donnees, "\n".join(md) + "\n"
@@ -264,16 +300,22 @@ def main() -> int:
     if not dossier.is_dir():
         print(f"Aucune transcription sous {dossier}", file=sys.stderr)
         return 1
-    sessions, inconnus, ambigus = resoudre(dossier, options.session)
+    sessions, inconnus, ambigus, doubles = resoudre(dossier, options.session)
     if inconnus:
         print("Préfixe(s) de session inconnu(s) : " + ", ".join(inconnus), file=sys.stderr)
     if ambigus:
         print("Préfixe(s) de session ambigu(s) (plusieurs sessions correspondent) : " + ", ".join(ambigus), file=sys.stderr)
-    if ambigus or len(sessions) < MIN_SESSIONS:
+    if doubles:
+        print("Préfixe(s) en double, session déjà retenue : " + ", ".join(doubles), file=sys.stderr)
+    resultat = analyser(dossier, sessions) if len(sessions) >= MIN_SESSIONS else []
+    sans_appel = [s["session"] for s in resultat if s["appels"] == 0]
+    if sans_appel:
+        print("Session(s) sans appel reconnu : " + ", ".join(sans_appel), file=sys.stderr)
+    resultat = [s for s in resultat if s["appels"] > 0]
+    if len(resultat) < MIN_SESSIONS:
         print(f"Rien n'est comparé : il faut au moins {MIN_SESSIONS} sessions distinctes.", file=sys.stderr)
         return 2
-    resultat = analyser(dossier, sessions)
-    donnees, markdown = construire(resultat, verdict(resultat), inconnus, projet.resolve().name)
+    donnees, markdown = construire(resultat, verdict(resultat), inconnus, projet.resolve().name, ambigus, sans_appel)
     options.out.mkdir(parents=True, exist_ok=True)
     (options.out / "comparer-sessions.md").write_text(markdown, encoding="utf-8")
     (options.out / "comparer-sessions.json").write_text(json.dumps(donnees, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
