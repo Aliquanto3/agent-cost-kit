@@ -666,9 +666,9 @@ def reecrire(contenu: bytes, definition: dict, retirer: set[str]) -> bytes:
 def cite_dans(corps: str, outil: str) -> bool:
     """L'outil est nommé dans la consigne de l'agent, en mot entier ; un joker (``mcp__ctx__*``) l'est si l'un des
     noms qu'il couvre y figure."""
-    if "*" in outil:
-        return any(fnmatch.fnmatchcase(mot, outil) for mot in re.findall(r"[A-Za-z0-9_.:-]+", corps))
-    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(outil)}(?![A-Za-z0-9_])", corps) is not None
+    if re.search(rf"(?<![A-Za-z0-9_]){re.escape(outil)}(?![A-Za-z0-9_])", corps):
+        return True
+    return "*" in outil and any(fnmatch.fnmatchcase(mot, outil) for mot in re.findall(r"[A-Za-z0-9_.:-]+", corps))
 
 
 def _agents_dans(dossier: Path) -> dict[str, Path]:

@@ -424,6 +424,7 @@ def test_rapport_existant_inchange_sans_nouvelle_option(banc):
 def test_joker_garde_quand_un_outil_couvert_est_cite(banc):
     assert cf.cite_dans("utilise mcp__ctx__query", "mcp__ctx__*") is True
     assert cf.cite_dans("utilise mcp__autre__query", "mcp__ctx__*") is False
+    assert cf.cite_dans("autorisé : Bash(git:*) seulement", "Bash(git:*)") is True  # joker cité tel quel
     banc.agent(LECTEUR.replace(b"tools: Read, Grep, Bash", b"tools: Read, Grep, Bash, mcp__ctx__*")
                .replace(b"Tu lis les fichiers", b"Appelle mcp__ctx__query, puis lis les fichiers"))
     banc.executions("lecteur", 12, ["Grep"])
