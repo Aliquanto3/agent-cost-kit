@@ -102,6 +102,7 @@ Désinstallation : supprimez `~/.gemini/config/plugins/agent-cost-kit/` (le scri
 | `modeles/run-autonome.md` | Modèle du fichier d'état d'un run autonome (périmètre, vagues, contrats partagés, journal), au format lu par `avancement-run`. |
 | `scripts/file_prs.py` | Fusion d'une file de PR : contrôles présents, mergeable, relance unique des jobs en échec, PR suivante au lieu de s'arrêter, vérification de `MERGED` (`docs/file-prs.md`). |
 | `docs/pieges-runs.md` | Pièges vus en run : tests instables sous charge, SQLite sur macOS, push refusé, `python` nu. |
+| `docs/pieges-posix.md` | Pièges POSIX (venv, `realpath` de macOS, mmap, BLAS) et vérification sous WSL, lus par `dev-story` avant de pousser. |
 | `modeles/REVIEW.md`, `skills/orienter`, `skills/audit-derive` | Voie légère : canevas `REVIEW.md` à copier à la racine d'un dépôt, skill d'aiguillage d'entrée (`/agent-cost-kit:orienter`) et skill d'audit de dérive doc ↔ code en lecture seule (`/agent-cost-kit:audit-derive`). |
 | `skills/essai-outil`, `docs/experimental.md` | Expérimental : catalogue d'outils de la veille à essayer, et skill (invocation manuelle) qui guide l'essai : lecture avant installation, SkillSpector, installation au niveau projet, retour dans `mesures/essais/`. |
 | `bancs/`, `skills/new-model` | Protocole, corpus et scripts pour re-tester le kit quand de nouveaux modèles sortent (`bancs/README.md`), et skill (invocation manuelle) qui vérifie les modèles publiés puis déroule l'évaluation après accord sur le devis. |

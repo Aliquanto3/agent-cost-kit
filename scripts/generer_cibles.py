@@ -66,8 +66,23 @@ AGENTS_AG: dict[str, dict] = {
     },
 }
 
+# Puce POSIX de dev-story : la source Claude Code renvoie à docs/pieges-posix.md via ${CLAUDE_PLUGIN_ROOT} ;
+# les cibles Vibe et Antigravity ne garantissent pas ce chemin installé, elles gardent la liste en ligne.
+PUCE_POSIX_COURTE = "- Si la story touche des chemins, un venv, des sous-processus, des fichiers projetés en mémoire (mmap) ou des comparaisons de flottants, et que la CI tourne aussi sous Linux ou macOS, applique `${CLAUDE_PLUGIN_ROOT}/docs/pieges-posix.md` avant de pousser, vérification WSL comprise (introuvable : signale-le et vérifie au moins `resolve()` d'un venv, `realpath` de macOS, mmap d'un fichier remplacé, bits de matmul) ; sans WSL, signale-le dans ton rapport."
+PUCE_POSIX_COMPLETE = "- Si la story touche des chemins, un venv, des sous-processus, des fichiers projetés en mémoire (mmap) ou des comparaisons de flottants, et que la CI tourne aussi sous Linux ou macOS, passe cette liste avant de pousser : un `.venv/bin/python` POSIX peut être un lien vers l'interpréteur de base (`resolve()` perd le venv) ; `realpath` de macOS réécrit `/home`, `/tmp` ou `/var` (`/System/Volumes/Data/…`, `/private/…`) : comparer des chemins résolus des deux côtés ; sous Linux, remplacer un fichier encore projeté en mémoire laisse l'ancien contenu visible à qui le tient (fermer ou recharger d'abord) ; deux formes de matmul ne donnent pas les mêmes bits (BLAS) : référence calculée avec la même forme, ou tolérance écrite dans la spec. Si WSL a une distribution (`wsl -l -q` en liste une), lance les tests ciblés sous WSL avant le push, dans un clone à part côté Linux (`wsl -- git clone /mnt/c/<chemin du worktree> ~/posix-check && cd ~/posix-check && uv run pytest <tests>`), jamais sur le worktree Windows (`uv` y réécrirait le `.venv`) ; sans WSL, signale-le dans ton rapport."
+
+# Clause des hooks de dev-story : propre à Claude Code (`.claude/settings*.json`, `SubagentStop`).
+# Vibe et Antigravity n'ont pas ces hooks (celui de Vibe, post_agent, ne fait pas reprendre l'agent) :
+# la clause est retirée de leurs cibles, l'agent lance toujours le contrôle (moins de tokens relus).
+CLAUSE_HOOK_CLAUDE = (
+    ", sauf si un hook `PostToolUse` ou `SubagentStop` de `.claude/settings.json` ou "
+    "`.claude/settings.local.json` l'appelle déjà (un hook `Stop` seul ne compte pas). Dans le doute, lance-le."
+)
+SANS_CLAUSE_HOOK = (CLAUSE_HOOK_CLAUDE, ".")
+
 REMPLACEMENTS_CORPS_AGENT = (
-    ("`.claude/cost-kit/controle_rapide.py`", "`.agents/cost-kit/controle_rapide.py` (ou `.claude/cost-kit/controle_rapide.py`)"),
+    (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE),
+    SANS_CLAUSE_HOOK,
     ("(`CLAUDE.md` ou `AGENTS.md`)", "(`AGENTS.md` ou `CLAUDE.md`)"),
     ("Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.",
      "N'invoque aucun sous-agent ni workflow : applique les méthodes demandées directement ou signale-le dans ton rapport."),
@@ -292,6 +307,8 @@ def _generer_plugin_json() -> str:
 def _generer_agent(nom: str) -> str:
     src = (RACINE / "agents" / f"{nom}.md").read_text(encoding="utf-8")
     _, corps = _separer_frontmatter(src)
+    if nom == "dev-story" and SANS_CLAUSE_HOOK[0] not in corps:
+        raise RuntimeError(f"agent Antigravity {nom} : clause des hooks absente (source reformulée ?)")
     corps = _appliquer(corps, REMPLACEMENTS_CORPS_AGENT)
     conf = AGENTS_AG[nom]
     outils = "\n".join(f"  - {t}" for t in conf["tools"])
@@ -942,8 +959,8 @@ AGENTS_VIBE: dict[str, dict] = {
 _SANS_SKILL = ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill")
 _SANS_PRIX_HAIKU = ("le prix de Haiku est multiplié par 5", "la lecture coûte cher sans besoin")
 REMPLACEMENTS_AGENTS_VIBE: dict[str, tuple[tuple[str, str], ...]] = {
-    "dev-story": (_SANS_SKILL,),
-    "dev-story-fort": (_SANS_SKILL,),
+    "dev-story": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE), SANS_CLAUSE_HOOK),
+    "dev-story-fort": (_SANS_SKILL, (PUCE_POSIX_COURTE, PUCE_POSIX_COMPLETE), SANS_CLAUSE_HOOK),
     "reviewer": (
         _SANS_SKILL,
         ("outil lancé avec le délai maximal (600000 ms)",
