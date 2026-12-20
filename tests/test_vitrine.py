@@ -131,11 +131,17 @@ def test_vitrine_anglaise_gardee():
             assert (RACINE / cible).exists(), cible
 
 
-def test_version_0_37_0_partout():
+def test_version_identique_partout():
+    """Une seule version : manifeste Claude Code, manifestes Vibe et Antigravity, pyproject, tête du
+    CHANGELOG et commande uvx des deux README."""
     version = json.loads((RACINE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
-    assert version == "0.37.0"
-    assert (RACINE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[2].startswith("- **0.37.0**")
-    assert "0.37.0" in README and "0.37.0" in (RACINE / "README.fr.md").read_text(encoding="utf-8")
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    for rel in ("vibe/plugin.json", "plugins/antigravity/plugin.json"):
+        assert json.loads((RACINE / rel).read_text(encoding="utf-8"))["version"] == version, rel
+    assert re.search(rf'^version = "{re.escape(version)}"$', (RACINE / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
+    assert (RACINE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[2].startswith(f"- **{version}**")
+    for texte in (README, (RACINE / "README.fr.md").read_text(encoding="utf-8")):
+        assert f"agent-cost-kit@v{version} " in texte and f"(version {version})" in texte
 
 
 def test_fichiers_du_site():

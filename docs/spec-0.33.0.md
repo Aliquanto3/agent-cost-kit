@@ -247,7 +247,9 @@ Les trois conditions de la règle figée tiennent :
 
 **La grille issue de la phase 1 est confirmée en chaîne.** Verdict par rôle changé : `second-avis` **nano/high confirmé** (mesuré en chaîne avec le reste de la grille) ; `dev-story` **flash/high confirmé** (idem). Les rôles identiques dans les deux grilles (reviewer large4/high, dev-story-fort large4/high, lookup glm-flash/low, orchestrateur deepseek/high) ne sont ni confirmés ni infirmés par ce test : aucune alternative n'a été jouée.
 
-### Bilan (phases 1 et 2) et proposition de GRILLE (NON APPLIQUÉE)
+### Bilan (phases 1 et 2) et GRILLE (appliquée le 2026-12-20, version 0.38.0)
+
+Application décidée par Anaël le 2026-12-20, après la fusion de la PR #119 : seuls les deux rôles `confirmé` changent dans la `GRILLE` de `scripts/installer_vibe.py` (`cost-kit-dev` → `mistral-5-0-flash`/high, `cost-kit-avis` → `mistral-5-0-nano`/high) ; les rôles `indicatif` gardent leur titulaire.
 
 | rôle | titulaire | proposition | statut |
 |---|---|---|---|
@@ -259,7 +261,7 @@ Les trois conditions de la règle figée tiennent :
 | orchestrateur (active_model) | deepseek/high | **inchangé** | indicatif |
 
 - **Phase 2 (12 chaînes + 2 témoins rejoués) : jouée le 2026-12-20, la grille phase 1 est confirmée** (zéro manquement, pas plus de défauts méd+ certains que la titulaire sur les deux stories, même dans le cas le plus défavorable, et pas plus chère : 82 % de son coût par chaîne). Détail : section « Résultats — phase 2 ».
-- **Décisions réservées à Anaël** : arbitrage R2 tranché (nano-high) ; invalidation levée (écart 32) ; arbitrage R3 tranché (flash/high, écart 36) ; validation des 13 fiches de `verite-terrain.json` (toutes `validation=null` — les taux publiés n'en dépendent pas, ils comparent des cellules) ; **application de la GRILLE** (les deux rôles confirmés ont désormais une décision qui tient ; la `GRILLE` de `scripts/installer_vibe.py` et les TOML d'agents ne bougent pas sans son accord) ; lancement de la spec 0.34.0 multi-harnais.
+- **Décisions réservées à Anaël** : arbitrage R2 tranché (nano-high) ; invalidation levée (écart 32) ; arbitrage R3 tranché (flash/high, écart 36) ; validation des 13 fiches de `verite-terrain.json` (toutes `validation=null` — les taux publiés n'en dépendent pas, ils comparent des cellules) ; **application de la GRILLE** décidée le 2026-12-20 (deux rôles confirmés appliqués, version 0.38.0) ; lancement de la spec 0.34.0 multi-harnais.
 - Piste d'économie repérée : le rôle lookup coûte ~0,003 $/essai — aucun réglage à toucher ; en revanche glm-5-3/high coûte 2-6× ses concurrents sur reviewer/dev-story sans contrepartie de qualité, et le Banc n'a trouvé aucun gisement d'économie de contexte côté harnais (sessions archivées). La phase 2 ajoute : la grille confirmée a coûté 82 % de la titulaire par chaîne (0,88 $ contre 1,07 $, 3 essais par story), sans perte de qualité mesurée ; le taux d'économie reste à mesurer en usage réel, la dispersion entre essais étant du même ordre que l'écart.
 
 ## Hors périmètre

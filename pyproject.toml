@@ -1,4 +1,4 @@
-# Paquet d'essai : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.37.0 agent-cost-kit-mesurer --projet .`
+# Paquet d'essai : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.38.0 agent-cost-kit-mesurer --projet .`
 # Le dépôt reste un plugin Claude Code ; ce fichier n'embarque que la mesure des coûts.
 # Version = celle de .claude-plugin/plugin.json (test : tests/test_uvx_paquet.py).
 [build-system]
@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-cost-kit"
-version = "0.37.0"
+version = "0.38.0"
 description = "Mesure du coût et de l'empreinte des agents Claude Code depuis les transcriptions locales"
 readme = "README.md"
 license = { file = "LICENSE" }

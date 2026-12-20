@@ -61,5 +61,7 @@ def test_doc_installation_et_versions():
     doc = _lire("docs/installation.md")
     assert "omitClaudeMd: true" in doc and "2.1.271" in doc and ".claude/agents/" in doc
     assert re.search(r"^- \*\*0\.37\.0\*\* \(2026-12-20\)", _lire("CHANGELOG.md"), re.MULTILINE)
+    # Manifestes à 0.37.0 ou après (la version courante elle-même est vérifiée par test_vitrine.py).
     for rel in (".claude-plugin/plugin.json", "vibe/plugin.json", "plugins/antigravity/plugin.json"):
-        assert '"version": "0.37.0"' in _lire(rel), rel
+        m = re.search(r'"version": "(\d+)\.(\d+)\.(\d+)"', _lire(rel))
+        assert m and tuple(map(int, m.groups())) >= (0, 37, 0), rel
