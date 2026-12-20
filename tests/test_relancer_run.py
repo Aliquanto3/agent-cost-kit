@@ -126,7 +126,7 @@ def test_pic_au_dessus_ouvre_une_nouvelle_session(banc, capsys):
 
 
 def test_seuil_exact_ouvre_une_nouvelle_session(banc):
-    assert banc.lancer([continuer(100_000), FINI]) == 0
+    assert banc.lancer([continuer(130_000), FINI]) == 0
     assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "nouvelle"]
 
 
@@ -262,7 +262,7 @@ def test_a_sec_n_execute_rien(banc, capsys):
     assert code == 0
     assert banc.appels() == [] and not banc.journal.exists()
     assert "--session-id" in sortie and "--resume" in sortie and "A sec : rien n'a été exécuté." in sortie
-    assert "pic < 100000 -> reprise" in sortie
+    assert "pic < 130000 -> reprise" in sortie
 
 
 def test_etat_absent_erreur_claire(tmp_path, capsys):
@@ -311,3 +311,8 @@ def test_avancement_run_ignore_un_tableau_de_vagues_dans_le_brief(projet, capsys
     fichier.write_text(avec_brief, encoding="utf-8")
     assert ar.main(args) == 0
     assert capsys.readouterr().out == avant
+
+
+def test_defaut_seuil_130k_sans_option(banc):
+    assert banc.lancer([continuer(120_000), FINI]) == 0
+    assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "reprise"]
