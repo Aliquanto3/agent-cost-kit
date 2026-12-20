@@ -16,6 +16,14 @@ Une page de présentation en anglais : <https://aliquanto3.github.io/agent-cost-
 
 ## Démarrer en 3 commandes
 
+> **Essayer en 30 secondes** (sans installer le plugin, avec [`uv`](https://docs.astral.sh/uv/)) :
+>
+> ```
+> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.36.0 agent-cost-kit-mesurer --projet .
+> ```
+>
+> Elle lit vos transcriptions locales de Claude Code (`~/.claude/projects/`) et écrit son rapport dans `mesures-couts/`. Rien n'est envoyé.
+
 ```
 /plugin marketplace add Aliquanto3/agent-cost-kit
 /plugin install agent-cost-kit@agent-cost-kit
@@ -137,7 +145,7 @@ Dans `vibe/`, seul `skills/` est généré : `plugin.json`, `hooks/`, `OUTILS.md
 - [Re-tester le kit à la sortie d'un modèle](bancs/README.md) : corpus, bancs et références datées ; le skill `/agent-cost-kit:new-model` vérifie s'il existe un modèle à évaluer, ou déroule l'évaluation pour un identifiant donné.
 
 - [Prise en charge de Mistral Vibe](docs/installation.md#mistral-vibe) : installation (alias `cost-kit-*`, consignes, plugin natif, hooks), cinq agents et huit skills ; [banc léger de calibration Vibe](docs/banc-vibe.md) (sept cellules jouées, indications et non preuves).
-- [Historique des versions](CHANGELOG.md) (version 0.35.0).
+- [Historique des versions](CHANGELOG.md) (version 0.36.0).
 
 **Contribuer** : la CI lance les tests sur Linux et Windows et valide le plugin (`claude plugin validate . --strict`) à chaque PR ; `master` est protégé, une PR ne fusionne que si la CI est verte.
 

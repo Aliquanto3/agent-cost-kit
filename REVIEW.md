@@ -8,13 +8,14 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 - Sorties figées : une story qui ne vise pas une sortie Markdown ne la change pas (`tests/fixtures/avancement-attendu/`, sorties de `mesurer_couts`, `bilan_tokens`). Le JSON gagne des clés, n'en retire ni n'en renomme aucune.
 - Mods (`plugins/*`) : aucun appel de modèle, aucun appel réseau, rien ajouté au prompt ; tout hook enveloppé pour ne jamais faire échouer la session.
 - Compatibilité Claude Code : un mod charge sous la version de la CI la plus ancienne (`plugins.yml`) ; une API absente de cette version est testée par présence (`$.ui.notify ?`), jamais nommée en dur dans un `on(...)` qui ferait échouer le chargement.
+- Paquet `agent-cost-kit` (`pyproject.toml`, essai par `uvx`) : sa version égale celle de `.claude-plugin/plugin.json` (`tests/test_uvx_paquet.py`) ; les modules embarqués sont listés explicitement (`mesurer_couts`, `mesure_codex`, `mesure_opencode`, `stats_kit`) : un nouvel `import` de `mesurer_couts` vers un autre script l'ajoute à la liste ; `tarifs.json` reste une source unique (`plugins/couts-session/donnees/`), copiée dans la roue, jamais dupliquée dans le dépôt.
 - Confidentialité : aucune adresse, jeton ni chemin personnel dans les fixtures, docs ou sorties publiées.
 
 ## 2. Points d'accroche partagés
 
 | Quand on ajoute… | Penser aussi à… |
 |---|---|
-| une version | `.claude-plugin/plugin.json`, `CHANGELOG.md` (FR), README (FR et EN) |
+| une version | `.claude-plugin/plugin.json`, `pyproject.toml`, manifestes Vibe et Antigravity, `CHANGELOG.md` (FR), README (FR et EN, dont la commande `uvx` épinglée sur le tag) |
 | une version de Claude Code en CI | `plugins.yml` (matrice des mods) et `ci.yml` (validation du kit), chaque mod validé sous chaque version |
 | un mod | `plugins/<mod>/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `docs/<mod>.md`, README (tableau et installation), `plugins.yml` |
 | une clé JSON d'`avancement_run` | commande `commands/avancement-run.md`, `docs/avancement-run.md`, consommateurs (mod `suivi-run`) |

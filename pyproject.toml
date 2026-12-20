@@ -1,0 +1,48 @@
+# Paquet d'essai : `uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.36.0 agent-cost-kit-mesurer --projet .`
+# Le dépôt reste un plugin Claude Code ; ce fichier n'embarque que la mesure des coûts.
+# Version = celle de .claude-plugin/plugin.json (test : tests/test_uvx_paquet.py).
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-cost-kit"
+version = "0.36.0"
+description = "Mesure du coût et de l'empreinte des agents Claude Code depuis les transcriptions locales"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+agent-cost-kit-mesurer = "mesurer_couts:main"
+
+# Pas d'auto-découverte : modules de premier niveau listés explicitement, tarifs*.json et impact-opencode.json copiés à côté.
+[tool.hatch.build.targets.wheel]
+only-include = [
+  "scripts/mesurer_couts.py",
+  "scripts/mesure_codex.py",
+  "scripts/mesure_opencode.py",
+  "scripts/stats_kit.py",
+]
+sources = ["scripts"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"plugins/couts-session/donnees/tarifs.json" = "tarifs.json"
+"plugins/couts-session/donnees/tarifs-openai.json" = "tarifs-openai.json"
+"plugins/couts-session/donnees/impact-opencode.json" = "impact-opencode.json"
+
+# Archive source bornée aux mêmes fichiers (sans effet sur `uvx --from git+`, qui construit depuis le clone).
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "pyproject.toml",
+  "README.md",
+  "LICENSE",
+  "scripts/mesurer_couts.py",
+  "scripts/mesure_codex.py",
+  "scripts/mesure_opencode.py",
+  "scripts/stats_kit.py",
+  "plugins/couts-session/donnees/tarifs.json",
+  "plugins/couts-session/donnees/tarifs-openai.json",
+  "plugins/couts-session/donnees/impact-opencode.json",
+]

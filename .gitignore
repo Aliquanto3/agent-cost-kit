@@ -4,3 +4,7 @@ mesures-couts/
 bancs-lookup/
 plugins/*/.claude-plugin/types/
 .claude/cost-kit/.blocages
+# pyproject.toml (paquet uvx) : `uv run` sans --no-project crée ces fichiers
+.venv/
+uv.lock
+dist/
