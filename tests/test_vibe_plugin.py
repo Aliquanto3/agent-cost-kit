@@ -34,11 +34,13 @@ DIVERGENCES = {
     "dev-story": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
         (gc.PUCE_POSIX_COURTE, gc.PUCE_POSIX_COMPLETE),
+        gc.SANS_CLAUSE_HOOK,  # pas de hooks Claude Code sous Vibe
     ],
     # dev-story-fort : même corps que dev-story, seul l'alias diffère (spec 0.28.0, story 2).
     "dev-story-fort": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),
         (gc.PUCE_POSIX_COURTE, gc.PUCE_POSIX_COMPLETE),
+        gc.SANS_CLAUSE_HOOK,  # pas de hooks Claude Code sous Vibe
     ],
     "reviewer": [
         ("Tu n'as pas l'outil `Skill`", "Tu ne charges aucune skill"),

@@ -53,3 +53,32 @@ def test_controle_rapide_non_relance_si_un_hook_le_joue():
     for jeton in ("sauf si", "`PostToolUse`", "`SubagentStop`", "`.claude/settings.json`",
                   "`.claude/settings.local.json`", "`Stop` seul ne compte pas", "Dans le doute, lance-le"):
         assert jeton in puce, jeton
+
+
+def _puce_controle(texte: str) -> str:
+    return next(ligne for ligne in texte.splitlines() if "contrôle rapide du projet" in ligne)
+
+
+def test_cibles_sans_clause_des_hooks_claude_code():
+    # Vibe et Antigravity n'ont ni `.claude/settings*.json` ni SubagentStop : la clause est retirée,
+    # l'agent lance toujours le contrôle rapide (le post_agent de Vibe ne fait pas reprendre l'agent).
+    for cible in _cibles_generees():
+        if not cible.stem.startswith("dev-story"):
+            continue
+        puce = _puce_controle(cible.read_text(encoding="utf-8"))
+        for jeton in ("sauf si", "SubagentStop", "settings", "Dans le doute"):
+            assert jeton not in puce, (cible.name, jeton)
+        assert "sinon le lint du projet). S'il renvoie des erreurs" in puce, cible.name
+
+
+def test_antigravity_controle_rapide_sous_agents_dabord():
+    puce = _puce_controle((RACINE / "plugins" / "antigravity" / "agents" / "dev-story.md").read_text(encoding="utf-8"))
+    assert "`uv run python .agents/cost-kit/controle_rapide.py`" in puce
+    assert puce.index(".agents/cost-kit/") < puce.index(".claude/cost-kit/")
+
+
+def test_vibe_controle_rapide_sous_claude_comme_son_hook():
+    # Le hook post_agent de Vibe lit `<cwd>/.claude/cost-kit/controle_rapide.py` : même chemin dans la consigne.
+    for nom in ("dev-story", "dev-story-fort"):
+        puce = _puce_controle((RACINE / "vibe-agents" / f"{nom}.toml").read_text(encoding="utf-8"))
+        assert "`uv run python .claude/cost-kit/controle_rapide.py`" in puce, nom
