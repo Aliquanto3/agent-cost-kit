@@ -73,6 +73,19 @@ uv run --no-project python scripts/mesurer_couts.py --comparer 2026-10-01..2026-
 
 Cela compare le coût, pas la qualité ; les deux périodes n'ont pas forcément des stories de même taille. Claude Code, Vibe et Antigravity ; pas `--codex` ni `--opencode`.
 
+## Coût par PR fusionnée ou abandonnée
+
+`mesurer_couts.py` écrit aussi `branches.csv` (`session`, `agent`, `branche`) : la branche git de chaque agent, lue dans `gitBranch` de sa première entrée. Absente, ou `HEAD` (tête détachée) : vide. Les sessions Vibe, Antigravity, Codex et OpenCode n'ont pas ce champ (branche vide).
+
+```bash
+uv run python scripts/cout_par_pr.py mesures-couts/               # un appel `gh pr list --state all --limit 1000`
+uv run python scripts/cout_par_pr.py mesures-couts/ --hors-ligne prs.json   # JSON enregistré, sans réseau
+```
+
+`cout_par_pr.py` regroupe les agents par branche, rattache chaque branche à sa PR et écrit `cout_par_pr.md` et `cout_par_pr.json` dans le dossier. Quatre catégories exclusives : **fusionné**, **abandonné** (PR fermée sans fusion), **en cours** (PR ouverte), **sans PR** (travail local, PR supprimée ou hors des 1 000 dernières ; le rapport signale la limite quand elle est atteinte). `master` et `main` sont rangées à part (« orchestration et hors story »), les agents sans branche aussi. Part abandonnée = abandonné / (fusionné + abandonné). Par PR : coût, nombre d'agents, passes de revue (agents de type `reviewer`) ; les 5 plus chères de chaque état.
+
+Limites : une branche réutilisée par plusieurs PR est rattachée à la plus récente créée au plus tard le jour du premier appel de l'agent, ou à la plus ancienne si le travail précède toutes les PR ; la comparaison se fait au jour près. Le coût d'une PR est celui des agents de la session, pas celui de la session principale.
+
 ## Alerte de dérapage
 
 `resume.md` liste, dans une section « Alerte de dérapage », les agents `dev-story` et `reviewer` dont le nombre d'appels dépasse 2 x la médiane des agents du même type dans le projet mesuré, avec leur coût. C'est une alerte, jamais une coupure : sur 2 109 sous-agents, couper un `dev-story` à 2 x la médiane de son dépôt économiserait 6,7 % mais interromprait 9,7 % des agents, qu'il faudrait reprendre ([veille-agents-code](https://github.com/Aliquanto3/veille-agents-code), tests-pratiques/T1). La section n'apparaît que s'il y a au moins un dépassement. Chaque sous-agent compte pour lui seul : les appels d'un sous-agent imbriqué ne s'ajoutent pas à ceux de son parent (`dev-story` et `reviewer` n'en lancent pas).
