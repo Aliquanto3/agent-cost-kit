@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-Pour la session principale seule, la commande `/usage` de Claude Code suffit : elle donne les tokens, le coût estimé et l'état du cache de la conversation ([doc officielle](https://code.claude.com/docs/en/costs), relevé du 2026-12-20). La bande ci-dessous sert au détail par sous-agent et au carbone. Le tableau complet est dans [mesurer-couts.md](mesurer-couts.md#ce-que-usage-fait-déjà-ce-que-le-kit-ajoute).
+Pour la session principale seule, la commande `/usage` de Claude Code suffit : elle donne les tokens, le coût estimé et l'état du cache de la conversation principale (lecture et écriture) ([doc officielle](https://code.claude.com/docs/en/costs), relevé du 2026-12-20). La bande ci-dessous sert au détail par sous-agent et au carbone. Le tableau complet est dans [mesurer-couts.md](mesurer-couts.md#ce-que-usage-fait-déjà-ce-que-le-kit-ajoute).
 
 ## Le coût de la session en direct (mod `couts-session`)
 
