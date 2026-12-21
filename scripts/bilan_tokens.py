@@ -632,15 +632,24 @@ def commande_collecte(options) -> int:
     if codex is not None and not codex.is_dir():
         print(f"Aucun dossier de sessions Codex sous {codex}", file=sys.stderr)
         return 1
+    # Copilot ou Kilo absent : avertissement et source écartée ; arrêt seulement si aucune autre source n'est demandée
+    # (même règle qu'une base OpenCode illisible).
+    absents: list[str] = []
     copilot, copilot_type = repertoire_copilot(getattr(options, "copilot", None))
     if copilot is not None and not copilot.is_dir():
-        print(f"Aucun dossier de sessions Copilot sous {copilot}", file=sys.stderr)
-        return 1
+        absents.append(f"Aucun dossier de sessions Copilot sous {copilot}")
+        copilot = None
     kilo, kilo_type = dossiers_kilo(getattr(options, "kilo", None))
     if kilo is not None and not any(d.is_dir() for _, d in kilo):
-        print("Aucun dossier de tâches Kilo Code trouvé" + (f" sous {kilo[0][1]}" if kilo else ""), file=sys.stderr)
-        return 1
+        absents.append("Aucun dossier de tâches Kilo Code trouvé" + (f" sous {kilo[0][1]}" if kilo else ""))
+        kilo = None
     opencode, opencode_type = base_opencode(getattr(options, "opencode", None))
+    for message in absents:
+        print(message, file=sys.stderr)
+    if absents:
+        if not projets and vibe is None and antigravity is None and codex is None and copilot is None and kilo is None and opencode is None:
+            return 1  # seule(s) source(s) demandée(s) : rien à écrire
+        print("Source(s) absente(s) écartée(s) du bilan ; les autres sources sont traitées.", file=sys.stderr)
     if not projets and vibe is None and antigravity is None and codex is None and copilot is None and kilo is None and opencode is None:
         print(f"Aucun dossier de transcriptions sous {', '.join(map(str, racines))}" + (f" pour {options.dossier}" if options.dossier else ""), file=sys.stderr)
         return 1

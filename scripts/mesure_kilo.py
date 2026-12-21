@@ -223,7 +223,9 @@ def _cout_appel(a: dict, grille_openai: dict) -> tuple[dict, float, dict | None]
     if total > 0:  # réparti selon les proportions du recalcul, comme pour OpenCode
         k = rapporte / total
         return {p: v * k for p, v in parts.items()}, sans_cache * k, description
-    return {**dict.fromkeys(mcx.POSTES, 0.0), "sortie": rapporte}, rapporte, description
+    # Sans recalcul, rien n'est attribué à l'input : coût sans cache 0. ``cout_sans_cache`` se compare au coût de l'input
+    # seul (page, « ce que le cache rapporte ») : y mettre le coût rapporté le compterait tout entier en économie du cache.
+    return {**dict.fromkeys(mcx.POSTES, 0.0), "sortie": rapporte}, 0.0, description
 
 
 def par_modele(appels_retenus: list[dict], methode: str, grille_openai: dict | None = None) -> list[dict]:

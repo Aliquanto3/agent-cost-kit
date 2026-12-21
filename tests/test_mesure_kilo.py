@@ -106,6 +106,8 @@ def test_cout_nul_modele_inconnu_donne_null_liste_et_exclu():
     assert blocs["mystery-model"]["statut"]["cout"] == "indisponible"
     # Modèle absent mais coût rapporté : exact sans modèle, tout au poste sortie.
     assert blocs["inconnu"]["cout"] == {"entree": 0.0, "ecriture": 0.0, "lecture": 0.0, "sortie": 0.5}
+    # Revue 3.6 : rien n'est attribué à l'input, donc pas d'« économie du cache » de 0,5 $ sur la page.
+    assert blocs["inconnu"]["cout_sans_cache"] == 0.0
 
 
 def test_dossier_appdata_code_et_cursor_forks_dans_l_entete():
@@ -158,6 +160,23 @@ def test_bilan_kilo_modele_inconnu_cout_partiel(tmp_path):
 def test_dossier_sans_tache_arrete_le_bilan(tmp_path, capsys):
     assert bt.commande_collecte(options(tmp_path, kilo=str(tmp_path / "absent"))) == 1
     assert "Aucun dossier de tâches Kilo Code" in capsys.readouterr().err
+
+
+def test_kilo_sans_valeur_rien_trouve_n_arrete_pas_les_autres_sources(tmp_path, monkeypatch, capsys):
+    # Revue 3.6 : ``--kilo`` sans valeur sur un poste sans Kilo Code avertit et laisse passer les autres sources.
+    vide = tmp_path / "poste-sans-kilo"
+    for variable in ("APPDATA", "HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(vide))
+    assert mk.decouvrir() == []
+    seul = options(tmp_path, kilo="", machine="seul")
+    assert bt.commande_collecte(seul) == 1
+    assert "Aucun dossier de tâches Kilo Code trouvé" in capsys.readouterr().err
+    o = options(tmp_path, kilo="", codex=str(CODEX))
+    assert bt.commande_collecte(o) == 0
+    err = capsys.readouterr().err
+    assert "Aucun dossier de tâches Kilo Code trouvé" in err and "écartée(s)" in err
+    bilan = bilan_json(o.out)
+    assert bilan["sources"] == ["codex"] and "kilo" not in bilan
 
 
 def test_fusion_somme_les_blocs_et_unit_les_forks(tmp_path):
