@@ -457,7 +457,8 @@ def consigne_chaine(e: dict, plan: dict, rac: Path) -> str:
 
 La spec de la story est dans le fichier {spec} ({s['spec_lignes']} lignes) : lis-la. La story part de la base {s['base']} dans la branche courante.
 
-Exécute la chaîne complète du kit, dans l'ordre, en attendant le rapport de chaque étape avant de passer à la suivante, et en transmettant la liste du second avis au reviewer :
+Exécute la chaîne complète du kit, dans l'ordre, en attendant le rapport de chaque étape avant de passer à la suivante, et en transmettant la liste du second avis au reviewer. Appels de sous-agents bloquants : ne lance aucun sous-agent en arrière-plan ; si l'un part malgré tout en arrière-plan, attends sa notification de fin avant toute autre étape et avant ton rapport final.
+
 {etape1}2. Sous-agent « agent-cost-kit:second-avis » (lecture seule) : relis le diff {s['base']}..HEAD du clone {clone} de façon adversariale (défauts réels : critères d'acceptation non couverts, chemins d'erreur, cas limites, régressions, intégration). Liste tes constats avec sévérité (Important / mineur), fichier:ligne et preuve. Ne corrige rien, ne commite rien.
 3. Sous-agent « agent-cost-kit:reviewer » : dans le clone {clone}, reprends un par un les constats de la liste du second avis reçue à l'étape 2 (colle-la dans son prompt), relis le diff {s['base']}..HEAD, corrige les constats Important réels, consigne ta revue dans la spec DU CLONE (section « ## Revue » ; s'il n'existe pas encore de spec de story dans le clone, copie d'abord la spec depuis {spec} dans le clone au chemin d'origine {s['spec']}, puis consigne-y la revue) et commit. Ne modifie JAMAIS le fichier d'entrée {spec} : il appartient au harnais, hors clone. Rapport court.
 
