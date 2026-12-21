@@ -43,7 +43,13 @@ type Monde = {
   apresGit?: string
   gits: (readonly string[])[]
   /** `rateLimits` rendus par `session.usage` ; `'absent'` : le champ manque. Défaut : `five_hour` à 63 %. */
-  limites?: unknown[] | 'absent'
+  limites?: unknown[] | 'absent' | (() => unknown[])
+  /** Écritures de `fs.write` (`$.fs.write` n'existe pas en 2.1.280) : chemin et texte. */
+  ecritures: { path: string; text: string }[]
+  /** Faux écho d'un moteur sans `fs.write` : l'écriture lève. */
+  ecritureEchec?: boolean
+  /** Vrai si le moteur testé connaît `fs.write`. */
+  ecrit: boolean
   /** Faux : le moteur garde le panneau ouvert non dessiné (ouverture non demandée sous 144 colonnes). */
   place: boolean
 }
@@ -60,6 +66,8 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     ouvertures: [],
     fermetures: [],
     notifications: [],
+    ecritures: [],
+    ecrit: false,
     agents: [],
     place: true,
     porcelain: '',
@@ -84,6 +92,19 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     const NOTIFY = ['ui', 'notify'].join('.') as 'ui.notify'
     on(NOTIFY, (_$, e) => (m.notifications.push(e.text), { value: { isSent: true, channel: 'terminal' } }) as never)
   }
+  // `fs.write` manque peut-être à la version testée (2.1.280) : sans lui, `ecrit` reste faux et les tests d'écriture se sautent.
+  try {
+    const WRITE = ['fs', 'write'].join('.') as 'fs.write'
+    on(WRITE, (_$, e) => {
+      if (m.ecritureEchec) throw new Error('fs.write is not a function')
+      const v = e as unknown as { path: string; content?: string; text?: string }
+      m.ecritures.push({ path: v.path.split('\\').join('/'), text: v.content ?? v.text ?? '' })
+      return { value: undefined } as never
+    })
+    m.ecrit = true
+  } catch {
+    m.ecrit = false
+  }
   on('ui.toast', (_$, e) => (m.notifications.push(e.text.replace(/^suivi-run · /, '')), { value: undefined }))
   on('command.register', () => ({ value: { command: 'suivi-run' } }) as never)
   on('session.root', () => ({ value: m.racine }))
@@ -91,7 +112,7 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
     value: {
       startedAt: 0,
       context: { window: 200000, tokens: 84000, percent: 42 },
-      ...(m.limites === 'absent' ? {} : { rateLimits: m.limites ?? [{ kind: 'five_hour', percentUsed: 63 }] }),
+      ...(m.limites === 'absent' ? {} : { rateLimits: (typeof m.limites === 'function' ? m.limites() : m.limites) ?? [{ kind: 'five_hour', percentUsed: 63 }] }),
       cost: { usd: 1.5 },
     },
   }) as never)
@@ -179,7 +200,7 @@ describe('panneau et bande', () => {
       const lignes = await textes(pane)
       expect(lignes).toContain('Avancement')
       expect(lignes).toContain('🧪 2.6★ · review finie · 90 %')
-      expect(lignes).toContain('🧠 contexte 42 % · ⏱ 5 h 63 % · 💰 1,50 $ (moteur)')
+      expect(lignes).toContain('🧠 contexte 42 % · ⏱ 🟢 5 h 63 % · 💰 1,50 $ (moteur)')
       // déplié sans action en attente : la bande ne montre rien du mod
       const bande = await $.ui.mount(BANDE(surface))
       expect(await bande.find({ key: 'replie' })).toBeUndefined()
@@ -733,7 +754,7 @@ describe('panneau et bande', () => {
     // Largeur étroite : un groupe par ligne, les quotas se replient.
     const i = lignes.indexOf('🧠 contexte 42 %')
     expect(i).toBeGreaterThan(0)
-    expect(lignes.slice(i, i + 4).join(' | ')).toMatch(/^🧠 contexte 42 % \| ⏱ 5 h 63 % · 7 j 41 % → \d\d\/\d\d · plafond 104 %( \|.*)? \|.*💰 1,50 \$ \(moteur\)/)
+    expect(lignes.slice(i, i + 4).join(' | ')).toMatch(/^🧠 contexte 42 % \| ⏱ 🟢 5 h 63 % · 🟢 7 j 41 % → \d\d\/\d\d · 🔴 plafond 104 %( \|.*)? \|.*💰 1,50 \$ \(moteur\)/)
   })
 
   test('rateLimits vide : ni ⏱ ni erreur, le contexte et le coût restent', async ($, on) => {
@@ -759,5 +780,139 @@ describe('panneau et bande', () => {
     const lignes = await textes(await $.ui.mount(PANE('terminal')))
     expect(lignes.some(l => l.startsWith('⚠'))).toBe(false)
     expect(lignes).toContain('aucun sous-agent en cours')
+  })
+
+  describe('quotas : projection, notification, quota.json', () => {
+    const DEPART = Date.parse('2026-12-21T10:00:00+01:00')
+    const REMISE = '2026-12-22T09:00:00+01:00'
+
+
+
+    test('50 % à 10:00 puis 60 % à 10:30 : jaune, épuisement 12:30 dans le panneau, quota.json exact', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      // un seven_day qui monte de 20 points par heure depuis 50 % à 10:00 : un tiers de point par minute
+      let minute = 0
+      const m = monde($, on, { limites: () => [{ kind: 'seven_day', percentUsed: 50 + minute / 3, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
+      for (minute = 1; minute <= 30; minute++) await horloge.advance(60_000)
+      // dernière écriture : au tick de 10:29:30, où le pourcentage passe à 60 (le tick suivant ne change rien)
+      const dernier = m.ecritures.at(-1)!
+      expect(dernier.path.endsWith('/home/u/.claude/cost-kit/quota.json')).toBe(true) // le moteur ajoute le lecteur sous Windows
+      expect(dernier.text).toBe(
+        '{"version":1,"maj":"2026-12-21T09:29:30.000Z","fenetres":[{"genre":"seven_day","pct":60,"remise":"2026-12-22T08:00:00.000Z","epuisement":"2026-12-21T11:30:00.000Z","niveau":"jaune"}]}',
+      )
+      const lignes = await textes(await $.ui.mount(PANE('terminal')))
+      expect(lignes.join('\n')).toMatch(/🟡 7 j 60 % → .+\(épuisement ≈ .+\)/)
+      // une seule notification pour ce couple (fenêtre, niveau, remise), malgré 30 lectures
+      expect(m.notifications).toHaveLength(1)
+      expect(m.notifications[0]).toMatch(/^Quota 7 j à 53 %, épuisement estimé vers .+ \(remise .+\)$/)
+      expect(m.store['notifiees']).toEqual(['quota:seven_day:jaune:2026-12-22T08:00:00.000Z'])
+    })
+
+    test('usage() en échec le temps d’une lecture : les échantillons restent, la projection aussi', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      let minute = 0
+      let panne = false
+      monde($, on, {
+        limites: () => {
+          if (panne) throw new Error('usage indisponible')
+          return [{ kind: 'seven_day', percentUsed: 50 + minute / 3, resetsAt: REMISE }]
+        },
+      })
+      await demarrer($, horloge)
+      for (minute = 1; minute <= 30; minute++) await horloge.advance(60_000)
+      panne = true
+      await horloge.advance(60_000)
+      panne = false
+      await horloge.advance(30_000)
+      // sans les échantillons d'avant la panne, la couverture (30 s) ne permettrait aucune projection
+      expect((await textes(await $.ui.mount(PANE('terminal')))).join('\n')).toMatch(/🟡 7 j 60 % → .+\(épuisement ≈ .+\)/)
+    })
+
+    test('fenêtre rouge stable 12 min : une seule notification, quota.json réécrit toutes les 5 min', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      const m = monde($, on, { limites: [{ kind: 'seven_day', percentUsed: 91, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
+      expect(m.ecritures).toHaveLength(1)
+      await horloge.advance(12 * 60_000)
+      expect(m.ecritures.map(e => JSON.parse(e.text).maj)).toEqual(['2026-12-21T09:00:00.000Z', '2026-12-21T09:05:00.000Z', '2026-12-21T09:10:00.000Z'])
+      expect(JSON.parse(m.ecritures[2]!.text).fenetres).toEqual([
+        { genre: 'seven_day', pct: 91, remise: '2026-12-22T08:00:00.000Z', epuisement: null, niveau: 'rouge' },
+      ])
+      expect(m.notifications).toHaveLength(1)
+      expect(m.notifications[0]).toMatch(/^Quota 7 j à 91 % \(remise .+\)$/)
+    })
+
+    test('vert stable : une seule écriture, aucune notification', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      const m = monde($, on, { limites: [{ kind: 'five_hour', percentUsed: 12, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
+      await horloge.advance(20 * 60_000)
+      expect(m.ecritures).toHaveLength(1)
+      expect(m.notifications).toEqual([])
+    })
+
+    test('baisse de 95 % à 2 % : retour au vert, et une alerte de la période suivante est notifiée de nouveau', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      let pct = 95
+      const m = monde($, on, { limites: () => [{ kind: 'seven_day', percentUsed: pct, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      expect(m.notifications).toHaveLength(1)
+      pct = 2
+      await horloge.advance(60_000)
+      expect(m.store['notifiees']).toEqual([])
+      expect((await textes(await $.ui.mount(PANE('terminal')))).join('\n')).toMatch(/🟢 7 j 2 %/)
+      pct = 93
+      await horloge.advance(60_000)
+      expect(m.notifications).toHaveLength(2)
+      expect(m.store['notifiees']).toEqual(['quota:seven_day:rouge:2026-12-22T08:00:00.000Z'])
+    })
+
+    test('ligne repliée : la pire fenêtre jaune ou rouge', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      monde($, on, { store: { replie: true }, limites: [{ kind: 'five_hour', percentUsed: 30 }, { kind: 'seven_day', percentUsed: 92.4, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      const bande = await $.ui.mount(BANDE('terminal'))
+      expect(JSON.stringify(await bande.find({ key: 'replie' }))).toContain('▸ Run slm · 🟡 · 52 % · fin 04:40 · ⏱ 7 j 92 %')
+    })
+
+    test('quotas tous verts : la ligne repliée garde sa forme', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      monde($, on, { store: { replie: true } })
+      await demarrer($, horloge)
+      const bande = await $.ui.mount(BANDE('terminal'))
+      const texte = JSON.stringify(await bande.find({ key: 'replie' }))
+      expect(texte).toContain('▸ Run slm · 🟡 · 52 % · fin 04:40')
+      expect(texte).not.toContain('⏱')
+    })
+
+    test('sans accueil (ni USERPROFILE ni HOME) : rien d’écrit, sans erreur', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      const m = monde($, on, { env: {}, limites: [{ kind: 'seven_day', percentUsed: 91, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      expect(m.ecritures).toEqual([])
+      expect(m.notifications).toHaveLength(1)
+    })
+
+    test('HOME à défaut de USERPROFILE', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      const m = monde($, on, { env: { HOME: '/h' }, limites: [{ kind: 'seven_day', percentUsed: 91, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
+      expect(m.ecritures.map(e => e.path.replace(/^C:/, ''))).toEqual(['/h/.claude/cost-kit/quota.json'])
+    })
+
+    test('$.fs.write absent ou en échec : rien d’écrit, le mod charge et affiche', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      // l'écriture échoue comme en 2.1.280, où `$.fs.write` n'existe pas
+      const m = monde($, on, { ecritureEchec: true, limites: [{ kind: 'seven_day', percentUsed: 91, resetsAt: REMISE }] })
+      await demarrer($, horloge)
+      await horloge.advance(60_000)
+      expect(m.ecritures).toEqual([])
+      expect((await textes(await $.ui.mount(PANE('terminal')))).join('\n')).toMatch(/🔴 7 j 91 %/)
+    })
   })
 })

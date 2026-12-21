@@ -1,4 +1,6 @@
 import type { Limite, Operation, SousAgent, Synthese, Usage } from '../types'
+import { EMOJI, evaluer, pire } from './projection'
+import type { Fenetre, Series } from './projection'
 
 /**
  * Fonctions pures du mod (sans `$`, qui ne traverse pas un import) : lecture de la synthèse du
@@ -16,6 +18,8 @@ export type Entree = {
   maintenant: number
   /** Décalage horaire (minutes, `getTimezoneOffset()`) ; absent : celui du poste à chaque instant. Les tests le fixent. */
   decalage?: Decalage
+  /** Échantillons de quota (état du mod, lu seulement) : sans eux, le niveau suit le seul pourcentage. */
+  series?: Series
   largeur: number
 }
 
@@ -56,8 +60,8 @@ export const decalagePoste: Decalage = instant => new Date(instant).getTimezoneO
 
 const minutes = (d: Decalage, instant: number) => (typeof d === 'number' ? d : d(instant))
 
-/** Heure de remise : `14:20` le même jour, `mar. 09:00` sous 7 × 24 h, `22/12` au-delà. */
-function remise(t: number, maintenant: number, decalage: Decalage): string {
+/** Heure d'un instant : `14:20` le même jour, `mar. 09:00` sous 7 × 24 h, `22/12` au-delà. */
+export function quand(t: number, maintenant: number, decalage: Decalage): string {
   const loc = new Date(t - minutes(decalage, t) * 60_000)
   const auj = new Date(maintenant - minutes(decalage, maintenant) * 60_000)
   const hhmm = `${deux(loc.getUTCHours())}:${deux(loc.getUTCMinutes())}`
@@ -77,7 +81,7 @@ export function quotas(limites: readonly Limite[], maintenant: number, decalageM
     .map(({ l }) => {
       const base = `${libelleLimite(l.genre)} ${pctAffiche(l.pct)} %`
       // Remise passée (fenêtre déjà remise à zéro, chiffre pas encore relu) : pas de flèche vers le passé.
-      return l.remise === undefined || l.remise <= maintenant ? base : `${base} → ${remise(l.remise, maintenant, decalageMinutes)}`
+      return l.remise === undefined || l.remise <= maintenant ? base : `${base} → ${quand(l.remise, maintenant, decalageMinutes)}`
     })
 }
 /** Emoji du plan de base à présentation emoji : deux colonnes (même table que couts-session). */
@@ -229,10 +233,11 @@ export function finCourte(s: Synthese): string {
 }
 
 /** En-tête du panneau (▾) ou ligne repliée de la bande (▸, avec le nombre d'actions en attente). */
-export function tete(s: Synthese | null, replie: boolean, erreur: string | undefined, largeur: number): string {
+export function tete(s: Synthese | null, replie: boolean, erreur: string | undefined, largeur: number, quota?: string): string {
   const fleche = replie ? '▸' : '▾'
   const morceaux = [`${fleche} Run${s ? ` ${s.projet}` : ''}`]
   if (s) morceaux.push(s.meteo.emoji, `${s.pct} %`, finCourte(s))
+  if (s && replie && quota) morceaux.push(quota)
   if (s && replie && s.a_agir.length > 0) morceaux.push(`⚠ ${s.a_agir.length}`)
   if (erreur) morceaux.push(s ? '⚠ données non rafraîchies' : `⚠ ${erreur}`)
   if (!s && !erreur) morceaux.push('lecture…')
@@ -250,6 +255,30 @@ export function ligneAgir(s: Synthese | null, largeur: number): string | undefin
   const suite = autres.length > 0 ? ` (+${autres.length})` : ''
   const fin = `${suite} · [voir]`
   return `${couper(`🔴 ${nomAgir(premier.id)} ${premier.motif}`, largeur - colonnes(fin))}${fin}`
+}
+
+/** Les fenêtres avec leur niveau : `🟡 7 j 72 % → mar. 09:00 (épuisement ≈ 15:40)`. Même ordre que `quotas`. */
+export function quotasNiveaux(fenetres: readonly Fenetre[], maintenant: number, decalage: Decalage): string[] {
+  const ordre = quotas(fenetres.map(f => ({ genre: f.genre, pct: f.pct, remise: f.remise })), maintenant, decalage)
+  // `quotas` trie : on retrouve chaque fenêtre par son rang dans le même tri.
+  const triees = fenetres.map((f, i) => ({ f, i })).sort((a, b) => (RANG[a.f.genre] ?? 9) - (RANG[b.f.genre] ?? 9) || a.i - b.i)
+  return triees.map(({ f }, k) => {
+    const fin = f.epuisement === undefined ? '' : ` (épuisement ≈ ${quand(f.epuisement, maintenant, decalage)})`
+    return `${EMOJI[f.niveau]} ${ordre[k]}${fin}`
+  })
+}
+
+/** `⏱ 7 j 92 %` : la pire fenêtre jaune ou rouge pour la ligne repliée, ou `undefined`. */
+export function quotaPire(fenetres: readonly Fenetre[]): string | undefined {
+  const p = pire(fenetres)
+  return p ? `⏱ ${libelleLimite(p.genre)} ${pctAffiche(p.pct)} %` : undefined
+}
+
+/** Texte de notification : `Quota 7 j à 91 %, épuisement estimé vers 15:40 (remise mar. 09:00)`. */
+export function texteQuota(f: Fenetre, maintenant: number, decalage: Decalage): string {
+  const fin = f.epuisement === undefined ? '' : `, épuisement estimé vers ${quand(f.epuisement, maintenant, decalage)}`
+  const rem = f.remise === undefined || f.remise <= maintenant ? '' : ` (remise ${quand(f.remise, maintenant, decalage)})`
+  return `Quota ${libelleLimite(f.genre)} à ${pctAffiche(f.pct)} %${fin}${rem}`
 }
 
 const modeleCourt = (m?: string) => (m ? m.replace(/^claude-/, '') : '')
@@ -297,7 +326,7 @@ export function panneau(e: Entree): Ligne[] {
   for (const o of e.operations) ligne(`⏳ ${o.genre === 'CI' ? 'CI attendue' : 'fusion'} depuis ${duree(e.maintenant - o.debut)}`)
   const u: string[] = []
   if (e.usage.contexte !== undefined) u.push(`🧠 contexte ${Math.round(e.usage.contexte)} %`)
-  const q = quotas(e.usage.limites ?? [], e.maintenant, e.decalage ?? decalagePoste)
+  const q = quotasNiveaux(evaluer(e.usage.limites ?? [], e.series ?? new Map(), e.maintenant), e.maintenant, e.decalage ?? decalagePoste)
   if (q.length > 0) u.push(`⏱ ${q.join(' · ')}`)
   if (e.usage.cout !== undefined) u.push(`💰 ${euros(e.usage.cout)} (moteur)`)
   // Trop large pour une ligne : un groupe par ligne (🧠, ⏱, 💰), les quotas se replient avec un retrait.

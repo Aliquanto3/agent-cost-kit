@@ -39,10 +39,30 @@ Epics
 Orchestrateur
 🤖 dev-story · sonnet-5-5 · 12 min · story 2.4
 ⏳ CI attendue depuis 3 min
-🧠 contexte 42 % · ⏱ 5 h 63 % → 14:20 · 7 j 41 % → mar. 09:00 · 💰 1,50 $ (moteur)
+🧠 contexte 42 % · ⏱ 🟢 5 h 63 % → 14:20 · 🟡 7 j 72 % → mar. 09:00 (épuisement ≈ 15:40) · 💰 1,50 $ (moteur)
 ```
 
 Les quotas viennent du moteur : `5 h`, `7 j` et `plafond` (plafond de dépense d'une passerelle Claude, qui peut dépasser 100 %), chacun avec son heure de remise à zéro (`→ 14:20` le même jour, `→ mar. 09:00` sous 7 jours, `→ 28/12` au-delà ; pas de flèche si le moteur ne la donne pas, ni si elle est déjà passée). Le pourcentage est arrondi à l'unité inférieure. Rien n'est affiché hors abonnement (clé d'API, Bedrock, Vertex) ni avant la première réponse.
+
+### Niveaux, projection d'épuisement et alerte
+
+Chaque fenêtre porte un niveau : 🟢 sous 70 % et sans épuisement avant la remise, 🟡 à partir de 70 % ou si l'épuisement est estimé avant la remise, 🔴 à partir de 90 % ou si l'épuisement est estimé dans moins de 60 min (un `plafond` suit les mêmes seuils).
+
+L'épuisement vient du rythme des 60 dernières minutes : le mod prend un échantillon par fenêtre et par minute (gardés 90 min, remis à zéro quand le pourcentage baisse ou que la remise change) et calcule le rythme seulement si les échantillons couvrent au moins 10 min et 1 point. Sans cela, ou si l'épuisement tombe après la remise, il n'y a pas de projection et le niveau suit le seul pourcentage. Sans remise connue, un épuisement estimé compte comme avant la remise.
+
+Replié, la ligne gagne la pire fenêtre jaune ou rouge : `▸ Run slm · 🟡 · 52 % · fin 04:40 · ⏱ 7 j 92 %`.
+
+Une notification part une fois par fenêtre, niveau et période de remise (`Quota 7 j à 91 %, épuisement estimé vers 15:40 (remise mar. 09:00)`). Un toast la remplace sous Claude Code 2.1.280.
+
+### Fichier de quota pour l'orchestrateur
+
+Le mod écrit `~/.claude/cost-kit/quota.json` (accueil : `USERPROFILE`, sinon `HOME`) quand une fenêtre bouge d'un point ou change de niveau, une fois par minute au plus, et au moins toutes les 5 min tant qu'une fenêtre est jaune ou rouge :
+
+```json
+{"version": 1, "maj": "2026-12-21T09:30:00.000Z", "fenetres": [{"genre": "seven_day", "pct": 91, "remise": "2026-12-22T08:00:00.000Z", "epuisement": null, "niveau": "rouge"}]}
+```
+
+Il ne contient ni identifiant de session, ni chemin, ni coût. Sans `$.fs.write` (Claude Code 2.1.280) ou sans accueil, rien n'est écrit. `$.fs` n'a pas de renommage : l'écriture n'est pas atomique (moins de 1 Kio, un seul `write`) ; un lecteur qui trouve un JSON illisible relit une fois après 2 s, puis tient le quota pour inconnu. L'orchestrateur du run le lit avant chaque story (`modeles/run-autonome.md`, règle « Quota »).
 
 Officiel ou recalculé :
 

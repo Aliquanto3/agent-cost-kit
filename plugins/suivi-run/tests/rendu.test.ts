@@ -153,7 +153,7 @@ describe('rendu', () => {
       decalage: -60,
       largeur: 100,
     })
-    expect(lignes.map(l => l.texte)).toContain('🧠 contexte 42 % · ⏱ 5 h 63 % → 14:20 · 7 j 41 % → mar. 09:00 · 💰 1,50 $ (moteur)')
+    expect(lignes.map(l => l.texte)).toContain('🧠 contexte 42 % · ⏱ 🟢 5 h 63 % → 14:20 · 🟢 7 j 41 % → mar. 09:00 · 💰 1,50 $ (moteur)')
   })
 
   test('panneau : sans limites, pas de ⏱', () => {
@@ -189,7 +189,7 @@ describe('rendu', () => {
     expect(hors.map(l => l.texte)).toContain('🔄 — · Hors epic · ███░░░ 50 %')
     expect(textes).toContain('🤖 dev-story · sonnet-5-5 · 12 min · story 2.4')
     expect(textes).toContain('⏳ CI attendue depuis 11 min')
-    expect(textes).toContain('🧠 contexte 42 % · ⏱ 5 h 63 % · 💰 1,50 $ (moteur)')
+    expect(textes).toContain('🧠 contexte 42 % · ⏱ 🟢 5 h 63 % · 💰 1,50 $ (moteur)')
     for (const t of textes) expect(colonnes(t)).toBeLessThanOrEqual(60)
     const vide = panneau({ synthese: null, erreur: 'script en échec : boom', agents: [], operations: [], usage: {}, maintenant: 0, largeur: 60 })
     expect(vide.map(l => l.texte)).toEqual(['⚠ script en échec : boom', 'Orchestrateur', 'aucun sous-agent en cours'])
