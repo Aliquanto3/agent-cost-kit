@@ -344,7 +344,8 @@ def cree_clone(rac: Path, depot: str, base: str, clone: Path, patch: Path | None
         if rc != 0:
             return False, f"branche : {err}"
     if patch is not None:
-        rc, _, err = git(["apply", "--index", "--binary", str(patch)], clone)
+        # sur l'index seul : insensible aux fins de ligne du poste (core.autocrlf), comme la sonde P0.7
+        rc, _, err = git(["apply", "--cached", "--binary", str(patch)], clone)
         if rc != 0:
             return False, "apply : " + err
         rc, _, err = git(["-c", "user.name=banc-0.34.0", "-c", "user.email=banc@localhost", "-c",
@@ -352,6 +353,9 @@ def cree_clone(rac: Path, depot: str, base: str, clone: Path, patch: Path | None
                           f"banc 0.34.0 : livré R1 de la 0.33.0 ({patch.name})"], clone)
         if rc != 0:
             return False, "commit : " + err
+        rc, _, err = git(["checkout", "-q", "--", "."], clone)
+        if rc != 0:
+            return False, "checkout : " + err
     if sync and depot in ORACLES:
         rc, _, err = run_cmd(["uv", "sync"], cwd=clone, timeout=1800)
         if rc != 0:
