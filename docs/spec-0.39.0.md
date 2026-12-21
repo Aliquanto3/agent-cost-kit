@@ -246,6 +246,33 @@ Critères :
 - Étant donné une ligne `not json`, alors une anomalie est comptée et la lecture continue.
 - Étant donné un bilan sans `--copilot`, alors les sorties sont identiques à l'octet à celles d'avant la story.
 
+## Revue — story 3.5
+
+### Passe 1 (2026-12-21, SHA revu 9e3e184, CI absente : branche non poussée, ruff et tests ciblés en local)
+
+Rebase sur `origin/master` 00ab4b5 (les commits de 3.3 ont disparu, 1 commit de story conservé, aucun conflit) : 49c789e devient 9e3e184. Deux vraies sessions Copilot CLI 1.0.129 sont apparues pendant la revue (lancées à la demande d'Anaël). Elles ont été lues par un script qui ne montre que les clés, les types et les nombres. Aucune session supplémentaire n'a été lancée : aucun cas ne l'exigeait (0 message consommé).
+
+Écarts entre le format réel (CLI 1.0.129) et celui de ccusage et splitrail :
+- les compteurs d'un `session.usage_record` (`model`, `inputTokens`, `cacheReadTokens`, `accounting`, `copilotUsage.totalNanoAiu`…) sont dans `data.usage`, pas à plat dans `data` ; `data` n'a en plus que `apiCallIdFromUsageId` ;
+- `session.usage_checkpoint` ne porte que `totalNanoAiu`, `totalPremiumRequests` et des états de cache, **sans `modelMetrics`** ;
+- `session.start` n'a pas de modèle (`copilotVersion`, `version`) ;
+- `session.model_change.newModel` vaut `auto`, et le vrai modèle n'arrive qu'avec chaque reçu (ici `mai-code-2-flash`) ;
+- `session.shutdown.data.modelMetrics.<modèle>.usage` existe bien. Il égale la somme des reçus : session de 4 appels, entrée brute 70 365 = 17 443 + 17 578 + 17 657 + 17 687 ; sortie 163 ; cache lu 66 560 ; raisonnement 40 ; 112 760 000 nanoAIU ;
+- `inputTokens` comprend bien le cache : 17 430 = `tokenDetails.input` 10 774 + `cache_read` 6 656.
+
+Constats :
+- Important · high · relecteur (sessions réelles) · corrigé : sur le vrai format, chaque reçu était lu à 0 token, sous le modèle `auto` et en appel incomplet, plus une anomalie `usage_absent` par checkpoint. Correctifs : reçu lu dans `data.usage` (repli sur la forme à plat de ccusage), checkpoint sans `modelMetrics` ignoré sans anomalie, `auto` jamais pris pour un modèle, `copilotVersion` repris dans `versions_cli`. Fixtures `sess-a` et `history-session-state` passées au format observé (compteurs inventés), `sess-b` et `sess-c` gardées à plat ; test `test_format_observe_cli_1_0_129`. Vérifié avec `bilan_tokens.py --mois 2026-12 --copilot` sur le poste : 2 sessions et 5 appels, dont **4 pour la seconde session**, conformes au cumul du shutdown (entrée nette 3 805 = `tokenDetails.input`, lu 66 560, sortie 163). Totaux du bilan : entrée 14 579, lu 73 216, sortie 168, 0,227406 AIU, `anomalies` vide, `versions_cli` `["1.0.129"]`. `mai-code-2-flash` n'a pas de tarif public, donc coût `null`.
+- Important · medium · relecteur · corrigé : un bilan Copilot seul affichait « Claude Code (~/.claude/projects) » dans sa page HTML, et un bilan mixte taisait Copilot. `copilot` a été ajouté à `mesure_codex.SOURCES_PAGE` (« GitHub Copilot CLI », `~/.copilot/session-state`), avec un test. L'écart déclaré « pas de bandeau Copilot » est accepté pour un bandeau dédié, mais pas pour l'étiquette de source.
+- Important · medium · second avis n° 1 · corrigé : dans un cumul, un cache absent était lu comme 0. Une baisse parasite suivait, puis un recomptage. Désormais `None` dans les cumuls : `_deltas` reprend le cumul précédent. Test 600 / absent / 700 → lu 600, 0, 100, sans anomalie.
+- Nit · low · second avis n° 2 · conservé, documenté : un `claude-*` sans tarif exact prend le tarif de sa famille, comme `mesurer_couts.prix` pour Claude Code et Antigravity. Le critère « modèle inconnu → `null` » vaut pour un modèle sans famille (`mystery-model`, `mai-code-2-flash`). La docstring, `docs/bilan-tokens.md` et `SKILL.md` le disent désormais.
+- Nit · low · second avis n° 3 · corrigé : le test « à l'octet » comparait deux exécutions du nouveau code, et aucune fixture de sortie de `tests/test_bilan_*.py` ne fige le bilan. La preuve a été faite en revue avec le code d'`origin/master` (`git archive`) contre celui de la branche, sur `tests/fixtures/codex` : JSON et pages fr, en et de identiques à l'octet (`genere_le` excepté), console identique au chemin près. Le test compare aussi les pages et la console, et vérifie l'absence de toute mention Copilot.
+- Nit · low · second avis n° 4 · corrigé : un reçu sans modèle reçoit le modèle connu à son instant, sinon `inconnu`. Il ne reprend plus un `model_change` postérieur. Test ajouté.
+- Nit · low · second avis n° 5 · rejeté : avertissements Pyright de typage seulement, sans défaut d'exécution ; ruff est vert.
+- Nit · low · second avis n° 6 · documenté : comme Codex, les blocs Copilot sont sommés à la fusion, hors dédoublonnage de sessions. Un `~/.copilot` synchronisé entre deux PC serait compté deux fois. Une phrase a été ajoutée dans `docs/bilan-tokens.md` (§ Consolider) et `SKILL.md`.
+- Écarts déclarés acceptés : module embarqué partout (`pyproject` ×2, `MODULES`, `REVIEW.md` §1, `generer_cibles`, Antigravity 37 fichiers ; `--verifier` vert) ; `SOURCES_BLOCS` et `CHAMPS_OPTIONNELS` de `mesure_codex` (sans effet sur Codex et OpenCode, qui n'ont pas `credits_aiu`) ; AIU non convertis (aucune doc officielle vérifiée). « Format non observé » est levé par les sessions 1.0.129.
+- Reporté : le repli par cumuls (session sans reçus) et un `model_change` vers un modèle explicite en cours de session n'ont pas pu être observés, car la CLI 1.0.129 écrit toujours des reçus. À vérifier sur un historique d'une CLI plus ancienne, s'il en existe.
+- Complexité : 0 constat (une passe par fichier, tri O(n log n) des reçus, dédoublonnage par ensemble).
+
 ## Story 3.6 — Lecteur Kilo Code pour le bilan (`bilan_tokens.py --kilo`)
 
 Fiche courte (taille M). Après 3.5 (`bilan_tokens.py`, `SKILL.md`, README). Fichiers : `scripts/mesure_kilo.py` (nouveau), `scripts/bilan_tokens.py`, `tests/test_mesure_kilo.py`, `tests/fixtures/kilo/`, `docs/bilan-tokens.md`, `skills/bilan-tokens/SKILL.md` (puis `generer_cibles.py`), `README.md`, `README.fr.md`.

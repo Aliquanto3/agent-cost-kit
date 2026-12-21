@@ -1,7 +1,8 @@
 """Mesure Copilot (``scripts/mesure_copilot.py``) et son branchement dans ``bilan_tokens.py --copilot``.
 
-Fixtures écrites à la main dans ``tests/fixtures/copilot`` : format lu chez ccusage et splitrail, non observé sur une
-vraie CLI (aucun journal ``.jsonl`` sur le poste de développement). Aucun texte de conversation.
+Fixtures écrites à la main dans ``tests/fixtures/copilot`` : forme observée sur Copilot CLI 1.0.129 (compteurs d'un reçu
+dans ``data.usage``, checkpoint sans ``modelMetrics``) pour ``sess-a`` et ``history-session-state`` ; forme à plat de
+ccusage et splitrail pour ``sess-b`` et ``sess-c``. Aucun texte de conversation.
 """
 
 from __future__ import annotations
@@ -138,11 +139,19 @@ def test_ligne_non_json_comptee_et_lecture_continue():
     assert [a["modele"] for a in appels] == ["mystery-model"]
 
 
-def test_bilan_sans_copilot_inchange_a_l_octet(tmp_path):
-    a = options(tmp_path, machine="a", copilot=None, codex=str(CODEX))
-    b = options(tmp_path, machine="b", codex=str(CODEX))
+def test_bilan_sans_copilot_inchange_a_l_octet(tmp_path, capsys):
+    # Comparé à la sortie d'avant la story pendant la revue (JSON et pages identiques, ``genere_le`` excepté) ; ici,
+    # option absente et ``--copilot`` non donné rendent les mêmes octets, console comprise.
+    a = options(tmp_path, machine="m", out=tmp_path / "a", copilot=None, codex=str(CODEX))
+    b = options(tmp_path, machine="m", out=tmp_path / "b", codex=str(CODEX))
     del b.copilot  # option absente de l'espace de noms, comme avant la story
-    assert bt.commande_collecte(a) == 0 and bt.commande_collecte(b) == 0
+    assert bt.commande_collecte(a) == 0
+    console_a = capsys.readouterr().out.replace(str(tmp_path / "a"), "")
+    assert bt.commande_collecte(b) == 0
+    assert capsys.readouterr().out.replace(str(tmp_path / "b"), "") == console_a
+    assert "Copilot" not in console_a
+    for page in (tmp_path / "a").glob("*.html"):
+        assert page.read_bytes() == (tmp_path / "b" / page.name).read_bytes()
     ja, jb = bilan_json(tmp_path / "a"), bilan_json(tmp_path / "b")
     for j in (ja, jb):
         j.pop("genere_le"), j.pop("machine")
@@ -185,6 +194,59 @@ def test_modele_absent_sans_session_start_est_inconnu_et_model_change_prime(tmp_
     assert sorted(a["modele"] for a in appels) == ["claude-opus-4-6", "inconnu"]
 
 
+def test_recu_avant_tout_modele_est_inconnu_et_auto_ignore(tmp_path):
+    sans = {"type": "session.usage_record", "id": "x", "timestamp": "2026-12-01T09:00:00Z",
+            "data": {"usage": {"inputTokens": 1, "outputTokens": 1}}}
+    ecrire(tmp_path, "s/events.jsonl", [sans,
+                                         {"type": "session.model_change", "id": "m", "timestamp": "2026-12-01T09:01:00Z", "data": {"newModel": "auto"}},
+                                         {**sans, "id": "y", "timestamp": "2026-12-01T09:02:00Z"},
+                                         {"type": "session.model_change", "id": "n", "timestamp": "2026-12-01T09:03:00Z", "data": {"newModel": "gpt-6-luna"}}])
+    appels, _ = mcp.collecter(tmp_path)
+    assert [a["modele"] for a in appels] == ["inconnu", "inconnu"]  # ni « auto » ni un modèle choisi après coup
+
+
+def test_format_observe_cli_1_0_129(tmp_path):
+    # Forme relevée sur deux vraies sessions (compteurs inventés) : reçus dans data.usage, checkpoint sans modelMetrics.
+    def recu_129(seq, entree, lu, sortie, raisonnement, nano):
+        return {"type": "session.usage_record", "id": f"r{seq}", "timestamp": f"2026-12-21T07:12:0{seq}.000Z", "parentId": "p",
+                "data": {"apiCallIdFromUsageId": True, "usage": {
+                    "accounting": {"sourceSessionId": "src", "sequence": seq}, "model": "mai-code-2-flash",
+                    "copilotUsage": {"totalNanoAiu": nano}, "cost": 1.0, "duration": 1700, "inputTokens": entree,
+                    "outputTokens": sortie, "cacheReadTokens": lu, "cacheWriteTokens": 0, "reasoningTokens": raisonnement}}}
+    ecrire(tmp_path, "session-state/s/events.jsonl", [
+        {"type": "session.start", "id": "d", "timestamp": "2026-12-21T07:12:00.000Z", "parentId": None,
+         "data": {"version": 1, "copilotVersion": "1.0.129"}},
+        {"type": "session.model_change", "id": "c", "timestamp": "2026-12-21T07:12:00.500Z", "data": {"newModel": "auto"}},
+        recu_129(1, 1000, 800, 30, 10, 20_000_000), recu_129(2, 1200, 1000, 20, 0, 30_000_000),
+        {"type": "session.usage_checkpoint", "id": "k", "timestamp": "2026-12-21T07:12:03.000Z",
+         "data": {"totalNanoAiu": 50_000_000, "totalPremiumRequests": 1}},
+        {"type": "session.shutdown", "id": "z", "timestamp": "2026-12-21T07:12:04.000Z",
+         "data": {"modelMetrics": {"mai-code-2-flash": {"usage": {"inputTokens": 2200, "outputTokens": 50,
+                                                                    "cacheReadTokens": 1800, "cacheWriteTokens": 0}}}}}])
+    appels, infos = mcp.collecter(tmp_path)
+    assert [(a["modele"], a["entree"], a["lu"], a["sortie"], a["raisonnement"]) for a in appels] == [
+        ("mai-code-2-flash", 200, 800, 30, 10), ("mai-code-2-flash", 200, 1000, 20, 0)]
+    assert infos == {"doublons_ignores": 0, "anomalies": {}, "versions_cli": ["1.0.129"]}
+    assert mcp.credits_aiu(appels) == 0.05
+
+
+def test_cumul_sans_cache_reprend_le_cache_precedent(tmp_path):
+    ecrire(tmp_path, "s/events.jsonl", [
+        shutdown("2026-12-01T10:00:00Z", "gpt-6-luna", inputTokens=1000, outputTokens=10, cacheReadTokens=600),
+        shutdown("2026-12-01T11:00:00Z", "gpt-6-luna", inputTokens=1200, outputTokens=20),
+        shutdown("2026-12-01T12:00:00Z", "gpt-6-luna", inputTokens=1500, outputTokens=30, cacheReadTokens=700)])
+    appels, infos = mcp.collecter(tmp_path)
+    assert [(a["entree"], a["lu"], a["sortie"]) for a in appels] == [(400, 600, 10), (200, 0, 10), (200, 100, 10)]
+    assert infos["anomalies"] == {}
+
+
+def test_page_d_un_bilan_copilot_seul_ne_dit_pas_claude_code(tmp_path):
+    assert bt.commande_collecte(options(tmp_path)) == 0
+    page = (tmp_path / "pc-copilot" / "2026-12-pc-copilot.html").read_text(encoding="utf-8")
+    assert "GitHub Copilot CLI" in page and "~/.copilot/session-state" in page
+    assert "Claude Code" not in page and "~/.claude/projects" not in page
+
+
 def test_cumul_en_baisse_ne_compte_rien(tmp_path):
     ecrire(tmp_path, "s/events.jsonl", [
         shutdown("2026-12-01T10:00:00Z", "gpt-6-luna", inputTokens=1000, outputTokens=100),
@@ -218,6 +280,7 @@ def test_bilan_copilot_entete_credits_et_sources(tmp_path, capsys):
     assert bilan["copilot"]["credits_aiu"] == 3.5
     assert (bilan["copilot"]["sessions"], bilan["copilot"]["appels"], bilan["copilot"]["doublons_ignores"]) == (3, 6, 1)
     assert bilan["copilot"]["anomalies"] == {"ligne_illisible": 1}
+    assert bilan["copilot"]["versions_cli"] == ["1.0.129"]
     assert all(m["source"] == "copilot" and m["impact"] is None for m in bilan["modeles"])
     sortie = capsys.readouterr().out
     assert "Copilot : 3.50 crédits AIU" in sortie and "coût indisponible pour mystery-model" in sortie

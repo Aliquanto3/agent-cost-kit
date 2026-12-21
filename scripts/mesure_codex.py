@@ -498,6 +498,7 @@ def marques_partielles(modeles: list[dict]) -> dict:
 # --- Sorties ---
 SOURCES_PAGE = (("claude-code", "Claude Code", "~/.claude/projects"), ("vibe", "Mistral Vibe", "~/.vibe/logs/session/unified"),
                 ("antigravity", "Antigravity", "~/.gemini/antigravity/brain"), (SOURCE, "Codex", "~/.codex/sessions"),
+                ("copilot", "GitHub Copilot CLI", "~/.copilot/session-state"),
                 ("opencode", "OpenCode", "~/.local/share/opencode/opencode.db"))
 
 

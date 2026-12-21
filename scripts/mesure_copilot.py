@@ -1,12 +1,15 @@
 """Usage GitHub Copilot CLI pour ``bilan_tokens.py --copilot`` : lecture des journaux, normalisation, coût, statuts.
 
-Format lu chez ccusage et splitrail, **non observé** : le dossier ``~/.copilot`` du poste de développement (CLI 1.0.111)
-ne contenait aucun journal d'événements ``.jsonl`` à confronter. Les tests ne valident que ce format supposé.
+Format **observé sur Copilot CLI 1.0.129** (deux sessions, noms de champs et compteurs seulement), confronté à celui
+lu chez ccusage et splitrail : les compteurs d'un reçu sont imbriqués dans ``data.usage`` (à plat dans ``data`` chez
+ccusage et splitrail, forme encore acceptée) ; ``session.usage_checkpoint`` ne porte que ``totalNanoAiu`` et
+``totalPremiumRequests``, sans ``modelMetrics`` ; ``session.start`` n'a pas de modèle (``copilotVersion`` seulement) et
+``session.model_change`` peut valoir ``auto``. Le cumul de ``session.shutdown`` égale la somme des reçus.
 
 Source : ``<COPILOT_HOME ou ~/.copilot>/session-state/<session>/events.jsonl``, des ``.jsonl`` posés directement dans
 ``session-state/``, et ``history-session-state/``. Chaque ligne : ``{"type", "id", "timestamp", "data"}``.
 
-- **Appels** : un événement ``session.usage_record`` = un appel. ``data`` : ``model``, ``inputTokens``, ``outputTokens``,
+- **Appels** : un événement ``session.usage_record`` = un appel. ``data.usage`` : ``model``, ``inputTokens``, ``outputTokens``,
   ``cacheReadTokens``, ``cacheWriteTokens``, ``reasoningTokens``, ``accounting.{sourceSessionId, sequence}``,
   ``copilotUsage.totalNanoAiu``. Dédoublonnage sur tous les fichiers par (``sourceSessionId``, ``sequence``), à défaut
   par (fichier, ``id`` de l'événement).
@@ -19,9 +22,9 @@ Source : ``<COPILOT_HOME ou ~/.copilot>/session-state/<session>/events.jsonl``, 
   outputTokens`` (raisonnement compris).
 - **Modèle** : suffixes ``-1m`` et ``-internal`` retirés ; pour les seuls ``claude-*``, points remplacés par des tirets
   (``claude-opus-4.6-1m`` -> ``claude-opus-4-6``). Absent d'un reçu : modèle de ``session.start`` ou du dernier
-  ``session.model_change``, sinon ``inconnu``.
+  ``session.model_change`` qui le précède (``auto`` ne compte pas), sinon ``inconnu``.
 - **Coût** : équivalent aux tarifs API publics, jamais le montant facturé par Copilot. ``claude-*`` par ``tarifs.json``
-  (préfixe d'identifiant), ``gpt-*`` par ``tarifs-openai.json`` (mappage exact) ; sinon ``null`` (jamais 0), listé dans
+  (préfixe d'identifiant, sinon repli par famille opus / sonnet / haiku, comme pour Claude Code), ``gpt-*`` par ``tarifs-openai.json`` (mappage exact) ; sinon ``null`` (jamais 0), listé dans
   ``modeles_sans_cout``. ``credits_aiu`` (somme de ``totalNanoAiu`` / 10^9) est affiché à part, sans conversion en dollars
   (aucune doc officielle de GitHub vérifiée ; ccusage annonce 1 AIU = 0,01 $, non vérifié). Impact ``null``.
 
@@ -48,6 +51,7 @@ TYPES_CUMUL = ("session.shutdown", "session.usage_checkpoint")
 CHAMPS = {"inputTokens": "input", "outputTokens": "output", "cacheReadTokens": "cached",
           "cacheWriteTokens": "cache_write", "reasoningTokens": "reasoning"}
 CLES_MODELE = ("model", "selectedModel", "newModel")
+MODELES_ROUTES = ("auto",)  # choix de routage de la CLI, pas un modèle : jamais repris comme modèle par défaut
 PORTEE_COMPTEURS = mcx.PORTEE_COMPTEURS
 
 
@@ -95,8 +99,9 @@ def _compteur(valeur, anomalies: Counter) -> int | None:
     return int(round(valeur))
 
 
-def lire_usage(bloc, anomalies: Counter) -> tuple[dict, bool]:
-    """Catégories au format de ``mesure_codex.normaliser`` ; les caches absents valent 0, input ou output absent = incomplet."""
+def lire_usage(bloc, anomalies: Counter, caches_a_zero: bool = True) -> tuple[dict, bool]:
+    """Catégories au format de ``mesure_codex.normaliser`` ; input ou output absent = incomplet. Les caches absents valent 0
+    dans un reçu ; dans un cumul (``caches_a_zero`` faux), ``None`` : ``_deltas`` reprend alors le cumul précédent."""
     usage = {"total": None}
     invalide = False
     for champ, nom in CHAMPS.items():
@@ -105,7 +110,7 @@ def lire_usage(bloc, anomalies: Counter) -> tuple[dict, bool]:
         v = _compteur(brut, anomalies)
         if anomalies["valeur_invalide"] != avant:
             invalide = True
-        usage[nom] = v if v is not None or nom in ("input", "output") else 0
+        usage[nom] = v if v is not None or nom in ("input", "output") or not caches_a_zero else 0
     return usage, invalide
 
 
@@ -120,7 +125,7 @@ def _cle(valeur) -> str | None:
 def _modele_de(data: dict) -> str | None:
     for cle in CLES_MODELE:
         m = modele_normalise(data.get(cle))
-        if m:
+        if m and m not in MODELES_ROUTES:
             return m
     return None
 
@@ -133,12 +138,13 @@ def _nano(data: dict, anomalies: Counter) -> int:
 
 
 def lire_session(chemin: Path, anomalies: Counter) -> dict:
-    """Reçus et cumuls d'un journal, sans aucun texte."""
+    """Reçus, cumuls et version de la CLI d'un journal, sans aucun texte."""
     dossier = chemin.parent.name if chemin.name == "events.jsonl" else chemin.stem
     session = dossier or chemin.stem
     modele_courant = None
     records: list[dict] = []
     cumuls: list[dict] = []
+    versions: set[str] = set()
     for ligne in mcx._lignes(chemin, anomalies):
         genre = ligne.get("type")
         data = ligne.get("data")
@@ -146,6 +152,9 @@ def lire_session(chemin: Path, anomalies: Counter) -> dict:
             data = {}
         if genre in ("session.start", "session.model_change"):
             modele_courant = _modele_de(data) or modele_courant
+            version = mcx._identifiant(data.get("copilotVersion"))
+            if version:
+                versions.add(version)
             continue
         if genre != "session.usage_record" and genre not in TYPES_CUMUL:
             continue
@@ -154,8 +163,9 @@ def lire_session(chemin: Path, anomalies: Counter) -> dict:
             anomalies["horodatage_invalide"] += 1
             continue
         if genre == "session.usage_record":
-            usage, invalide = lire_usage(data, anomalies)
-            compta = data.get("accounting") if isinstance(data.get("accounting"), dict) else {}
+            recu = data.get("usage") if isinstance(data.get("usage"), dict) else data  # CLI 1.0.129 : data.usage
+            usage, invalide = lire_usage(recu, anomalies)
+            compta = recu.get("accounting") if isinstance(recu.get("accounting"), dict) else {}
             source, sequence = _cle(compta.get("sourceSessionId")), _cle(compta.get("sequence"))
             ident = _cle(ligne.get("id"))
             if source is not None and sequence is not None:
@@ -164,10 +174,12 @@ def lire_session(chemin: Path, anomalies: Counter) -> dict:
                 cle = ("evenement", str(chemin), ident)
             else:
                 cle = ("ligne", str(chemin), len(records))
-            records.append({"ts": ts, "modele": _modele_de(data) or modele_courant, "usage": usage, "invalide": invalide,
-                            "session": session, "cle": cle, "nano": _nano(data, anomalies)})
+            records.append({"ts": ts, "modele": _modele_de(recu) or modele_courant or MODELE_INCONNU, "usage": usage,
+                            "invalide": invalide, "session": session, "cle": cle, "nano": _nano(recu, anomalies)})
         else:
             metriques = data.get("modelMetrics")
+            if metriques is None and genre == "session.usage_checkpoint":
+                continue  # CLI 1.0.129 : un checkpoint ne porte que totalNanoAiu, sans cumul par modèle
             if not isinstance(metriques, dict):
                 anomalies["usage_absent"] += 1
                 continue
@@ -177,11 +189,9 @@ def lire_session(chemin: Path, anomalies: Counter) -> dict:
                 if not isinstance(bloc, dict) or modele is None:
                     anomalies["usage_absent"] += 1
                     continue
-                usage, invalide = lire_usage(bloc, anomalies)
+                usage, invalide = lire_usage(bloc, anomalies, caches_a_zero=False)
                 cumuls.append({"ts": ts, "modele": modele, "usage": usage, "invalide": invalide})
-    for r in records:
-        r["modele"] = r["modele"] or modele_courant or MODELE_INCONNU
-    return {"session": session, "records": records, "cumuls": cumuls}
+    return {"session": session, "records": records, "cumuls": cumuls, "versions": versions}
 
 
 def normaliser(usage: dict, invalide: bool, ts: str, modele: str, session: str, nano: int, anomalies: Counter) -> dict:
@@ -249,7 +259,8 @@ def collecter(racine: Path) -> tuple[list[dict], dict]:
         doublons += len(evenements) - len(uniques)  # même cumul recopié dans un autre fichier
         appels.extend(_deltas(list(uniques.values()), session, anomalies))
     appels.sort(key=lambda a: a["ts"])
-    return appels, {"doublons_ignores": doublons, "anomalies": dict(sorted(anomalies.items())), "versions_cli": []}
+    versions = sorted({v for s in sessions for v in s["versions"]})
+    return appels, {"doublons_ignores": doublons, "anomalies": dict(sorted(anomalies.items())), "versions_cli": versions}
 
 
 def credits_aiu(appels: list[dict]) -> float:
