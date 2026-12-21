@@ -113,6 +113,13 @@ CI de branche verte sur 382ad6e (run 50766702514) : tests ubuntu-latest (1348 pa
 - **Nit**, low, revue, corrigé : sous tomllib, un TOML de rôle Vibe avec `instructions` ou `enabled_tools` mal typés finissait en `TypeError`, sans `appel.json`. Il donne maintenant le code 64. Deux cas ajoutés à `test_vibe_toml_de_role_invalide_code_64`, ignorés sous Python 3.10 (lecteur minimal sans types).
 - Vérifié sans constat : rapport préexistant. Il n'y a faux positif que si le harnais réécrit le rapport à la même taille et à la même date que l'appel précédent. Il faudrait donc moins d'un pas d'horloge du système de fichiers entre deux appels : 2 s sous FAT, 1 s sous HFS+ ou ext3, quelques ms sous ext4 ou NTFS. C'est exclu, car le démarrage d'un harnais dure plus longtemps. Avec `--untracked-files=all`, Git ne liste que des fichiers, jamais un dossier `?? dir/`. Le test du délai passe sous ubuntu-latest et windows-latest. Le contrat `appel.json` (clés, codes) n'a pas changé. Complexité : 0 constat.
 
+### Passe 3 (2026-12-21, SHA revu 91a290f, CI verte)
+
+CI de branche verte sur 91a290f. Base origin/master 322281e, à jour (pas de rebase). Relu seulement `382ad6e..91a290f`.
+
+- **Nit**, low, revue, rejeté : un fichier non régulier (FIFO, périphérique, jonction Windows) vaut `None` avant et après l'appel, donc un changement de son contenu passe inaperçu. Sa ligne porcelain reste comparée, et Git ne suit pas ces fichiers (une jonction est un dossier pour lui) : acceptable pour un garde-fou de rôle en lecture.
+- Vérifié sans constat, en exécutant `empreinte` sous Windows : jonction → `None`, fichier verrouillé par `msvcrt.locking` → `PermissionError` attrapée, `None`. Lien cassé ou vers un dossier : `lstat` et `readlink` ne suivent pas la cible, toute `OSError` est attrapée. Aucune autre exception possible (`os.fsencode` sur un `str`). `statut` avant et après utilise la même empreinte : la comparaison n'a lieu que pour les rôles en lecture, où `contenu` vaut `True` des deux côtés. TOML mal typé → 64 sous tomllib ; le lecteur minimal de Python 3.10 ne produit que des `str` et des listes de `str`. ruff, `tests/test_lancer_role.py` (41 passés) et `generer_cibles.py --verifier` verts en local. Complexité : 0 constat.
+
 ## Story 4.2 — Coût par story, tous harnais
 
 Fichiers : `scripts/mesurer_couts.py`, `tests/test_mesurer_appels.py` (nouveau), `docs/mesurer-couts.md` (section « Plusieurs harnais par story »). Les cibles Vibe et Antigravity sont régénérées par `scripts/generer_cibles.py` si une source change.
