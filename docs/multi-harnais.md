@@ -42,7 +42,7 @@ Sous Vibe, `--agent` n'est pas utilisé, parce que les TOML du kit sont de type 
 | Code | Incident | Condition |
 |---|---|---|
 | 0 | — | rapport non vide et contrôle Git conforme au rôle |
-| 1 | `rapport_vide` | rapport absent ou vide, ou rapport d'un appel précédent que le harnais n'a pas réécrit (date et taille inchangées) |
+| 1 | `rapport_vide` | rapport absent ou vide, ou rapport d'un appel précédent que le harnais n'a pas réécrit (date et taille inchangées). Pour `second-avis` et `lookup`, ce n'est pas un incident si le harnais sorti en 0 sans délai a rendu le rapport sur sa sortie standard non vide : le script la recopie dans le rapport |
 | 2 | `commits_absents` | `dev-story` ou `reviewer` : HEAD égal à `--base`, ou `--base` qui n'est pas ancêtre de HEAD (`git rev-list --count HEAD..<base>` différent de 0) |
 | 3 | `harnais_absent` | CLI introuvable dans le PATH, ou harnais sans lancement sans interaction |
 | 4 | `ecriture_inattendue` | `second-avis` ou `lookup` : HEAD a bougé, ou `git status --porcelain` a changé (fichiers non suivis compris ; le rapport et les fichiers du script sont exclus), ou le contenu d'un fichier déjà modifié ou non suivi a changé |
@@ -67,7 +67,7 @@ Le manifeste est écrit à côté de `--rapport`, même en cas d'échec (en UTF-
   - sous Claude, `(CLAUDE_CONFIG_DIR ou ~/.claude)/projects/<worktree encodé>` ;
   - sous Vibe, `(VIBE_HOME ou ~/.vibe)/logs/session/unified`.
 
-Les sorties du harnais vont dans `<rapport>.stdout.txt` et `<rapport>.stderr.txt`. Le script n'écrit rien d'autre, et tout reste dans le dossier du rapport, qui est créé s'il manque.
+Les sorties du harnais vont dans `<rapport>.stdout.txt` et `<rapport>.stderr.txt`. Pour `second-avis` et `lookup`, si le harnais sorti en 0 n'a pas écrit le rapport, le script y recopie sa sortie standard non vide. Le script n'écrit rien d'autre, et tout reste dans le dossier du rapport, qui est créé s'il manque.
 
 ## Délai
 

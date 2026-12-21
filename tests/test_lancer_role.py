@@ -53,6 +53,9 @@ if "petit_enfant" in actions:
     Path(os.environ["FAUX_TEMOIN"] + ".pid").write_text(str(pe.pid))  # lancé, même s'il n'a pas encore écrit
 if "rapport" in actions:
     Path(os.environ["FAUX_RAPPORT"]).write_text("# Rapport\nok\n", encoding="utf-8")
+if "sortie" in actions:
+    sys.stdout.buffer.write(b"constat\n")
+    sys.stdout.buffer.flush()
 if "reecrit" in actions:
     Path("brouillon.txt").write_text("autre contenu", encoding="utf-8")
 if "fichier" in actions:
@@ -231,6 +234,53 @@ def test_rapport_preexistant_non_reecrit_code_1(env, monkeypatch):
     monkeypatch.setenv("FAUX_ACTIONS", "rapport")  # réécrit cette fois
     code, appel = lancer(env, role="lookup")
     assert (code, appel["incidents"]) == (0, [])
+
+
+def test_lecture_seule_recopie_la_sortie_standard(env, monkeypatch):
+    monkeypatch.setenv("FAUX_ACTIONS", "sortie")
+    code, appel = lancer(env, role="second-avis")
+    assert (code, appel["incidents"]) == (0, [])
+    assert (env["sortie"] / "rapport.md").read_bytes() == b"constat\n"
+
+
+def test_lecture_seule_stdout_vide_reste_rapport_vide(env, monkeypatch):
+    monkeypatch.setenv("FAUX_ACTIONS", "")
+    code, appel = lancer(env, role="second-avis")
+    assert (code, appel["incidents"]) == (1, ["rapport_vide"])
+    assert not (env["sortie"] / "rapport.md").exists()
+
+
+def test_lecture_seule_remplace_un_rapport_preexistant_non_reecrit(env, monkeypatch):
+    rapport = env["sortie"] / "rapport.md"
+    rapport.parent.mkdir(parents=True)
+    rapport.write_text("ancien\n", encoding="utf-8")
+    os.utime(rapport, (time.time() - 3600, time.time() - 3600))
+    monkeypatch.setenv("FAUX_ACTIONS", "sortie")
+    code, appel = lancer(env, role="lookup")
+    assert (code, appel["incidents"]) == (0, [])
+    assert rapport.read_bytes() == b"constat\n"
+
+
+def test_lecture_seule_rc_non_nul_pas_de_recopie(env, monkeypatch):
+    monkeypatch.setenv("FAUX_ACTIONS", "sortie")
+    monkeypatch.setenv("FAUX_RC", "7")
+    code, appel = lancer(env, role="second-avis")
+    assert (code, appel["incidents"]) == (5, ["rc_harnais", "rapport_vide"])
+    assert not (env["sortie"] / "rapport.md").exists()
+
+
+def test_dev_story_ne_recopie_pas_la_sortie_standard(env, monkeypatch):
+    monkeypatch.setenv("FAUX_ACTIONS", "sortie,commit")
+    code, appel = lancer(env)
+    assert (code, appel["incidents"]) == (1, ["rapport_vide"])
+    assert not (env["sortie"] / "rapport.md").exists()
+
+
+def test_lecture_seule_garde_le_rapport_du_harnais(env, monkeypatch):
+    monkeypatch.setenv("FAUX_ACTIONS", "rapport,sortie")
+    code, appel = lancer(env, role="second-avis")
+    assert (code, appel["incidents"]) == (0, [])
+    assert (env["sortie"] / "rapport.md").read_text(encoding="utf-8") == "# Rapport\nok\n"
 
 
 def test_second_avis_rapport_sous_le_worktree_code_0(env, monkeypatch):

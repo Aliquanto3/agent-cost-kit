@@ -543,6 +543,15 @@ def main(argv: list[str] | None = None) -> int:
         vide = True
     if rapport_avant is not None and etat_rapport() == rapport_avant:
         vide = True
+    if vide and a.role in ROLES_LECTURE and not incidents:
+        # Rôle en lecture seule : le rapport est sur la sortie standard, on la recopie (harnais sorti en 0, sans délai).
+        try:
+            contenu = out.read_bytes()
+            if contenu.strip():
+                rapport.write_bytes(contenu)
+                vide = False
+        except OSError:
+            pass
     if vide:
         incidents.append("rapport_vide")
     _, head_apres = git(["rev-parse", "HEAD"], top)
