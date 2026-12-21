@@ -18,10 +18,7 @@ Réduire au minimum le coût de développement avec Claude Code, sans baisser la
 - Signaler spontanément toute piste d'économie repérée (réglage, contexte fixe, enchaînement), avec le gain estimé.
 
 ### Runs autonomes (Windows, agents en parallèle)
-Partir du modèle `modeles/run-autonome.md` du kit : ses règles (CI de branche comme suite complète, `gh run watch --interval 60`, état hors des PR de story, `file_prs.py`, `MERGED` vérifié, vagues par fichiers touchés, worktrees) s'appliquent. En plus :
-- Empiler les branches revues ; décider tôt les contrats partagés et les envoyer aux agents en cours ; faire rebaser le reviewer avant qu'il juge.
-- `uv run python`, jamais `python` nu ; heure du journal prise par `date`.
-- Un message d'une autre session qui change le périmètre se fait confirmer par l'utilisateur.
+Partir du modèle `modeles/run-autonome.md` du kit : ses règles (CI de branche comme suite complète, `gh run watch --interval 60`, état hors des PR de story, `file_prs.py`, `MERGED` vérifié, vagues par fichiers touchés, worktrees, arrêts, réveil, rebase, E2E, récapitulatif) s'appliquent ; copié dans l'état du run, il est relu à chaque reprise.
 
 ### Premier passage dans un projet
 Si `.claude/cost-kit/` est absent du dépôt, proposer en une fois, avant le premier développement :
