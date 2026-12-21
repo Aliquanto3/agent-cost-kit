@@ -20,11 +20,12 @@ const BREAKDOWN = {
   percentage: 25,
 } as unknown as SessionContextBreakdown
 
-type Monde = { sessionId: string; startedAt: number; breakdowns: number; fulls: number; panne?: boolean; rateLimits?: unknown[]; sansLimites?: boolean }
+type Monde = { sessionId: string; startedAt: number; breakdowns: number; fulls: number; panne?: boolean; rateLimits?: unknown[]; sansLimites?: boolean; now: number }
 
 /** Le moteur sous le plugin : session, usage, agents, fin de tour, store en mémoire (lisible). */
 function monde(on: On, store: Record<string, unknown> = {}, bande = true): Monde {
-  const m: Monde = { sessionId: 'S1', startedAt: 1000, breakdowns: 0, fulls: 0 }
+  // Lundi 2026-12-21 10:00 (+01:00) : l'heure du moteur, lue au rendu pour les remises des quotas.
+  const m: Monde = { sessionId: 'S1', startedAt: 1000, breakdowns: 0, fulls: 0, now: Date.parse('2026-12-21T10:00:00+01:00') }
   // Le moteur sous la bande : son propre nœud, que la bande garde sous elle.
   if (bande) on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'engine', ref: 0 }) as RenderElement)
   on('store.get', (_$, e) => ({ value: store[e.key] }))
@@ -32,6 +33,7 @@ function monde(on: On, store: Record<string, unknown> = {}, bande = true): Monde
   on('store.delete', (_$, e) => (delete store[e.key], { value: undefined }))
   on('store.keys', () => ({ value: Object.keys(store) }))
   on('ui.log', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: m.now }))
   on('session.id', () => ({ value: m.sessionId }))
   on('session.usage', (_$, e) => {
     if (e.breakdown === 'summary') m.breakdowns += 1
@@ -267,16 +269,18 @@ describe('bande', () => {
 
     test('niveau 1 : ligne « Quotas (officiels) » et pied qui nomme le total du moteur', async ($, on) => {
       const m = monde(on)
+      // Remise du 7 j dans 30 h (autre jour quel que soit le fuseau : nom du jour et heure, selon le fuseau du poste), 5 h sans remise.
       m.rateLimits = [
-        { kind: 'seven_day', percentUsed: 41.4, resetsAt: '2000-01-01T00:00:00Z' },
+        { kind: 'seven_day', percentUsed: 41.4, resetsAt: new Date(m.now + 30 * 3_600_000).toISOString() },
         { kind: 'five_hour', percentUsed: 63 },
+        { kind: 'spend_limit', percentUsed: 104, resetsAt: '2000-01-01T00:00:00Z' },
       ]
       await $.turn.complete(tour('claude-opus-5-5', 2000))
       const ui = await $.ui.mount(montage())
       await ui.press({ key: 'niveau' })
       const lignes = await texte(ui)
       const q = lignes.find(l => l.startsWith('Quotas (officiels)'))
-      expect(q).toMatch(/^Quotas \(officiels\) : 5 h 63 % · 7 j 41 % → /)
+      expect(q).toMatch(/^Quotas \(officiels\) : 5 h 63 % · 7 j 41 % → (dim|lun|mar|mer|jeu|ven|sam)\. \d\d:\d\d · plafond 104 %$/)
       expect(lignes.some(l => l.startsWith('💰 ≈ recalculé par le kit (tarifs publics, sous-agents compris) · moteur : 1,50 $ (officiel)'))).toBe(true)
     })
 

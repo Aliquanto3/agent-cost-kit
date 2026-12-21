@@ -456,8 +456,14 @@ export const register: Register = on => {
       usage = undefined
     }
     const ctxTokens = usage?.context.tokens
-    // Quotas officiels : vides hors abonnement ou sans champ ; l'heure vient de l'horloge du moteur.
-    const instant = Date.now()
+    // Quotas officiels : vides hors abonnement ou sans champ ; l'heure vient de l'horloge du moteur
+    // (lecture seule, rendu pur). Horloge en échec : la dernière heure connue, la bande reste.
+    let instant = maintenant
+    try {
+      instant = await $.clock.now()
+    } catch {
+      // repli ci-dessus
+    }
     const limites = lireLimites(usage?.rateLimits ?? [])
     if (usage && niveau > 0) {
       coutMoteur = usage.cost?.usd

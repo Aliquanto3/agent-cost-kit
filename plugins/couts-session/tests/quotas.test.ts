@@ -35,6 +35,21 @@ describe('quotas', () => {
     expect(lireLimites(undefined)).toEqual([])
   })
 
+  test('quotas : remise passée, sans flèche ; rateLimits d’une autre forme, sans erreur', () => {
+    const passe = [{ genre: 'five_hour', pct: 63, remise: Date.parse('2026-12-21T09:59:00+01:00') }]
+    expect(quotas(passe, MAINTENANT, -60)).toEqual(['5 h 63 %'])
+    expect(lireLimites({ five_hour: 63 } as never)).toEqual([])
+    expect(lireLimites(null as never)).toEqual([])
+  })
+
+  test('quotas : décalage par instant, une remise après le passage à l’heure d’été tombe à la bonne heure', () => {
+    const samedi = Date.parse('2027-03-27T10:00:00+01:00')
+    const ete = Date.parse('2027-03-28T01:00:00Z')
+    const paris = (t: number) => (t >= ete ? -120 : -60)
+    const lim = [{ genre: 'seven_day', pct: 10, remise: Date.parse('2027-03-28T14:00:00Z') }]
+    expect(quotas(lim, samedi, paris)).toEqual(['7 j 10 % → dim. 16:00'])
+  })
+
   test('vigilance : seuil à 70 % sur la valeur brute, sans heure de remise', () => {
     expect(SEUIL_VIGILANCE).toBe(70)
     expect(vigilance(lireLimites([{ kind: 'seven_day', percentUsed: 82, resetsAt: '2026-12-22T09:00:00+01:00' }]))).toBe('⏱ 7 j 82 %')

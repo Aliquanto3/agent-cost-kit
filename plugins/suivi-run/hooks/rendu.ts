@@ -14,8 +14,8 @@ export type Entree = {
   operations: Operation[]
   usage: Usage
   maintenant: number
-  /** `getTimezoneOffset()` du poste (minutes) ; absent : celui de l'environnement. Les tests le fixent. */
-  decalage?: number
+  /** Décalage horaire (minutes, `getTimezoneOffset()`) ; absent : celui du poste à chaque instant. Les tests le fixent. */
+  decalage?: Decalage
   largeur: number
 }
 
@@ -28,7 +28,9 @@ const SEPT_JOURS = 7 * 24 * 3_600_000
 /** Convertit `rateLimits` de `$.session.usage()` (champ absent ou entrée illisible : ignoré). */
 export function lireLimites(brut: readonly { kind: string; percentUsed: number; resetsAt?: string }[] | undefined): Limite[] {
   const sortie: Limite[] = []
-  for (const l of brut ?? []) {
+  // Champ absent ou d'une autre forme (objet, null) : aucune fenêtre, sans lever.
+  if (!Array.isArray(brut)) return sortie
+  for (const l of brut) {
     if (!l || typeof l.percentUsed !== 'number' || !Number.isFinite(l.percentUsed)) continue
     const t = typeof l.resetsAt === 'string' ? Date.parse(l.resetsAt) : NaN
     sortie.push({ genre: l.kind, pct: l.percentUsed, ...(Number.isFinite(t) ? { remise: t } : {}) })
@@ -43,10 +45,21 @@ export const pctAffiche = (pct: number) => Math.floor(pct)
 
 const deux = (n: number) => String(n).padStart(2, '0')
 
-/** Heure de remise : `14:20` le même jour, `mar. 09:00` sous 7 × 24 h, `22/12` au-delà. `decalageMinutes` : `getTimezoneOffset()`. */
-function remise(t: number, maintenant: number, decalageMinutes: number): string {
-  const loc = new Date(t - decalageMinutes * 60_000)
-  const auj = new Date(maintenant - decalageMinutes * 60_000)
+/**
+ * Décalage horaire (minutes, signe de `getTimezoneOffset()`) : un nombre fixe (tests), ou une fonction
+ * de l'instant, pour qu'une remise de l'autre côté d'un changement d'heure tombe à la bonne heure.
+ */
+export type Decalage = number | ((instant: number) => number)
+
+/** Le décalage du poste à chaque instant (point d'appel des mods). */
+export const decalagePoste: Decalage = instant => new Date(instant).getTimezoneOffset()
+
+const minutes = (d: Decalage, instant: number) => (typeof d === 'number' ? d : d(instant))
+
+/** Heure de remise : `14:20` le même jour, `mar. 09:00` sous 7 × 24 h, `22/12` au-delà. */
+function remise(t: number, maintenant: number, decalage: Decalage): string {
+  const loc = new Date(t - minutes(decalage, t) * 60_000)
+  const auj = new Date(maintenant - minutes(decalage, maintenant) * 60_000)
   const hhmm = `${deux(loc.getUTCHours())}:${deux(loc.getUTCMinutes())}`
   if (loc.toISOString().slice(0, 10) === auj.toISOString().slice(0, 10)) return hhmm
   if (t - maintenant < SEPT_JOURS) return `${JOURS[loc.getUTCDay()]} ${hhmm}`
@@ -55,15 +68,16 @@ function remise(t: number, maintenant: number, decalageMinutes: number): string 
 
 /**
  * Les quotas, un texte par fenêtre : `5 h 63 % → 14:20`. Ordre : 5 h, 7 j, plafond, puis les autres.
- * Aucune flèche sans heure de remise. Pure : l'heure et le décalage horaire sont des paramètres.
+ * Aucune flèche sans heure de remise, ni pour une remise passée. Pure : l'heure et le décalage horaire sont des paramètres.
  */
-export function quotas(limites: readonly Limite[], maintenant: number, decalageMinutes: number): string[] {
+export function quotas(limites: readonly Limite[], maintenant: number, decalageMinutes: Decalage): string[] {
   return limites
     .map((l, i) => ({ l, i }))
     .sort((a, b) => (RANG[a.l.genre] ?? 9) - (RANG[b.l.genre] ?? 9) || a.i - b.i)
     .map(({ l }) => {
       const base = `${libelleLimite(l.genre)} ${pctAffiche(l.pct)} %`
-      return l.remise === undefined ? base : `${base} → ${remise(l.remise, maintenant, decalageMinutes)}`
+      // Remise passée (fenêtre déjà remise à zéro, chiffre pas encore relu) : pas de flèche vers le passé.
+      return l.remise === undefined || l.remise <= maintenant ? base : `${base} → ${remise(l.remise, maintenant, decalageMinutes)}`
     })
 }
 /** Emoji du plan de base à présentation emoji : deux colonnes (même table que couts-session). */
@@ -283,7 +297,7 @@ export function panneau(e: Entree): Ligne[] {
   for (const o of e.operations) ligne(`⏳ ${o.genre === 'CI' ? 'CI attendue' : 'fusion'} depuis ${duree(e.maintenant - o.debut)}`)
   const u: string[] = []
   if (e.usage.contexte !== undefined) u.push(`🧠 contexte ${Math.round(e.usage.contexte)} %`)
-  const q = quotas(e.usage.limites ?? [], e.maintenant, e.decalage ?? new Date(e.maintenant).getTimezoneOffset())
+  const q = quotas(e.usage.limites ?? [], e.maintenant, e.decalage ?? decalagePoste)
   if (q.length > 0) u.push(`⏱ ${q.join(' · ')}`)
   if (e.usage.cout !== undefined) u.push(`💰 ${euros(e.usage.cout)} (moteur)`)
   // Trop large pour une ligne : un groupe par ligne (🧠, ⏱, 💰), les quotas se replient avec un retrait.

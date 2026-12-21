@@ -42,7 +42,7 @@ Orchestrateur
 🧠 contexte 42 % · ⏱ 5 h 63 % → 14:20 · 7 j 41 % → mar. 09:00 · 💰 1,50 $ (moteur)
 ```
 
-Les quotas viennent du moteur : `5 h`, `7 j` et `plafond` (plafond de dépense d'une passerelle Claude, qui peut dépasser 100 %), chacun avec son heure de remise à zéro (`→ 14:20` le même jour, `→ mar. 09:00` sous 7 jours, `→ 28/12` au-delà ; pas de flèche si le moteur ne la donne pas). Le pourcentage est arrondi à l'unité inférieure. Rien n'est affiché hors abonnement (clé d'API, Bedrock, Vertex) ni avant la première réponse.
+Les quotas viennent du moteur : `5 h`, `7 j` et `plafond` (plafond de dépense d'une passerelle Claude, qui peut dépasser 100 %), chacun avec son heure de remise à zéro (`→ 14:20` le même jour, `→ mar. 09:00` sous 7 jours, `→ 28/12` au-delà ; pas de flèche si le moteur ne la donne pas, ni si elle est déjà passée). Le pourcentage est arrondi à l'unité inférieure. Rien n'est affiché hors abonnement (clé d'API, Bedrock, Vertex) ni avant la première réponse.
 
 Officiel ou recalculé :
 
