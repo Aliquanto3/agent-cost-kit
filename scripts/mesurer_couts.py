@@ -1882,6 +1882,7 @@ def lire_manifestes(dossier: Path) -> tuple[list[dict], list[str]]:
     sans story, harnais ou rôle est signalé et ignoré, sans exception."""
     manifestes: list[dict] = []
     signalements: list[str] = []
+    deja_lus: dict[str, str] = {}
     for chemin in sorted(dossier.rglob("appel.json")):
         nom = chemin.relative_to(dossier).as_posix()
         try:
@@ -1898,7 +1899,16 @@ def lire_manifestes(dossier: Path) -> tuple[list[dict], list[str]]:
         if not all(isinstance(brut.get(c), str) and brut.get(c) for c in ("story", "harnais", "role")) or brut["harnais"] not in HARNAIS_APPEL:
             signalements.append(f"Manifeste ignoré : {nom} (story, harnais ou role absent ou inconnu).")
             continue
-        sessions = [s["id"] for s in brut.get("sessions") or [] if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
+        empreinte = json.dumps(brut, sort_keys=True, ensure_ascii=False)
+        if empreinte in deja_lus:  # copie ou archive du même appel : compté une fois
+            signalements.append(f"Manifeste en double, ignoré : {nom} (identique à {deja_lus[empreinte]}).")
+            continue
+        deja_lus[empreinte] = nom
+        brutes = brut.get("sessions")
+        if brutes is not None and not isinstance(brutes, list):
+            signalements.append(f"Manifeste {nom} : sessions n'est pas une liste, ignorées.")
+            brutes = None
+        sessions = [s["id"] for s in brutes or [] if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
         code = brut.get("code")
         manifestes.append(
             {
@@ -1947,6 +1957,9 @@ def _lire_session_appel(harnais: str, ident: str, racines: dict[str, Path], sign
     except SystemExit as erreur:  # tarif inconnu d'un modèle Vibe : la session est signalée, la mesure continue
         signalements.append(f"Session {harnais} {ident} non lue : {erreur}")
         return []
+    except (OSError, ValueError) as erreur:  # journal illisible (dont non UTF-8) : signalé, la mesure continue
+        signalements.append(f"Session {harnais} {ident} non lue : {type(erreur).__name__}.")
+        return []
     if not resultat:
         signalements.append(f"Session {harnais} {ident} introuvable ou sans appel mesuré.")
     return resultat
@@ -1961,7 +1974,10 @@ def _candidats_repli(harnais: str, worktree: str, racines: dict[str, Path]) -> l
     if harnais == "claude":
         dossier = dossier_transcriptions(Path(worktree), racine)
         for fichier in sorted(dossier.glob("*.jsonl")) if dossier.is_dir() else []:
-            liste = appels(fichier, details=True)
+            try:
+                liste = appels(fichier, details=True)
+            except (OSError, ValueError):  # transcription illisible : pas candidate au repli
+                continue
             cwd = next((a["cwd"] for a in liste if a.get("cwd")), None)
             debut = _instant_aware(liste[0]["ts"]) if liste else None
             if debut and _sous_chemin(cwd, worktree):
@@ -2003,6 +2019,7 @@ def cout_par_story(manifestes: list[dict], racines: dict[str, Path]) -> tuple[li
     vus: set[tuple] = set()
     groupes: dict[tuple[str, str, str], dict] = {}
     nommees = {(m["harnais"], ident) for m in manifestes for ident in m["sessions"]}
+    candidats: dict[tuple[str, str], list[tuple[str, datetime]]] = {}  # un balayage des journaux par harnais et worktree
 
     def groupe(m: dict) -> dict:
         return groupes.setdefault(
@@ -2028,10 +2045,15 @@ def cout_par_story(manifestes: list[dict], racines: dict[str, Path]) -> tuple[li
             signalements.append("Harnais copilot : aucun lecteur de session, coût non mesuré (compté à 0).")
         for ident in m["sessions"]:
             compter(m, ident, repli=False)
-    for m in sorted(manifestes, key=lambda x: x["debut"] or datetime.min.replace(tzinfo=UTC)):
+    # Appel le plus récent d'abord : une session qui démarre à la fin exacte d'un appel et au début du suivant
+    # revient au suivant.
+    for m in sorted(manifestes, key=lambda x: x["debut"] or datetime.min.replace(tzinfo=UTC), reverse=True):
         if not (m["worktree"] and m["debut"] and m["fin"]):
             continue
-        for ident, debut in _candidats_repli(m["harnais"], m["worktree"], racines):
+        cle_candidats = (m["harnais"], m["worktree"])
+        if cle_candidats not in candidats:
+            candidats[cle_candidats] = _candidats_repli(m["harnais"], m["worktree"], racines)
+        for ident, debut in candidats[cle_candidats]:
             if (m["harnais"], ident) in nommees or not (m["debut"] <= debut <= m["fin"]):
                 continue
             compter(m, ident, repli=True)

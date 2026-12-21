@@ -266,3 +266,50 @@ def test_appels_se_lance_seul(monde, capsys):
 def test_dossier_d_appels_absent(monde, capsys):
     assert mc.main(["--appels", str(monde["appels"] / "nope"), "--out", str(monde["out"])]) == 1
     assert "Aucun dossier d'appels" in capsys.readouterr().err
+
+
+def test_manifeste_en_double_compte_une_fois(monde, capsys):
+    wt = monde["worktree"]
+    vibe_session(monde["vibe"], "vibe-1", "2026-12-21T08:50:00+00:00", wt)
+    manifeste(monde["appels"], "a1", "vibe", "dev-story", ["vibe-1"], wt)
+    copie = monde["appels"] / "archive" / "a1"
+    copie.mkdir(parents=True)
+    (copie / "appel.json").write_bytes((monde["appels"] / "a1" / "appel.json").read_bytes())
+    assert lancer(monde, capsys) == 0
+    (ligne,) = lignes_csv(monde)
+    assert (ligne["appels"], ligne["cout_usd"], ligne["sessions"]) == ("1", "0.91", "1")
+    resume = (monde["out"] / "resume.md").read_text(encoding="utf-8")
+    assert "- Manifeste en double, ignoré : archive/a1/appel.json (identique à a1/appel.json)." in resume
+
+
+def test_sessions_qui_n_est_pas_une_liste_signalee(monde, capsys):
+    manifeste(monde["appels"], "a1", "claude", "lookup", [], monde["worktree"])
+    chemin = monde["appels"] / "a1" / "appel.json"
+    brut = json.loads(chemin.read_text(encoding="utf-8"))
+    brut["sessions"] = 5
+    chemin.write_text(json.dumps(brut), encoding="utf-8")
+    assert lancer(monde, capsys) == 0
+    assert lignes_csv(monde)[0]["sessions"] == "0"
+    assert "- Manifeste a1/appel.json : sessions n'est pas une liste, ignorées." in (monde["out"] / "resume.md").read_text(encoding="utf-8")
+
+
+def test_transcription_claude_non_utf8_ne_bloque_pas(monde, capsys):
+    wt = monde["worktree"]
+    chemin = claude_session(monde["claude"], wt, "casse", "2026-12-21T08:50:00Z", entree=1, sortie=0)
+    chemin.write_bytes(b"\xff\xfe\x00 pas de l'utf-8\n")
+    claude_session(monde["claude"], wt, "libre", "2026-12-21T08:51:00Z", entree=1_000_000, sortie=0)
+    manifeste(monde["appels"], "a1", "claude", "reviewer", ["casse"], wt)
+    assert lancer(monde, capsys) == 0
+    (ligne,) = lignes_csv(monde)
+    assert (ligne["cout_usd"], ligne["sessions"], ligne["rattachement"]) == ("4.0", "1", "repli")
+    assert "- Session claude casse non lue : UnicodeDecodeError." in (monde["out"] / "resume.md").read_text(encoding="utf-8")
+
+
+def test_session_a_la_jonction_de_deux_appels_revient_au_suivant(monde, capsys):
+    wt = monde["worktree"]
+    vibe_session(monde["vibe"], "jonction", "2026-12-21T09:00:00+00:00", wt)  # 10:00+01:00 : fin de a1, début de a2
+    manifeste(monde["appels"], "a1", "vibe", "dev-story", [], wt)
+    manifeste(monde["appels"], "a2", "vibe", "reviewer", [], wt, debut="2026-12-21T10:00:00+01:00", fin="2026-12-21T10:20:00+01:00")
+    lancer(monde, capsys)
+    par_role = {l["role"]: l["sessions"] for l in lignes_csv(monde)}
+    assert par_role == {"dev-story": "0", "reviewer": "1"}

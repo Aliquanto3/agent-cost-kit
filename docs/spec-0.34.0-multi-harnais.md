@@ -104,6 +104,20 @@ Critères :
 
 Ordre : 4.2 dépend du format de `appel.json`, figé par 4.1. Les deux stories peuvent tourner ensemble si 4.1 fusionne d'abord son format (contrat partagé envoyé à 4.2 dès le lancement).
 
+### Revue (story 4.2)
+
+Section `## Revue` de la story 4.2, placée ici pour ne pas entrer en conflit avec celle de 4.1.
+
+#### Passe 1 (2026-12-21, SHA revu 15d7df3, CI absente : pas de run de branche, branche non poussée ; suite ciblée locale verte)
+
+- Important, medium, second avis n° 2 : deux `appel.json` identiques (copie, archive) comptaient l'appel deux fois et le coût une fois. Corrigé : manifeste identique à un autre ignoré et signalé (`lire_manifestes`).
+- Nit, low, second avis n° 3 : `"sessions": 5` levait `TypeError`. Corrigé : signalé, sessions ignorées.
+- Nit, low, second avis n° 4 : une transcription Claude non UTF-8 arrêtait la commande (repli et lecture par identifiant). Corrigé : session signalée (lecture par id) ou écartée (repli).
+- Nit, low, second avis n° 5 : session démarrant à la jonction exacte de deux appels rattachée au premier. Corrigé : l'appel le plus récent l'emporte (repli parcouru du plus récent au plus ancien), documenté.
+- Nit, low, relecture (complexité) : `_candidats_repli` relisait tous les journaux du harnais à chaque manifeste (0,7 s par appel Antigravity sur 282 conversations locales). Corrigé : un balayage par harnais et worktree. Reste O(sessions × dossiers) pour la lecture par identifiant (`agents_vibe`, `agents_antigravity`, 0,7 s par session) : accepté au volume du banc.
+- Nit, medium (second avis n° 1), rejeté : `resume.md` réécrit au lieu d'y ajouter la section. `--appels` est un mode autonome, comme `--codex` et `--opencode`, qui écrivent aussi leur propre `resume.md` dans `--out` ; la section exigée y figure, et un ajout à un fichier existant se dupliquerait à chaque relance. Garder un `--out` dédié.
+- Second avis n° 6 : liste `incidents` non lue, voulu (décision de l'orchestrateur : un incident par appel). Rien à faire.
+
 ## Phase 0 — pré-vol (bloquante, ≤ 3 $)
 
 Elle se joue sur un dépôt jouet et ne commence qu'après la fusion de 4.1 et 4.2. Chaque sonde a un critère de réussite. Une sonde ratée ferme les configurations qui en dépendent, et rien d'autre.
