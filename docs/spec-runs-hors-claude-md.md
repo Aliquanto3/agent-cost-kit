@@ -15,7 +15,7 @@ Origine : constat M1 de l'audit des réglages Claude du 2026-12-21. Le `CLAUDE.m
 
 **Décision : A.** Les règles vivent là où l'orchestrateur les relit déjà, une seule source pour les trois harnais. Pas de skill.
 
-Les limites propres à la tour d'Anaël (Ryzen 5 7600, pool NTFS, chiffres HarnessLab mesurés sur ce PC) restent hors du kit public : fichier personnel `claude-config/runs/limites-poste.md` (dépôt privé), cité par le `CLAUDE.md` global. Le modèle dit que ces limites priment sur son plafond par défaut.
+Les limites propres au poste de l'utilisateur (matériel, mémoire du noyau, débit et charge mesurés sur ce poste) restent hors du kit public : fichier personnel dans un dépôt privé, cité par le `CLAUDE.md` global. Le modèle dit que ces limites priment sur son plafond par défaut.
 
 ## Ce qui reste dans le `CLAUDE.md` global
 
@@ -26,14 +26,14 @@ Trois lignes : proposer par défaut un run autonome quand plusieurs stories sont
 | Règle du `CLAUDE.md` global | Destination |
 |---|---|
 | Run sans Anaël, arrêt seulement pour une décision ou une ressource, notification | Déclencheur : `CLAUDE.md` ; arrêt et notification : règle « Arrêts » du modèle |
-| Format de `run-autonome.md` (périmètre, vagues, journal) | Déjà dans le modèle (plus complet) ; « sans heure sûre, la date seule » ajouté |
+| Format de `run-autonome.md` (périmètre, vagues, journal), fichier compagnon pour règles, décisions, reports et recettes | Déjà dans le modèle (plus complet) ; « sans heure sûre, la date seule » et le fichier compagnon ajoutés |
 | Tenir à jour après chaque étape, commiter avec le sprint status | En-tête du modèle ; état dans le worktree `chore/etat-run` (déjà) |
 | Format du récapitulatif demandé par l'utilisateur | Règle « Récapitulatif » du modèle |
-| Plafonds de la tour, suite locale de 7 à 60 min, pool NTFS, chiffres HarnessLab | `claude-config/runs/limites-poste.md` |
+| Plafonds du poste, durée de la suite locale sous charge, mémoire du noyau, débit et charge mesurés | Fichier personnel des limites du poste (privé) ; la raison générique de `--interval 60` reste dans le modèle |
 | Suite complète par la CI, `gh run watch --interval 60`, `worktree prune`, état hors PR, vagues par fichiers, `uv run`, heure par `date`, périmètre confirmé | Déjà dans le modèle |
 | Empiler les branches revues, vérifier les contrôles et `MERGED` | Déjà dans le modèle et `file_prs.py` ; rebase de la PR suivante ajouté à « Fusion » |
 | Contrats partagés décidés tôt et envoyés | Section « Contrats partagés en cours » du modèle ; règle ajoutée |
-| Rebaser le reviewer avant qu'il juge | Règle « Revue » du modèle |
+| Rebaser avant de juger | Règle « Revue » du modèle : rebase avant le second avis et la revue |
 | Signal de réveil, sous-agent « en attente de sa tâche de fond » | Règle « Réveil » du modèle |
 | Tests garde-fous nommés et `grep` dans `tests/` et `tools/` | Règle « Prompts » du modèle |
 | E2E un à la fois par un verrou réel, rejoué sur la branche principale | Règle « E2E » du modèle |
@@ -44,4 +44,4 @@ Le bloc « Runs autonomes » de `modeles/CLAUDE.global.md` perd ses trois puces 
 ## Fini quand
 
 - PR du kit fusionnée (voie doc : aucun code ni test modifié, tests existants verts).
-- `CLAUDE.md` global réduit d'environ moitié, fichier des limites créé, sauvés par `claude-config/sync.ps1 sauver`.
+- `CLAUDE.md` global réduit d'environ moitié, fichier des limites créé, sauvés dans le dépôt privé de configuration.
