@@ -118,6 +118,12 @@ Section `## Revue` de la story 4.2, placée ici pour ne pas entrer en conflit av
 - Nit, medium (second avis n° 1), rejeté : `resume.md` réécrit au lieu d'y ajouter la section. `--appels` est un mode autonome, comme `--codex` et `--opencode`, qui écrivent aussi leur propre `resume.md` dans `--out` ; la section exigée y figure, et un ajout à un fichier existant se dupliquerait à chaque relance. Garder un `--out` dédié.
 - Second avis n° 6 : liste `incidents` non lue, voulu (décision de l'orchestrateur : un incident par appel). Rien à faire.
 
+#### Passe 2 (2026-12-21, SHA revu 8a553ac, CI verte)
+
+Relu : `git diff 15d7df3..8a553ac`. Aucun constat Important.
+- Vérifié, sans constat : les fonctions modifiées ne sont appelées que sous `--appels` (sorties sans `--appels` inchangées, tests `test_mesurer_*` verts). L'empreinte du dédoublonnage couvre tout le manifeste (`rapport`, `debut`, `fin`, `sessions`) : deux appels réels d'une même story ne sont jamais identiques. Le vérifier en direct a donné 2 appels, 2 sessions et le double du coût. Le cache `(harnais, worktree)` ne garde que la liste brute des candidats et la fenêtre est filtrée par manifeste : avec deux fenêtres différentes sur un même worktree, chaque session va au bon rôle (sonde locale). Les journaux Antigravity sont déjà lus avec `errors="replace"`.
+- Nit, low, relecture : deux écritures d'un même worktree (casse, séparateurs) donnent deux clés de cache, donc deux balayages. Le résultat reste juste. Non corrigé.
+
 ## Phase 0 — pré-vol (bloquante, ≤ 3 $)
 
 Elle se joue sur un dépôt jouet et ne commence qu'après la fusion de 4.1 et 4.2. Chaque sonde a un critère de réussite. Une sonde ratée ferme les configurations qui en dépendent, et rien d'autre.
