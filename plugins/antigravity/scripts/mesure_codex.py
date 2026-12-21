@@ -65,8 +65,8 @@ REQUISES = ("input", "cached", "cache_write", "output")  # catégories nécessai
 POSTES = ("entree", "ecriture", "lecture", "sortie")
 CHAMPS_SOMMES = ("appels", "appels_incomplets", "entree", "ecrit_5m", "ecrit_1h", "lu", "sortie_declaree", "sortie",
                  "raisonnement", "tokens_non_ventiles")
-SOURCES_BLOCS = (SOURCE, "opencode")  # sources dont les blocs passent par ``sommer_blocs`` (Codex, puis OpenCode)
-CHAMPS_OPTIONNELS = ("cout_stocke", "cout_retenu", "ecart_cout", "appels_duree_mesuree")  # blocs OpenCode seulement
+SOURCES_BLOCS = (SOURCE, "opencode", "copilot")  # sources dont les blocs passent par ``sommer_blocs`` (Codex, OpenCode, Copilot)
+CHAMPS_OPTIONNELS = ("cout_stocke", "cout_retenu", "ecart_cout", "appels_duree_mesuree", "credits_aiu")  # blocs OpenCode (et ``credits_aiu`` de Copilot)
 MAX_TOKENS = 2**53  # au-delà, valeur invalide (pas un compteur réel, et le coût en flottant déborderait)
 _IDENTIFIANT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,79}$")  # modèle ou version : rien qui ressemble à du texte
 

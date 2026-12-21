@@ -22,6 +22,7 @@ agent-cost-kit-mesurer = "mesurer_couts:main"
 only-include = [
   "scripts/mesurer_couts.py",
   "scripts/mesure_codex.py",
+  "scripts/mesure_copilot.py",
   "scripts/mesure_opencode.py",
   "scripts/stats_kit.py",
   "scripts/retention.py",
@@ -41,6 +42,7 @@ only-include = [
   "LICENSE",
   "scripts/mesurer_couts.py",
   "scripts/mesure_codex.py",
+  "scripts/mesure_copilot.py",
   "scripts/mesure_opencode.py",
   "scripts/stats_kit.py",
   "scripts/retention.py",
