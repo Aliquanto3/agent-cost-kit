@@ -133,6 +133,12 @@ Limites : une branche réutilisée par plusieurs PR est rattachée à la plus r�
 
 `resume.md` liste, dans une section « Alerte de dérapage », les agents `dev-story` et `reviewer` dont le nombre d'appels dépasse 2 x la médiane des agents du même type dans le projet mesuré, avec leur coût. C'est une alerte, jamais une coupure : sur 2 109 sous-agents, couper un `dev-story` à 2 x la médiane de son dépôt économiserait 6,7 % mais interromprait 9,7 % des agents, qu'il faudrait reprendre ([veille-agents-code](https://github.com/Aliquanto3/veille-agents-code), tests-pratiques/T1). La section n'apparaît que s'il y a au moins un dépassement. Chaque sous-agent compte pour lui seul : les appels d'un sous-agent imbriqué ne s'ajoutent pas à ceux de son parent (`dev-story` et `reviewer` n'en lancent pas).
 
+Réduire ce que l'agent lit rapporte peu (T1 : environ 3 %), et supprimer des éléments de l'historique coûte plus cher quand le cache est facturé, parce que le préfixe doit être réécrit (T24 : environ +12 %) ([veille-agents-code](https://github.com/Aliquanto3/veille-agents-code), tests-pratiques/T1 et tests-pratiques/T24-caveman). Deux papiers indépendants le confirment sur SWE-bench Verified : au tarif avec cache, aucune des 42 configurations de suppression de trajectoire ne baisse le coût ([arXiv 2610.35496](https://arxiv.org/abs/2610.35496)), et garder les 5 dernières observations réduit le prompt de 33 % mais augmente de 608 % le préremplissage non mis en cache ([arXiv 2610.34763](https://arxiv.org/abs/2610.34763)).
+
+### Historique conservé : la rétention de 30 jours
+
+Claude Code supprime par défaut les transcriptions de plus de 30 jours (`cleanupPeriodDays`, lu dans `~/.claude/settings.json`). `--comparer`, `--avant-apres`, `--du` et le bilan mensuel relisent cet historique : une période qui commence avant la limite est incomplète, sans que rien ne le dise. Le script avertit donc **sur stderr seulement** (`agents.csv`, `arbres.csv` et `resume.md` ne changent pas) : quand la plus vieille transcription du projet a plus de `délai − 5` jours, et quand une période commence avant la limite (`comparaison.json` gagne alors la clé `avertissements`, absente sinon). `/cost-kit-install` propose de relever le délai à 180 jours, sans jamais baisser une valeur plus haute.
+
 ## Empreinte environnementale (GreenOps)
 
 Le script estime aussi l'énergie, le GWP (gCO2e, usage et fabrication du matériel), l'eau, l'énergie primaire et l'ADPe des mêmes appels, en fourchette min-max, selon `--methode` :
