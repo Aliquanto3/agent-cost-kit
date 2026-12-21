@@ -163,3 +163,28 @@ def test_bilan_mois_ancien_sans_avertissement_si_delai_long(tmp_path):
     reglages(tmp_path, {"cleanupPeriodDays": 36500})
     assert bt.commande_collecte(options_bilan(racine, tmp_path / "o", "2026-10")) == 0
     assert "avertissements" not in bilan_json(tmp_path / "o", "2026-10")
+
+
+def test_periode_flottant_entier_compte_comme_entier(tmp_path):
+    # JSON ne distingue pas 365 de 365.0 pour Claude Code : le kit non plus.
+    assert retention.periode(reglages(tmp_path, '{"cleanupPeriodDays": 365.0}')) == (365, "reglage")
+
+
+def test_fusion_reporte_les_avertissements(tmp_path):
+    """Flux multi-PC : un seul bilan partiel suffit pour que le consolidé le dise."""
+    pc1, pc2 = tmp_path / "pc1", tmp_path / "pc2"
+    racine1, racine2 = projet_du_mois(pc1, "2026-10"), projet_du_mois(pc2, "2026-10")
+    reglages(pc2, {"cleanupPeriodDays": 36500})  # pc2 garde tout : pas d'avertissement
+    options1 = options_bilan(racine1, tmp_path / "o1", "2026-10")
+    options2 = options_bilan(racine2, tmp_path / "o2", "2026-10")
+    options2.machine = "pc2"
+    assert bt.commande_collecte(options1) == 0 and bt.commande_collecte(options2) == 0
+    assert "avertissements" not in json.loads((tmp_path / "o2" / "2026-10-pc2.json").read_text(encoding="utf-8"))
+    fichiers = [str(tmp_path / "o1" / "2026-10-pc.json"), str(tmp_path / "o2" / "2026-10-pc2.json")]
+    assert bt.commande_fusion(Namespace(fusionner=fichiers, out=tmp_path / "f")) == 0
+    consolide = json.loads((tmp_path / "f" / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    assert consolide["avertissements"] == ["periode_avant_horizon"]
+
+    seul = [str(tmp_path / "o2" / "2026-10-pc2.json")]
+    assert bt.commande_fusion(Namespace(fusionner=seul, out=tmp_path / "g")) == 0
+    assert "avertissements" not in json.loads((tmp_path / "g" / "2026-10-consolide.json").read_text(encoding="utf-8"))

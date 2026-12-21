@@ -857,6 +857,9 @@ def commande_fusion(options) -> int:
     if any(mo.SOURCE in b for b in bilans):
         consolide[mo.SOURCE] = mcx.fusionner_entetes([b[mo.SOURCE] for b in bilans if mo.SOURCE in b])
     consolide.update(mcx.marques_partielles(modeles))
+    avertissements = sorted({a for b in bilans for a in b.get("avertissements", [])})
+    if avertissements:  # clé absente si aucun bilan n'en porte (fixtures inchangées)
+        consolide["avertissements"] = avertissements
     if all("detail" in b for b in bilans):
         config = bd.charger_config(getattr(options, "config", None))
         consolide["detail"] = bd.fusionner([b["detail"] for b in bilans], config, consolide["mix"], consolide["methode"])

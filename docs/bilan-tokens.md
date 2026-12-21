@@ -97,7 +97,7 @@ Limites du classement :
 
 ## Limites
 
-- Rétention : Claude Code supprime par défaut les transcriptions de plus de 30 jours (`cleanupPeriodDays`). Un bilan dont la période commence avant cette limite est partiel : le script l'écrit sur stderr et ajoute `"avertissements": ["periode_avant_horizon"]` au JSON (clé absente sinon ; la page HTML ne change pas). `/cost-kit-install` propose de relever le délai à 180 jours.
+- Rétention : Claude Code supprime par défaut les transcriptions de plus de 30 jours (`cleanupPeriodDays`). Un bilan dont la période commence avant cette limite est partiel : le script l'écrit sur stderr et ajoute `"avertissements": ["periode_avant_horizon"]` au JSON (clé absente sinon ; `--fusionner` reporte ceux des bilans fusionnés ; la page HTML ne change pas). `/cost-kit-install` propose de relever le délai à 180 jours.
 - Transcriptions locales uniquement : un PC sans Claude Code dessus n'y figure pas.
 - Le coût est un équivalent au tarif public de l'API, pas la facture d'un abonnement.
 - Impact environnemental : `--methode impactia` (défaut, expérimental, PR EcoLogits #259 non fusionnée) compte l'input, la lecture du cache de 0 (borne basse) au prefill complet (borne haute) ; `--methode ecologits` ne compte que les tokens de **sortie** (borne basse). La méthode est écrite dans le JSON (`methode`) et dans la page ; `--fusionner` refuse des bilans de méthodes différentes (un bilan sans `methode`, d'avant 0.9.0, compte comme `ecologits`). Voir [impact-input-impactia.md](impact-input-impactia.md).

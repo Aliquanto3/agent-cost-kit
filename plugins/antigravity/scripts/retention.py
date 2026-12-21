@@ -7,8 +7,8 @@ en perdent le début sans rien dire.
 API :
 
 ``periode(claude_dir) -> (jours, source)``
-    Lit ``cleanupPeriodDays`` dans ``<claude_dir>/settings.json``. Entier >= 1 (booléen exclu) :
-    ``(n, "reglage")``. Clé ou fichier absent : ``(30, "defaut")``. Toute autre valeur, ou un fichier
+    Lit ``cleanupPeriodDays`` dans ``<claude_dir>/settings.json``. Entier >= 1 (booléen exclu ; ``365.0``
+    compte comme ``365``, JSON ne distingue pas les deux pour Claude Code) : ``(n, "reglage")``. Clé ou fichier absent : ``(30, "defaut")``. Toute autre valeur, ou un fichier
     illisible : ``(30, "invalide")``.
 ``horizon(jours, maintenant) -> date``
     Date la plus ancienne encore conservée (``maintenant`` : ``date`` ou ``datetime``).
@@ -37,10 +37,17 @@ def periode(claude_dir: Path) -> tuple[int, str]:
         return DEFAUT, "invalide"
     if "cleanupPeriodDays" not in reglages:
         return DEFAUT, "defaut"
-    valeur = reglages["cleanupPeriodDays"]
-    if isinstance(valeur, int) and not isinstance(valeur, bool) and valeur >= 1:
-        return valeur, "reglage"
-    return DEFAUT, "invalide"
+    jours = jours_valides(reglages["cleanupPeriodDays"])
+    return (jours, "reglage") if jours is not None else (DEFAUT, "invalide")
+
+
+def jours_valides(valeur) -> int | None:
+    """Nombre de jours si ``valeur`` est un entier >= 1 (``365.0`` admis, booléen exclu), sinon ``None``."""
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return None
+    if isinstance(valeur, float) and not valeur.is_integer():
+        return None
+    return int(valeur) if valeur >= 1 else None
 
 
 def horizon(jours: int, maintenant: date | datetime) -> date:

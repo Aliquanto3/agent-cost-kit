@@ -92,3 +92,20 @@ def test_taille_lisible():
     assert ig.taille_lisible(1023) == "1023 o"
     assert ig.taille_lisible(1536) == "1,5 Ko"
     assert ig.taille_lisible(5 * 1024**2) == "5,0 Mo"
+
+
+@pytest.mark.parametrize("valeur", [365.0, "365", 365.5, "400"])
+def test_valeur_haute_mal_typee_jamais_baissee(tmp_path, executer, valeur):
+    """Le kit ne baisse jamais ce réglage, même écrit en flottant ou en chaîne."""
+    ecrire(tmp_path, {"cleanupPeriodDays": valeur})
+    apercu = executer("--appliquer")
+    assert "-> 180" not in apercu
+    assert lire(tmp_path)["cleanupPeriodDays"] == valeur
+    if valeur != 365.0:  # 365.0 vaut 365 pour Claude Code : rien à dire
+        assert "laissé tel quel, à corriger à la main (entier, au moins 180)." in apercu
+
+
+def test_flottant_entier_plus_bas_releve(tmp_path, executer):
+    ecrire(tmp_path, {"cleanupPeriodDays": 90.0})
+    assert "Attention : cleanupPeriodDays : relève de 90 à 180 jours." in executer("--appliquer")
+    assert lire(tmp_path)["cleanupPeriodDays"] == 180

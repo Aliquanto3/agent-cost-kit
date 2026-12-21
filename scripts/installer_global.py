@@ -60,20 +60,37 @@ def relever_retention(reglages: dict) -> tuple[list[str], list[str]]:
     """Propose `cleanupPeriodDays` = 180 (en place) si la clé manque ou est plus basse ; ne baisse jamais."""
     cible = retention.CIBLE
     actuel = reglages.get("cleanupPeriodDays")
-    valide = isinstance(actuel, int) and not isinstance(actuel, bool) and actuel >= 1
-    if valide and actuel >= cible:
+    jours = retention.jours_valides(actuel)
+    valide = jours is not None
+    if valide and jours >= cible:
         return [], []
+    if not valide and "cleanupPeriodDays" in reglages and _nombre(actuel) >= cible:
+        # Illisible pour Claude Code (« 365 », 365.5) mais l'intention est un délai plus long : jamais de baisse.
+        message = (f"cleanupPeriodDays = {actuel!r} est invalide (entier >= 1 attendu) : laissé tel quel, "
+                   f"à corriger à la main (entier, au moins {cible}).")
+        return [], [message]
     if "cleanupPeriodDays" not in reglages:
         ligne = f"cleanupPeriodDays : absent (défaut {retention.DEFAUT} jours) -> {cible}"
         messages = []
     elif valide:
         ligne = f"cleanupPeriodDays : {actuel!r} -> {cible}"
-        messages = [f"cleanupPeriodDays : relève de {actuel} à {cible} jours."]
+        messages = [f"cleanupPeriodDays : relève de {jours} à {cible} jours."]
     else:
         ligne = f"cleanupPeriodDays : {actuel!r} -> {cible}"
         messages = [f"cleanupPeriodDays = {actuel!r} est invalide (entier >= 1 attendu) : remplacé par {cible} jours."]
     reglages["cleanupPeriodDays"] = cible
     return [ligne], messages
+
+
+def _nombre(valeur) -> float:
+    """Valeur numérique de ``valeur`` (nombre ou chaîne de chiffres), ``-inf`` si illisible."""
+    if isinstance(valeur, bool):
+        return float("-inf")
+    try:
+        nombre = float(valeur)
+    except (TypeError, ValueError):
+        return float("-inf")
+    return nombre if nombre == nombre else float("-inf")  # NaN : illisible
 
 
 def taille_lisible(octets: int) -> str:
