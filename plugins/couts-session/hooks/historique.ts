@@ -128,3 +128,39 @@ export function fusionner(c: Cumul, h: Historique): Cumul {
     reprise: { jusqua: h.jusqua, ...(h.partielle ? { partielle: true } : {}) },
   }
 }
+
+/**
+ * Durée de vie du cache selon la dernière réponse de la session principale de la transcription (même
+ * lecture que `analyser` : un appel par `message.id`, usage dont `output_tokens` est le plus grand, sans
+ * sidechain, ni `<synthetic>`) : `1h` si `ephemeral_1h_input_tokens > 0`, `5m` si `ephemeral_5m_input_tokens > 0`,
+ * sinon `undefined` (la réponse n'a rien écrit : l'appelant garde la dernière durée connue).
+ */
+export function ttlCache(texte: string): '5m' | '1h' | undefined {
+  const appels = new Map<string, Usage>()
+  for (const ligne of texte.split('\n')) {
+    if (!ligne.trim()) continue
+    let entree: any
+    try {
+      entree = JSON.parse(ligne)
+    } catch {
+      continue
+    }
+    const message = entree?.message
+    if (!message || message.role !== 'assistant' || typeof message.id !== 'string' || !message.id) continue
+    if (entree.isSidechain === true) continue
+    const modele = String(message.model ?? '')
+    if (!modele || modele === '<synthetic>') continue
+    const usage: Usage = message.usage ?? {}
+    const avant = appels.get(message.id)
+    // Une réponse relue plus loin reprend sa place d'ordre : la dernière ligne d'un id le range en dernier.
+    if (!avant || nombre(usage.output_tokens) >= nombre(avant.output_tokens)) {
+      appels.delete(message.id)
+      appels.set(message.id, usage)
+    }
+  }
+  const derniere = [...appels.values()].pop()
+  const creation = derniere?.cache_creation as Record<string, unknown> | undefined
+  if (nombre(creation?.ephemeral_1h_input_tokens) > 0) return '1h'
+  if (nombre(creation?.ephemeral_5m_input_tokens) > 0) return '5m'
+  return undefined
+}

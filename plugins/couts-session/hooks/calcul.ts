@@ -180,3 +180,37 @@ export function carbone(f: Fourchette): string {
 export function nomCourt(modele: string): string {
   return modele.replace(/^claude-/, '').replace(/\[.*\]$/, '').replace(/-\d{8}$/, '')
 }
+
+/** Durée de vie du cache de la session principale : 5 min (défaut) ou 1 h. */
+export type Ttl = '5m' | '1h'
+
+/** Le cache de la session principale : départ = dernier `turn.complete` principal ; `suppose` : durée non lue. */
+export type CacheEtat = { depart: number; ttl: Ttl; suppose: boolean; modele: string }
+
+export const TTL_MS: Record<Ttl, number> = { '5m': 5 * 60_000, '1h': 60 * 60_000 }
+/** Un cache expiré se montre « froid » pendant ce délai, puis plus rien jusqu'au tour suivant. */
+export const FROID_MS = 30 * 60_000
+/** Au niveau 0, le compte à rebours n'apparaît que sous ce reste. */
+export const SEUIL_CACHE_MS: Record<Ttl, number> = { '5m': 2 * 60_000, '1h': 10 * 60_000 }
+
+/** Où en est le cache à `instant` : reste (ms, > 0 vivant), ou froid ; `undefined` s'il n'y a plus rien à montrer. */
+export function compteCache(c: CacheEtat | undefined, instant: number): { froid: boolean; resteMs: number } | undefined {
+  // Heure antérieure au départ (horloge en repli) : rien à dire plutôt qu'un reste plus long que la durée de vie.
+  if (!c || instant < c.depart) return undefined
+  const reste = c.depart + TTL_MS[c.ttl] - instant
+  if (reste > 0) return { froid: false, resteMs: reste }
+  return -reste < FROID_MS ? { froid: true, resteMs: 0 } : undefined
+}
+
+/** `N min` (minute supérieure) ou `< 1 min` sous 60 s. */
+export function minutesCache(resteMs: number): string {
+  return resteMs < 60_000 ? '< 1 min' : `${Math.ceil(resteMs / 60_000)} min`
+}
+
+/** Surcoût (dollars) d'une relance après expiration : contexte × (prix d'écriture du TTL − prix de lecture). Hors tarif : `undefined`. */
+export function surcoutCache(modele: string, tokensContexte: number | undefined, ttl: Ttl): number | undefined {
+  const f = tarif(modele)
+  if (!f || tokensContexte === undefined || !Number.isFinite(tokensContexte)) return undefined
+  const ecriture = f.ecriture_cache ?? PRIX.ecriture_cache
+  return (tokensContexte * (ecriture[ttl] * f.entree - f.lecture)) / 1e6
+}

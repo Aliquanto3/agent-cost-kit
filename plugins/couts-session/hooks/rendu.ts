@@ -1,5 +1,6 @@
 import type { Cumul, Limite, Niveau } from '../types'
-import { bilan, carbone, cout, dollars, impact, METHODE, nomCourt, tokens, VIDE } from './calcul'
+import { bilan, carbone, compteCache, cout, dollars, impact, METHODE, minutesCache, nomCourt, SEUIL_CACHE_MS, surcoutCache, tokens, VIDE } from './calcul'
+import type { CacheEtat } from './calcul'
 import { TARIFS } from './tarifs'
 
 /** Ce que la bande sait du contexte au niveau 2 (estimation locale, `breakdown: 'summary'`). */
@@ -23,6 +24,10 @@ export type Entree = {
   /** Décalage horaire (minutes, `getTimezoneOffset()`) ; absent : celui du poste à chaque instant. */
   decalage?: Decalage
   contexte?: Contexte
+  /** Le cache de la session principale (départ, durée de vie, modèle) : une ligne « Cache principal » aux niveaux 1 et 2. */
+  cache?: CacheEtat
+  /** Tokens de contexte de la dernière réponse principale (`usage.context.tokens`), pour le surcoût d'une relance. */
+  tokensContexte?: number
   /** L'heure du dernier rafraîchissement (ms), pour les durées des sous-agents en cours. */
   maintenant?: number
 }
@@ -44,6 +49,25 @@ export function lireLimites(brut: readonly { kind: string; percentUsed: number; 
     sortie.push({ genre: l.kind, pct: l.percentUsed, ...(Number.isFinite(t) ? { remise: t } : {}) })
   }
   return sortie
+}
+
+/** Niveau 0 : `❄ cache 2 min` sous le seuil (2 min en TTL 5 min, 10 min en TTL 1 h), `❄ cache froid` après l'expiration ; vide sinon. */
+export function cacheNiveau0(c: CacheEtat | undefined, instant: number): string {
+  const etat = compteCache(c, instant)
+  if (!c || !etat) return ''
+  if (etat.froid) return '❄ cache froid'
+  return etat.resteMs < SEUIL_CACHE_MS[c.ttl] ? `❄ cache ${minutesCache(etat.resteMs)}` : ''
+}
+
+/** Niveaux 1 et 2 : `Cache principal : expire dans 3 min (TTL 5 min) · relancer après coûtera ≈ +0,72 $` (pas de montant sans tarif). */
+export function ligneCache(c: CacheEtat | undefined, instant: number, tokensContexte: number | undefined): string[] {
+  const etat = compteCache(c, instant)
+  if (!c || !etat) return []
+  const ttl = `TTL ${c.ttl === '1h' ? '1 h' : '5 min'}${c.suppose ? ', supposé' : ''}`
+  const surcout = surcoutCache(c.modele, tokensContexte, c.ttl)
+  const prix = surcout === undefined ? '' : ` ≈ +${dollars(surcout)}`
+  if (etat.froid) return [`Cache principal : froid (${ttl})${prix ? ` · la prochaine requête coûtera${prix}` : ''}`]
+  return [`Cache principal : expire dans ${minutesCache(etat.resteMs)} (${ttl})${prix ? ` · relancer après coûtera${prix}` : ''}`]
 }
 
 export const libelleLimite = (genre: string) => LIBELLE[genre] ?? genre
@@ -326,6 +350,7 @@ export function corps(entree: Entree): string[] {
   const ctx = niveau === 2 ? contexte(entree.contexte, largeur) : []
   const q = quotas(entree.limites ?? [], entree.instant ?? 0, entree.decalage ?? decalagePoste)
   const ligneQuotas = q.length > 0 ? [couper(`Quotas (officiels) : ${q.join(' · ')}`, largeur)] : []
-  const place = lignesMax - 1 - modeles.length - ligneQuotas.length - basDePage.length - ctx.length
-  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...ligneQuotas, ...basDePage, ...ctx]
+  const ligneDuCache = ligneCache(entree.cache, entree.instant ?? 0, entree.tokensContexte).map(l => couper(l, largeur))
+  const place = lignesMax - 1 - modeles.length - ligneDuCache.length - ligneQuotas.length - basDePage.length - ctx.length
+  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...ligneDuCache, ...ligneQuotas, ...basDePage, ...ctx]
 }
