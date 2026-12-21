@@ -20,7 +20,7 @@ const BREAKDOWN = {
   percentage: 25,
 } as unknown as SessionContextBreakdown
 
-type Monde = { sessionId: string; startedAt: number; breakdowns: number; fulls: number; panne?: boolean }
+type Monde = { sessionId: string; startedAt: number; breakdowns: number; fulls: number; panne?: boolean; rateLimits?: unknown[]; sansLimites?: boolean }
 
 /** Le moteur sous le plugin : session, usage, agents, fin de tour, store en mémoire (lisible). */
 function monde(on: On, store: Record<string, unknown> = {}, bande = true): Monde {
@@ -41,10 +41,10 @@ function monde(on: On, store: Record<string, unknown> = {}, bande = true): Monde
       value: {
         startedAt: m.startedAt,
         context: { window: 200000, tokens: 50000, percent: 25, breakdown: e.breakdown ? BREAKDOWN : undefined },
-        rateLimits: [],
+        ...(m.sansLimites ? {} : { rateLimits: m.rateLimits ?? [] }),
         cost: { usd: 1.5 },
       },
-    }
+    } as never
   })
   on('agent.list', () => ({ value: [] }))
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'A1' }))
@@ -186,7 +186,7 @@ describe('bande', () => {
       expect(lignes.some(l => l.startsWith('opus-5-5'))).toBe(true)
       expect(lignes.some(l => l.startsWith('· reviewer · ') && l.endsWith('sonnet-5-5 « Relit la story »'))).toBe(true)
       expect(lignes.some(l => l.includes('ImpactIA') && l.includes('entrée comptée'))).toBe(true)
-      expect(lignes.some(l => l.includes('/cost du moteur : 1,50 $'))).toBe(true)
+      expect(lignes.some(l => l.includes('moteur : 1,50 $ (officiel)'))).toBe(true)
       expect(lignes.some(l => l.includes('🔍') && l.includes('/agent-cost-kit:mesurer-couts --session S1'))).toBe(true)
       expect(lignes.some(l => l.includes('Contexte'))).toBe(false)
       expect(m.breakdowns).toBe(0)
@@ -233,6 +233,65 @@ describe('bande', () => {
       viewport: { ...plein, isFullscreen: false },
     })
     expect(JSON.stringify(await ui.find({ key: 'niveau' }))).toContain('(touche 1)')
+  })
+
+  describe('quotas', () => {
+    const montage = (largeur = 160) => ({ plugin: PLUGIN, surface: 'terminal' as const, component: 'AbovePrompt' as const, props: props(largeur), viewport: plein })
+
+    test('niveau 0 : seven_day à 82 % s’insère après le coût', async ($, on) => {
+      const m = monde(on)
+      m.rateLimits = [{ kind: 'five_hour', percentUsed: 12 }, { kind: 'seven_day', percentUsed: 82 }]
+      await $.turn.complete(tour('claude-opus-5-5', 2000))
+      const ligne = JSON.stringify(await (await $.ui.mount(montage())).find({ key: 'niveau' }))
+      expect(ligne).toMatch(/💰 ≈ [^·]+ · ⏱ 7 j 82 % · 📖 /)
+      expect(ligne).not.toContain('5 h')
+    })
+
+    test('niveau 0 : seven_day à 41 % ou à 69,6 % : pas de ⏱', async ($, on) => {
+      const m = monde(on)
+      await $.turn.complete(tour('claude-opus-5-5', 2000))
+      for (const pct of [41, 69.6]) {
+        m.rateLimits = [{ kind: 'seven_day', percentUsed: pct }]
+        expect(JSON.stringify(await (await $.ui.mount(montage())).find({ key: 'niveau' }))).not.toContain('⏱')
+      }
+    })
+
+    test('niveau 0 : étroit, le ⏱ tombe avant le coût', async ($, on) => {
+      const m = monde(on)
+      m.rateLimits = [{ kind: 'seven_day', percentUsed: 82 }]
+      await $.turn.complete(tour('claude-opus-5-5', 2000))
+      const ligne = JSON.stringify(await (await $.ui.mount(montage(80))).find({ key: 'niveau' }))
+      expect(ligne).not.toContain('⏱')
+      expect(ligne).toContain('💰 ≈ ')
+    })
+
+    test('niveau 1 : ligne « Quotas (officiels) » et pied qui nomme le total du moteur', async ($, on) => {
+      const m = monde(on)
+      m.rateLimits = [
+        { kind: 'seven_day', percentUsed: 41.4, resetsAt: '2000-01-01T00:00:00Z' },
+        { kind: 'five_hour', percentUsed: 63 },
+      ]
+      await $.turn.complete(tour('claude-opus-5-5', 2000))
+      const ui = await $.ui.mount(montage())
+      await ui.press({ key: 'niveau' })
+      const lignes = await texte(ui)
+      const q = lignes.find(l => l.startsWith('Quotas (officiels)'))
+      expect(q).toMatch(/^Quotas \(officiels\) : 5 h 63 % · 7 j 41 % → /)
+      expect(lignes.some(l => l.startsWith('💰 ≈ recalculé par le kit (tarifs publics, sous-agents compris) · moteur : 1,50 $ (officiel)'))).toBe(true)
+    })
+
+    test('rateLimits vide ou absent : ni ⏱ ni ligne Quotas, à tous les niveaux', async ($, on) => {
+      const m = monde(on)
+      await $.turn.complete(tour('claude-opus-5-5', 2000))
+      for (const sans of [false, true]) {
+        m.sansLimites = sans
+        const ui = await $.ui.mount(montage())
+        if (!sans) await ui.press({ key: 'niveau' })
+        expect((await texte(ui)).length).toBeGreaterThan(0)
+        expect((await texte(ui)).some(l => l.includes('Quotas') || l.includes('⏱'))).toBe(false)
+        expect(JSON.stringify(await ui.find({ key: 'niveau' }))).not.toContain('⏱')
+      }
+    })
   })
 
   test('usage en échec : la bande reste, sans 🧠', async ($, on) => {

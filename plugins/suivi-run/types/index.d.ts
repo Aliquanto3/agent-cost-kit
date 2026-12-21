@@ -40,4 +40,7 @@ export type SousAgent = { type: string; modele?: string; debut: number; story?: 
 export type Operation = { genre: 'CI' | 'fusion'; debut: number }
 
 /** Ce que la session dit d'elle-même, lu au rendu (gratuit). */
-export type Usage = { contexte?: number; limite5h?: number; cout?: number }
+export type Usage = { contexte?: number; limites?: Limite[]; cout?: number }
+
+/** Une fenêtre de quota du moteur. `remise` : heure de remise à zéro (ms depuis l'époque), absente si `resetsAt` manque ou est illisible. */
+export type Limite = { genre: string; pct: number; remise?: number }

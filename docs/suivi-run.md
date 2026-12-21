@@ -39,8 +39,19 @@ Epics
 Orchestrateur
 🤖 dev-story · sonnet-5-5 · 12 min · story 2.4
 ⏳ CI attendue depuis 3 min
-🧠 contexte 42 % · ⏱ 5 h : 63 % · 💰 1,50 $
+🧠 contexte 42 % · ⏱ 5 h 63 % → 14:20 · 7 j 41 % → mar. 09:00 · 💰 1,50 $ (moteur)
 ```
+
+Les quotas viennent du moteur : `5 h`, `7 j` et `plafond` (plafond de dépense d'une passerelle Claude, qui peut dépasser 100 %), chacun avec son heure de remise à zéro (`→ 14:20` le même jour, `→ mar. 09:00` sous 7 jours, `→ 28/12` au-delà ; pas de flèche si le moteur ne la donne pas). Le pourcentage est arrondi à l'unité inférieure. Rien n'est affiché hors abonnement (clé d'API, Bedrock, Vertex) ni avant la première réponse.
+
+Officiel ou recalculé :
+
+| Chiffre | Origine |
+|---|---|
+| 🧠 contexte | officiel (moteur) |
+| ⏱ quotas et heure de remise | officiel (moteur) |
+| 💰 (moteur) | officiel : le `cost.usd` du moteur |
+| 💰 ≈, 📖, 🪶, 🌱 (dans `couts-session`) | recalculés par le kit, 🌱 estimé |
 
 Quand une action vous attend (story bloquée, attente humaine, décision), une ligne s'ajoute au-dessus du prompt :
 

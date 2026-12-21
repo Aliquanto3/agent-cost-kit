@@ -1,4 +1,4 @@
-import type { Cumul, Niveau } from '../types'
+import type { Cumul, Limite, Niveau } from '../types'
 import { bilan, carbone, cout, dollars, impact, METHODE, nomCourt, tokens, VIDE } from './calcul'
 import { TARIFS } from './tarifs'
 
@@ -16,9 +16,71 @@ export type Entree = {
   largeur: number
   lignesMax: number
   coutMoteur?: number
+  /** Les quotas du moteur (vides hors abonnement) : une ligne « Quotas (officiels) » aux niveaux 1 et 2. */
+  limites?: Limite[]
+  /** L'heure courante (ms) pour les heures de remise des quotas. */
+  instant?: number
+  /** `getTimezoneOffset()` du poste (minutes) ; absent : celui de l'environnement. */
+  decalage?: number
   contexte?: Contexte
   /** L'heure du dernier rafraîchissement (ms), pour les durées des sous-agents en cours. */
   maintenant?: number
+}
+
+
+const RANG: Record<string, number> = { five_hour: 0, seven_day: 1, spend_limit: 2 }
+const LIBELLE: Record<string, string> = { five_hour: '5 h', seven_day: '7 j', spend_limit: 'plafond' }
+const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']
+const SEPT_JOURS = 7 * 24 * 3_600_000
+
+/** Convertit `rateLimits` de `$.session.usage()` (champ absent ou entrée illisible : ignoré). */
+export function lireLimites(brut: readonly { kind: string; percentUsed: number; resetsAt?: string }[] | undefined): Limite[] {
+  const sortie: Limite[] = []
+  for (const l of brut ?? []) {
+    if (!l || typeof l.percentUsed !== 'number' || !Number.isFinite(l.percentUsed)) continue
+    const t = typeof l.resetsAt === 'string' ? Date.parse(l.resetsAt) : NaN
+    sortie.push({ genre: l.kind, pct: l.percentUsed, ...(Number.isFinite(t) ? { remise: t } : {}) })
+  }
+  return sortie
+}
+
+export const libelleLimite = (genre: string) => LIBELLE[genre] ?? genre
+
+/** Pourcentage affiché : arrondi à l'unité inférieure (69,6 s'affiche 69), pour ne jamais contredire un seuil. */
+export const pctAffiche = (pct: number) => Math.floor(pct)
+
+const deux = (n: number) => String(n).padStart(2, '0')
+
+/** Heure de remise : `14:20` le même jour, `mar. 09:00` sous 7 × 24 h, `22/12` au-delà. `decalageMinutes` : `getTimezoneOffset()`. */
+function remise(t: number, maintenant: number, decalageMinutes: number): string {
+  const loc = new Date(t - decalageMinutes * 60_000)
+  const auj = new Date(maintenant - decalageMinutes * 60_000)
+  const hhmm = `${deux(loc.getUTCHours())}:${deux(loc.getUTCMinutes())}`
+  if (loc.toISOString().slice(0, 10) === auj.toISOString().slice(0, 10)) return hhmm
+  if (t - maintenant < SEPT_JOURS) return `${JOURS[loc.getUTCDay()]} ${hhmm}`
+  return `${deux(loc.getUTCDate())}/${deux(loc.getUTCMonth() + 1)}`
+}
+
+/**
+ * Les quotas, un texte par fenêtre : `5 h 63 % → 14:20`. Ordre : 5 h, 7 j, plafond, puis les autres.
+ * Aucune flèche sans heure de remise. Pure : l'heure et le décalage horaire sont des paramètres.
+ */
+export function quotas(limites: readonly Limite[], maintenant: number, decalageMinutes: number): string[] {
+  return limites
+    .map((l, i) => ({ l, i }))
+    .sort((a, b) => (RANG[a.l.genre] ?? 9) - (RANG[b.l.genre] ?? 9) || a.i - b.i)
+    .map(({ l }) => {
+      const base = `${libelleLimite(l.genre)} ${pctAffiche(l.pct)} %`
+      return l.remise === undefined ? base : `${base} → ${remise(l.remise, maintenant, decalageMinutes)}`
+    })
+}
+/** Seuil (%) à partir duquel une fenêtre de quota s'affiche au niveau 0. Repris par l'alerte de 3.2. */
+export const SEUIL_VIGILANCE = 70
+
+/** Niveau 0 : `⏱ 7 j 82 %` pour les fenêtres à 70 % ou plus (valeur brute), sans heure de remise. Vide sinon. */
+export function vigilance(limites: readonly Limite[] | undefined): string {
+  const hautes = quotas((limites ?? []).filter(l => l.pct >= SEUIL_VIGILANCE).map(l => ({ genre: l.genre, pct: l.pct })), 0, 0)
+  return hautes.length > 0 ? `⏱ ${hautes.join(' · ')}` : ''
 }
 
 /** Emoji du plan de base à présentation emoji (Emoji_Presentation=Yes) : les terminaux les dessinent sur deux colonnes. */
@@ -70,13 +132,14 @@ export const EMOJI = { cout: '💰', lus: '📖', ecrits: '🪶', impact: '🌱'
  * sous-agents), 🪶 écrit (sortie), 🧠 contexte de la dernière réponse de la session principale, carbone.
  * `ctx` absent (pas encore de réponse, ou juste après /compact) : pas de 🧠. `libelles` faux : « 📖 17 M · 🪶 62 k ».
  */
-export function resume(cumul: Cumul | null, ctx?: number, opts: { contexte?: boolean; libelles?: boolean } = {}): string {
-  const { contexte: avecCtx = true, libelles = true } = opts
+export function resume(cumul: Cumul | null, ctx?: number, opts: { contexte?: boolean; libelles?: boolean; quota?: string } = {}): string {
+  const { contexte: avecCtx = true, libelles = true, quota = '' } = opts
   const b = bilan(cumul?.modeles ?? {})
   // Historique partiel (fichier trop gros sauté) : le coût est un minimum, « ≥ » remplace « ≈ ».
   const prix = `${cumul?.reprise?.partielle ? '≥' : '≈'} ${dollars(b.usd)}${b.horsTable ? '+?' : ''}`
   const parts = [
     `${EMOJI.cout} ${prix}`,
+    ...(quota ? [quota] : []),
     `${EMOJI.lus} ${tokens(b.lus)}${libelles ? ' lus' : ''}`,
     `${EMOJI.ecrits} ${tokens(b.ecrits)}${libelles ? ' écrits' : ''}`,
   ]
@@ -98,14 +161,16 @@ export function duree(ms: number): string {
 /**
  * Ligne de tête repliée : le résumé, la mention `· ⏳ N en cours` quand des sous-agents tournent,
  * puis la flèche. Trop large, on coupe dans cet ordre : la mention entière, le 🧠, les libellés
- * « lus / écrits » ; le coût et le carbone restent, la ligne se coupe en dernier recours.
+ * ⏱ (`quota`), le 🧠, les libellés « lus / écrits » ; le coût et le carbone restent, la ligne se coupe en dernier recours.
  */
-export function tete(cumul: Cumul | null, fleche: string, dispo: number, ctx?: number): string {
+export function tete(cumul: Cumul | null, fleche: string, dispo: number, ctx?: number, quota = ''): string {
   const n = Object.keys(cumul?.enCours ?? {}).length
   const mention = n > 0 ? ` · ${EMOJI.enCours} ${n} en cours` : ''
   const variantes: string[] = []
-  if (mention) variantes.push(`${resume(cumul, ctx)}${mention} ${fleche}`)
-  variantes.push(`${resume(cumul, ctx)} ${fleche}`)
+  if (mention) variantes.push(`${resume(cumul, ctx, { quota })}${mention} ${fleche}`)
+  variantes.push(`${resume(cumul, ctx, { quota })} ${fleche}`)
+  // Plus étroit : le ⏱ tombe avant le 🧠 et le coût (après la mention des sous-agents).
+  if (quota) variantes.push(`${resume(cumul, ctx)} ${fleche}`)
   variantes.push(`${resume(cumul, ctx, { contexte: false })} ${fleche}`)
   const court = `${resume(cumul, ctx, { contexte: false, libelles: false })} ${fleche}`
   variantes.push(court)
@@ -206,7 +271,7 @@ export function pied(coutMoteur: number | undefined, largeur: number, sessionId?
   const etroit = largeur < 72
   const mix = TARIFS.ecologits.mix_par_defaut
   const moteur =
-    coutMoteur === undefined ? '' : etroit ? ` · /cost ${dollars(coutMoteur)}` : ` · /cost du moteur : ${dollars(coutMoteur)}`
+    coutMoteur === undefined ? '' : ` · moteur : ${dollars(coutMoteur)} (officiel)`
   const methode =
     METHODE === 'impactia'
       ? etroit
@@ -218,12 +283,12 @@ export function pied(coutMoteur: number | undefined, largeur: number, sessionId?
   const lignes = etroit
     ? [
         methode,
-        `${EMOJI.cout} Prix API, cache 5 min / 1 h${moteur}`,
+        `${EMOJI.cout} ≈ recalculé, cache 5 min / 1 h${moteur}`,
         `${EMOJI.analyse} ${analyse(sessionId)}`,
       ]
     : [
         methode,
-        `${EMOJI.cout} Coût : prix API, écriture du cache au tarif 5 min ou 1 h${moteur}`,
+        `${EMOJI.cout} ≈ recalculé par le kit (tarifs publics, sous-agents compris)${moteur}`,
         `${EMOJI.analyse} Analyse complète et pistes d’optimisation : ${analyse(sessionId)} (plugin agent-cost-kit)`,
       ]
   return lignes.map(l => couper(l, largeur))
@@ -245,6 +310,8 @@ export function corps(entree: Entree): string[] {
   const modeles = parModele(cumul, largeur)
   const basDePage = pied(entree.coutMoteur, largeur, cumul?.sessionId)
   const ctx = niveau === 2 ? contexte(entree.contexte, largeur) : []
-  const place = lignesMax - 1 - modeles.length - basDePage.length - ctx.length
-  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...basDePage, ...ctx]
+  const q = quotas(entree.limites ?? [], entree.instant ?? 0, entree.decalage ?? new Date(entree.instant ?? 0).getTimezoneOffset())
+  const ligneQuotas = q.length > 0 ? [couper(`Quotas (officiels) : ${q.join(' · ')}`, largeur)] : []
+  const place = lignesMax - 1 - modeles.length - ligneQuotas.length - basDePage.length - ctx.length
+  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...ligneQuotas, ...basDePage, ...ctx]
 }

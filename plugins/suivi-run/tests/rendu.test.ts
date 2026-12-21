@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { alertes, cleGardees, colonnes, envelopper, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete, worktreesEtat } from '../hooks/rendu'
+import { alertes, cleGardees, colonnes, envelopper, idStory, ligneAgir, lireLimites, lireSynthese, panneau, quotas, scriptInstalle, tete, worktreesEtat } from '../hooks/rendu'
 import { SYNTHESE } from './donnees'
 
 describe('rendu', () => {
@@ -75,12 +75,83 @@ describe('rendu', () => {
     expect(colonnes(etroit)).toBeLessThanOrEqual(30)
   })
 
+  const MAINTENANT = Date.parse('2026-12-21T10:00:00+01:00')
+  const heure = (iso: string) => Date.parse(iso)
+
+  test('quotas : 5 h et 7 j avec heure de remise (lundi 10:00, décalage -60)', () => {
+    const l = lireLimites([
+      { kind: 'five_hour', percentUsed: 63, resetsAt: '2026-12-21T14:20:00+01:00' },
+      { kind: 'seven_day', percentUsed: 41.4, resetsAt: '2026-12-22T09:00:00+01:00' },
+    ])
+    expect(quotas(l, MAINTENANT, -60)).toEqual(['5 h 63 % → 14:20', '7 j 41 % → mar. 09:00'])
+  })
+
+  test('quotas : nom du jour sous 7 j, jj/mm à 7 j exactement', () => {
+    const lim = (iso: string) => [{ genre: 'seven_day', pct: 10, remise: heure(iso) }]
+    expect(quotas(lim('2026-12-28T09:00:00+01:00'), MAINTENANT, -60)).toEqual(['7 j 10 % → lun. 09:00'])
+    expect(quotas(lim('2026-12-28T09:59:00+01:00'), MAINTENANT, -60)).toEqual(['7 j 10 % → lun. 09:59'])
+    expect(quotas(lim('2026-12-28T10:00:00+01:00'), MAINTENANT, -60)).toEqual(['7 j 10 % → 28/12'])
+    expect(quotas(lim('2026-12-29T10:00:00+01:00'), MAINTENANT, -60)).toEqual(['7 j 10 % → 29/12'])
+  })
+
+  test('quotas : le décalage change le jour local de la remise', () => {
+    const lim = [{ genre: 'five_hour', pct: 5, remise: heure('2026-12-21T23:30:00Z') }]
+    expect(quotas(lim, MAINTENANT, -60)).toEqual(['5 h 5 % → mar. 00:30'])
+    expect(quotas(lim, MAINTENANT, 0)).toEqual(['5 h 5 % → 23:30'])
+  })
+
+  test('quotas : arrondi inférieur, plafond, genre inconnu, ordre', () => {
+    const l = lireLimites([
+      { kind: 'autre', percentUsed: 12 },
+      { kind: 'spend_limit', percentUsed: 104 },
+      { kind: 'seven_day', percentUsed: 69.6 },
+      { kind: 'five_hour', percentUsed: 0.9 },
+    ])
+    expect(quotas(l, MAINTENANT, -60)).toEqual(['5 h 0 %', '7 j 69 %', 'plafond 104 %', 'autre 12 %'])
+  })
+
+  test('quotas : resetsAt absent ou illisible, entrée invalide : aucune flèche, aucune erreur', () => {
+    const l = lireLimites([
+      { kind: 'five_hour', percentUsed: 63, resetsAt: 'pas une date' },
+      { kind: 'seven_day', percentUsed: 41 },
+      { kind: 'spend_limit', percentUsed: Number.NaN },
+    ])
+    expect(quotas(l, MAINTENANT, -60)).toEqual(['5 h 63 %', '7 j 41 %'])
+    expect(lireLimites(undefined)).toEqual([])
+    expect(quotas([], MAINTENANT, -60)).toEqual([])
+  })
+
+  test('panneau : la ligne Orchestrateur porte les quotas et nomme le coût du moteur', () => {
+    const lignes = panneau({
+      synthese: SYNTHESE,
+      agents: [],
+      operations: [],
+      usage: {
+        contexte: 42.4,
+        limites: lireLimites([
+          { kind: 'five_hour', percentUsed: 63, resetsAt: '2026-12-21T14:20:00+01:00' },
+          { kind: 'seven_day', percentUsed: 41.4, resetsAt: '2026-12-22T09:00:00+01:00' },
+        ]),
+        cout: 1.5,
+      },
+      maintenant: MAINTENANT,
+      decalage: -60,
+      largeur: 100,
+    })
+    expect(lignes.map(l => l.texte)).toContain('🧠 contexte 42 % · ⏱ 5 h 63 % → 14:20 · 7 j 41 % → mar. 09:00 · 💰 1,50 $ (moteur)')
+  })
+
+  test('panneau : sans limites, pas de ⏱', () => {
+    const lignes = panneau({ synthese: SYNTHESE, agents: [], operations: [], usage: { contexte: 42, cout: 1.5 }, maintenant: 0, largeur: 100 })
+    expect(lignes.map(l => l.texte).some(t => t.includes('⏱'))).toBe(false)
+  })
+
   test('panneau : sections, sous-agents, CI, usage, largeur', () => {
     const lignes = panneau({
       synthese: SYNTHESE,
       agents: [{ type: 'dev-story', modele: 'claude-sonnet-5-5', debut: 0, story: '2.4' }],
       operations: [{ genre: 'CI', debut: 60_000 }],
-      usage: { contexte: 42.4, limite5h: 63, cout: 1.5 },
+      usage: { contexte: 42.4, limites: [{ genre: 'five_hour', pct: 63 }], cout: 1.5 },
       maintenant: 750_000,
       largeur: 60,
     })
@@ -103,7 +174,7 @@ describe('rendu', () => {
     expect(hors.map(l => l.texte)).toContain('🔄 — · Hors epic · ███░░░ 50 %')
     expect(textes).toContain('🤖 dev-story · sonnet-5-5 · 12 min · story 2.4')
     expect(textes).toContain('⏳ CI attendue depuis 11 min')
-    expect(textes).toContain('🧠 contexte 42 % · ⏱ 5 h : 63 % · 💰 1,50 $')
+    expect(textes).toContain('🧠 contexte 42 % · ⏱ 5 h 63 % · 💰 1,50 $ (moteur)')
     for (const t of textes) expect(colonnes(t)).toBeLessThanOrEqual(60)
     const vide = panneau({ synthese: null, erreur: 'script en échec : boom', agents: [], operations: [], usage: {}, maintenant: 0, largeur: 60 })
     expect(vide.map(l => l.texte)).toEqual(['⚠ script en échec : boom', 'Orchestrateur', 'aucun sous-agent en cours'])

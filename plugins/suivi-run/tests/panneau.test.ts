@@ -42,6 +42,8 @@ type Monde = {
   /** Racine d'après la recherche git (projet changé pendant la recherche). */
   apresGit?: string
   gits: (readonly string[])[]
+  /** `rateLimits` rendus par `session.usage` ; `'absent'` : le champ manque. Défaut : `five_hour` à 63 %. */
+  limites?: unknown[] | 'absent'
   /** Faux : le moteur garde le panneau ouvert non dessiné (ouverture non demandée sous 144 colonnes). */
   place: boolean
 }
@@ -86,8 +88,13 @@ function monde($: unknown, on: On, init: Partial<Monde> = {}): Monde {
   on('command.register', () => ({ value: { command: 'suivi-run' } }) as never)
   on('session.root', () => ({ value: m.racine }))
   on('session.usage', () => ({
-    value: { startedAt: 0, context: { window: 200000, tokens: 84000, percent: 42 }, rateLimits: [{ kind: 'five_hour', percentUsed: 63 }], cost: { usd: 1.5 } },
-  }))
+    value: {
+      startedAt: 0,
+      context: { window: 200000, tokens: 84000, percent: 42 },
+      ...(m.limites === 'absent' ? {} : { rateLimits: m.limites ?? [{ kind: 'five_hour', percentUsed: 63 }] }),
+      cost: { usd: 1.5 },
+    },
+  }) as never)
   on('agent.list', () => ({ value: m.agents.map(id => agent(id, 'dev-story', 'running')) }))
   on('env.get', (_$, e) => ({ value: m.env[e.name] }))
   // Le moteur rend les chemins au format du système (`C:\…` sous Windows) : on compare la fin.
@@ -172,7 +179,7 @@ describe('panneau et bande', () => {
       const lignes = await textes(pane)
       expect(lignes).toContain('Avancement')
       expect(lignes).toContain('🧪 2.6★ · review finie · 90 %')
-      expect(lignes).toContain('🧠 contexte 42 % · ⏱ 5 h : 63 % · 💰 1,50 $')
+      expect(lignes).toContain('🧠 contexte 42 % · ⏱ 5 h 63 % · 💰 1,50 $ (moteur)')
       // déplié sans action en attente : la bande ne montre rien du mod
       const bande = await $.ui.mount(BANDE(surface))
       expect(await bande.find({ key: 'replie' })).toBeUndefined()
@@ -710,6 +717,39 @@ describe('panneau et bande', () => {
     await horloge.advance(30_000)
     expect(m.lancements).toHaveLength(2)
     expect(await bande.find({ key: 'agir' })).toBeUndefined()
+  })
+
+  test('quotas : 5 h et 7 j avec remise, plafond, dans la section Orchestrateur', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    monde($, on, {
+      limites: [
+        { kind: 'seven_day', percentUsed: 41.4, resetsAt: '2000-01-01T00:00:00Z' },
+        { kind: 'five_hour', percentUsed: 63 },
+        { kind: 'spend_limit', percentUsed: 104 },
+      ],
+    })
+    await demarrer($, horloge)
+    const lignes = await textes(await $.ui.mount(PANE('terminal')))
+    // Largeur étroite : un groupe par ligne, les quotas se replient.
+    const i = lignes.indexOf('🧠 contexte 42 %')
+    expect(i).toBeGreaterThan(0)
+    expect(lignes.slice(i, i + 4).join(' | ')).toMatch(/^🧠 contexte 42 % \| ⏱ 5 h 63 % · 7 j 41 % → \d\d\/\d\d · plafond 104 %( \|.*)? \|.*💰 1,50 \$ \(moteur\)/)
+  })
+
+  test('rateLimits vide : ni ⏱ ni erreur, le contexte et le coût restent', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    monde($, on, { limites: [] })
+    await demarrer($, horloge)
+    const lignes = await textes(await $.ui.mount(PANE('terminal')))
+    expect(lignes).toContain('🧠 contexte 42 % · 💰 1,50 $ (moteur)')
+  })
+
+  test('rateLimits absent du moteur : le contexte et le coût restent', async ($, on) => {
+    const horloge = mock.clock(on, { now: 1_000 })
+    monde($, on, { limites: 'absent' })
+    await demarrer($, horloge)
+    const lignes = await textes(await $.ui.mount(PANE('terminal')))
+    expect(lignes).toContain('🧠 contexte 42 % · 💰 1,50 $ (moteur)')
   })
 
   test('script en code 2 (fichiers du run retirés entre-temps) : pas de run, pas d’erreur', async ($, on) => {
