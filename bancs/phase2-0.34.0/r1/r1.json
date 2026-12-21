@@ -1,0 +1,10 @@
+{
+ "source": "banc 0.33.0, phase 2, grille P2-phase1 (orchestrateur deepseek/high, dev flash/high, avis nano/high, revue large4/high) ; livre.patch = git diff --binary base..HEAD du livré",
+ "cout": "cout_usd_0_33 = cout_role du résultat de la 0.33.0 (session Vibe de chaîne, équivalent API, juges exclus)",
+ "usine-6-12-e1": {"base": "962ff5453a900b4a4180082493318d46fde9e167", "sha_dev": "c130818f41c4c9a2edb12f28488a28b24aa9d692", "sha_livre": "a7559557071f3f8b61ac07d3b0e499411ed91d32", "cout_usd_0_33": 0.2515, "oracles_rc": 0},
+ "usine-6-12-e2": {"base": "962ff5453a900b4a4180082493318d46fde9e167", "sha_dev": "38f64ea84f8bfd37b2d53d28d3cbdc9033fc594c", "sha_livre": "dbcc55f491136e37c9ae7f82ac2054897a43185f", "cout_usd_0_33": 0.8433, "oracles_rc": 0},
+ "usine-6-12-e3": {"base": "962ff5453a900b4a4180082493318d46fde9e167", "sha_dev": "0b0fd941b4c906db5403f9e13fa5a679878216d8", "sha_livre": "e83e31a0be1573faf78f80888f59c80744fa1d8b", "cout_usd_0_33": 0.4663, "oracles_rc": 0},
+ "frugal-9-3-e1": {"base": "7001b3411c9bb636d73d8a8b6cf61cb2200be6e3", "sha_dev": "fb46d5ff4adbf2b4c59af18241414144fe7a7b81", "sha_livre": "cf800f569a927f67e9b5dfbaba7e33e37ea307ae", "cout_usd_0_33": 1.6012, "oracles_rc": 1},
+ "frugal-9-3-e2": {"base": "7001b3411c9bb636d73d8a8b6cf61cb2200be6e3", "sha_dev": "c7486f8ef7e5053bd7c7069894b93870594c7741", "sha_livre": "83842c1f4b4ef539407fc3c08b3bea459cebe210", "cout_usd_0_33": 1.1037, "oracles_rc": 0},
+ "frugal-9-3-e3": {"base": "7001b3411c9bb636d73d8a8b6cf61cb2200be6e3", "sha_dev": "8ce28916173502558b518e8b1c82dfba303266c4", "sha_livre": "da9bb291b0ce270779ecb1f5a2096b24a839b1a6", "cout_usd_0_33": 1.0063, "oracles_rc": 1}
+}

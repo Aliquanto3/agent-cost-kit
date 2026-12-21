@@ -1,0 +1,366 @@
+diff --git a/_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md b/_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md
+new file mode 100644
+index 0000000..ccb1673
+--- /dev/null
++++ b/_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md
+@@ -0,0 +1,86 @@
++---
++title: 'Story 6.12 : [BONUS] Mode LLM local'
++type: 'feature'
++created: '2026-10-13'
++status: 'review'
++baseline_revision: '962ff5453a900b4a4180082493318d46fde9e167'
++context:
++  - '{project-root}/_bmad-output/implementation-artifacts/epic-6-context.md'
++warnings: []
++deferred:
++  - 'relance des suites d evaluation (explication, classification) sur un vrai modèle local, résultats publiés (seconde partie des critères de la Story 6.12 ; nécessite un llama-server b11552 et un GGUF tenant en 8 Go de VRAM)'
++  - 'client openai dédié : le Chat Completions de llama-server est lu par le client Mistral (aucune dépendance ajoutée) ; à remplacer par OpenAIChatModel si un champ propre à llama-server n est pas toléré lors de la relance réelle (low)'
++  - 'URL du serveur local par variable USINE_LLM_LOCAL_URL faute de champ dans ConfigLLM (contrats gelés) ; un champ additif url_serveur serait plus lisible (low)'
++---
++
++<intent-contract>
++
++## Intent
++
++**Problem:** Si la banque refuse tout LLM distant, la couche LLM n'a aucun fournisseur local (Story 6.12 ; FR-37 ; AD-13, AD-20).
++
++**Approach:** `config/llm.yaml` accepte `fournisseur: local` : l'adaptateur existant `FournisseurPydanticAI` vise un `llama-server` (tag b11552, API compatible OpenAI) sans clé, à `http://127.0.0.1:8080` ou `USINE_LLM_LOCAL_URL`. Tout modèle `local:<modele>` a un tarif nul dans le registre. `generer_structure` (outil de sortie seul) et `executer_agent` (outils reçus seuls) ne combinent jamais schéma et outils. Transport simulé dans les tests, aucun `llama-server` requis.
++
++## Boundaries & Constraints
++
++**Always:** aucune clé ni appel réseau pour `local` ; `contrats/` et `ports/` inchangés ; pas de nouvelle dépendance.
++
++**Never:** combiner schéma et outils dans une requête ; lancer les suites d'évaluation sur un vrai modèle dans ce lot.
++
++## I/O & Edge-Case Matrix
++
++| Scenario | Input / State | Expected Output / Behavior | Error Handling |
++|----------|--------------|---------------------------|----------------|
++| Choix local | `fournisseur: local`, clé vide | adaptateur, `version_modele = local:<modele>` | N/A |
++| URL | défaut / `USINE_LLM_LOCAL_URL` / paramètre | requêtes sur `<url>/v1/chat/completions` | N/A |
++| Structure puis Agent | une requête chacun | outil `reponse` seul, puis outils reçus seuls | outil inconnu → `UsineErreur` |
++| Coût | `local:<gguf>` | 0 €, quota local large | `locale:x` → `UsineErreur` (registre) |
++
++</intent-contract>
++
++## Code Map
++
++- `src/usine/adaptateurs/llm/fournisseur.py` -- `local` dans `FOURNISSEURS`, `URL_LOCAL_DEFAUT`, `VARIABLE_URL_LOCAL`, branche de `construire_fournisseur_llm` (paramètre `url_serveur`).
++- `src/usine/adaptateurs/llm/registre.py` -- `LOCAL`, repli de `tarif` pour `local:*`.
++- `config/llm.yaml` -- documentation du fournisseur `local`.
++- `tests/contrat/fournisseur_llm/fabriques.py`, `tests/doublures/transport_llm.py`, `tests/unit/adaptateurs/llm/test_fournisseur.py` -- cas `local` de la suite de contrat et tests dédiés.
++
++## Tasks & Acceptance
++
++- [x] Adaptateur local, tarif nul, configuration documentée.
++- [x] Suite de contrat `FournisseurLLM` paramétrée avec `local` ; tests d'URL, de non-combinaison et de tarif.
++- [ ] Reporté : suites d'évaluation sur un modèle local.
++
++**Acceptance Criteria:**
++- Given `config/llm.yaml` désignant `local`, when la suite de contrat s'exécute sur le faux transport, then elle passe, et aucune requête ne déclare à la fois le schéma de sortie et des outils.
++- Given la CI, when `uv run pytest -q` s'exécute, then aucun réseau n'est utilisé.
++
++## Verification
++
++- `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports && uv run pytest -q` -- expected: tout vert.
++- Report, avec `llama-server` b11552 lancé (`llama-server -m <modele.gguf> --jinja --port 8080`), `fournisseur: local` et `modele` posés dans `config/llm.yaml` :
++  `uv run python -m evals.explication executer --reel` puis `uv run python -m evals.classification executer --reel`, résultats à publier dans `evals/*/resultats` et `historique.jsonl`.
++
++## Revue
++
++### Passe 1 (2026-12-20, SHA revu c130818f41c4c9a2edb12f28488a28b24aa9d692, CI absente)
++
++Base : `main` locale à 962ff545, à jour (0 commit de retard, aucun conflit) ; ce clone n'a aucun remote, donc aucune CI de branche lisible (état absente). Diff 962ff545..HEAD relu en entier : 8 fichiers, aucun dans `src/usine/contrats/`, `src/usine/ports/`, `pyproject.toml` ni `uv.lock` (contrats, ports et dépendances inchangés, vérifié par `git diff`).
++
++Constats de la liste du second avis, repris un par un :
++
++- **Nit (low), réel, corrigé** — `src/usine/adaptateurs/llm/registre.py` (repli de `tarif`) : le repli n'exigeait qu'un `startswith("local:")`, donc `local:`, `local: ` et `local:\t` renvoyaient le tarif nul `LOCAL` au lieu de lever `UsineErreur`, malgré le contrat `local:<modele>` avec un nom de modèle (`version_modele` refuse déjà un modèle vide ; `ConfigLLM.modele` n'impose qu'une longueur minimale de 1, un nom blanc passant). Preuve exécutée avant correctif : `tarif('local:')`, `tarif('local: ')`, `tarif('local:\t')` → `TarifModele(0, 0, …)` ; `tarif('locale:x')` → `UsineErreur`. Correctif : le repli exige désormais un nom non vide après épuration (`removeprefix("local:").strip()`) ; `local:  x  ` reste accepté, un nom avec espaces étant permis par `version_modele`. Test ajouté : `test_local_identifiant_sans_modele_rejete`. Preuve exécutée après correctif : `local:` / `local: ` / `local:\t` → `UsineErreur`, `local:qwen3-4b-q4_k_m` → tarif nul 0 €.
++- Aucun constat Important (medium ou high) dans la liste du second avis.
++
++Vérification des critères d'acceptation (par la revue, en propre) :
++
++- Suite de contrat `FournisseurLLM` paramétrée avec `local` sur faux transport : 66 tests ciblés passés (`tests/unit/adaptateurs/llm/test_fournisseur.py` + `tests/contrat/fournisseur_llm`) ; `test_local_ne_combine_jamais_schema_et_outils` confirme qu'aucune requête ne déclare à la fois le schéma de sortie et des outils.
++- `fournisseur: local` sans clé : `construire_fournisseur_llm` ignore `cle_api` pour `local` ; priorité d'URL `url_serveur` > `USINE_LLM_LOCAL_URL` > `URL_LOCAL_DEFAUT`, requêtes sur `<url>/v1/chat/completions` (tests d'URL passés).
++- Tarif nul pour tout `local:<modele>` (`cout_estime_eur("local:…") == 0`) ; `locale:x` et identifiants `local:` malformés → `UsineErreur`.
++- Aucun appel réseau dans les tests (transport simulé `httpx2.MockTransport`) ; `contrats/`, `ports/` et dépendances inchangés.
++
++Vérifications lancées : `uv run pytest -q` sur les tests ciblés (66 passed) puis suite complète (2837 passed, 1 skipped, 39 deselected, exit 0) ; `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run lint-imports` : tous verts.
++
++Correctifs de cette passe : repli `local:` exige un nom de modèle non blanc (`src/usine/adaptateurs/llm/registre.py`) + test `test_local_identifiant_sans_modele_rejete` (`tests/unit/adaptateurs/llm/test_fournisseur.py`).
++
++Points reportés (issus de la spec, inchangés) : relance des suites d'évaluation sur un vrai `llama-server` b11552 avec un GGUF tenant en 8 Go de VRAM, résultats à publier (service réel indisponible dans ce clone) ; client OpenAI dédié à la place du client Mistral si un champ propre à llama-server n'est pas toléré lors de la relance réelle (low) ; URL du serveur local via `USINE_LLM_LOCAL_URL` faute de champ dans `ConfigLLM`, contrats gelés (low).
+diff --git a/config/llm.yaml b/config/llm.yaml
+index 92b99fb..a867b5b 100644
+--- a/config/llm.yaml
++++ b/config/llm.yaml
+@@ -2,7 +2,10 @@
+ # se changent ici, sans modification de code. Le modèle doit figurer dans le registre des
+ # quotas et des prix (`src/usine/adaptateurs/llm/registre.py`).
+ 
+-# Fournisseur : anthropic (clé ANTHROPIC_API_KEY) ou mistral (clé MISTRAL_API_KEY).
++# Fournisseur : anthropic (clé ANTHROPIC_API_KEY), mistral (clé MISTRAL_API_KEY) ou local
++# (mode bonus : `llama-server` tag b11552 sur le poste, sans clé ; modele = nom du modèle servi,
++# par exemple qwen3-4b-q4_k_m ; adresse http://127.0.0.1:8080, ou USINE_LLM_LOCAL_URL).
++# Avec local, aligner ou retirer `modeles_par_tache` : un seul modèle tient en 8 Go de VRAM.
+ fournisseur: anthropic
+ # Modèle du fournisseur, par exemple claude-sonnet-5-5 ou mistral-large-latest.
+ modele: claude-sonnet-5-5
+diff --git a/src/usine/adaptateurs/llm/__init__.py b/src/usine/adaptateurs/llm/__init__.py
+index 73a8498..34a668f 100644
+--- a/src/usine/adaptateurs/llm/__init__.py
++++ b/src/usine/adaptateurs/llm/__init__.py
+@@ -1,4 +1,4 @@
+-"""Adaptateurs `FournisseurLLM` (Anthropic, Mistral) et registre des quotas et des prix.
++"""Adaptateurs `FournisseurLLM` (Anthropic, Mistral, local) et registre des quotas et prix.
+ 
+ Seul paquet du produit autorisé à importer `pydantic_ai`, `anthropic` et `mistralai` (AD-12).
+ """
+@@ -10,6 +10,8 @@ os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+ 
+ from usine.adaptateurs.llm.fournisseur import (
+     FOURNISSEURS,
++    URL_LOCAL_DEFAUT,
++    VARIABLE_URL_LOCAL,
+     VARIABLES_CLE,
+     FournisseurPydanticAI,
+     construire_fournisseur_llm,
+@@ -24,7 +26,9 @@ from usine.adaptateurs.llm.registre import (
+ __all__ = [
+     "FOURNISSEURS",
+     "REGISTRE",
++    "URL_LOCAL_DEFAUT",
+     "VARIABLES_CLE",
++    "VARIABLE_URL_LOCAL",
+     "FournisseurPydanticAI",
+     "TarifModele",
+     "construire_fournisseur_llm",
+diff --git a/src/usine/adaptateurs/llm/fournisseur.py b/src/usine/adaptateurs/llm/fournisseur.py
+index 113fb72..86fcf14 100644
+--- a/src/usine/adaptateurs/llm/fournisseur.py
++++ b/src/usine/adaptateurs/llm/fournisseur.py
+@@ -1,4 +1,4 @@
+-"""`FournisseurLLM` sur Pydantic AI : Anthropic et Mistral derrière le même port (AD-13).
++"""`FournisseurLLM` sur Pydantic AI : Anthropic, Mistral et `llama-server` local (AD-13).
+ 
+ `generer_structure` utilise le mode Tool Output avec le schéma demandé, sans outil ;
+ `executer_agent` utilise `output_type=str` avec les seuls outils reçus. Un appel ne combine
+@@ -8,6 +8,7 @@ reprises internes des SDK sont coupées : seule cette boucle décide d'une nouve
+ """
+ 
+ import asyncio
++import os
+ import time
+ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+ from typing import Any
+@@ -52,11 +53,20 @@ from usine.contrats.llm import (
+ )
+ from usine.contrats.versions import version_modele
+ 
+-FOURNISSEURS = ("anthropic", "mistral")
++FOURNISSEURS = ("anthropic", "mistral", "local")
+ """Valeurs admises de `fournisseur` dans `config/llm.yaml`."""
+ 
+ VARIABLES_CLE = {"anthropic": "ANTHROPIC_API_KEY", "mistral": "MISTRAL_API_KEY"}
+-"""Variable d'environnement de la clé d'API de chaque fournisseur (AD-19, H-23)."""
++"""Variable d'environnement de la clé d'API de chaque fournisseur à clé (AD-19, H-23).
++
++`local` n'a pas de clé : `llama-server` tourne sur le poste.
++"""
++
++VARIABLE_URL_LOCAL = "USINE_LLM_LOCAL_URL"
++"""URL de base du `llama-server` local (surcharge de `URL_LOCAL_DEFAUT`)."""
++
++URL_LOCAL_DEFAUT = "http://127.0.0.1:8080"
++"""Adresse par défaut de `llama-server` (tag b11552) ; son API Chat Completions est sous `/v1`."""
+ 
+ ATTENTE_BASE_S = 1.0
+ """Première attente après un 429 sans `Retry-After` ; chaque attente double au moins."""
+@@ -370,17 +380,23 @@ def construire_fournisseur_llm(
+     client_http: Any = None,
+     attendre: Callable[[float], None] = time.sleep,
+     horloge: Callable[[], float] = time.monotonic,
++    url_serveur: str | None = None,
+ ) -> FournisseurPydanticAI:
+     """Adaptateur du fournisseur de `config/llm.yaml`, sans modification de code (H-23).
+ 
+     `client_http` remplace le client HTTP asynchrone des SDK (tests : faux transport).
++    `fournisseur: local` vise un `llama-server` (API compatible OpenAI) sans clé : `cle_api`
++    est ignorée et l'URL vient de `url_serveur`, sinon de `USINE_LLM_LOCAL_URL`, sinon de
++    `URL_LOCAL_DEFAUT`. Le Chat Completions de `llama-server` suit le format lu par le client
++    Mistral, qui sert ici de client HTTP ; `generer_structure` et `executer_agent` ne combinent
++    jamais schéma et outils (un petit modèle quantifié échoue sur la combinaison).
+     """
+     if config.fournisseur not in FOURNISSEURS:
+         raise UsineErreur(
+             f"config/llm.yaml, clé « fournisseur » : {config.fournisseur!r} inconnu ;"
+             f" valeurs admises : {', '.join(FOURNISSEURS)}"
+         )
+-    if not cle_api.strip():
++    if config.fournisseur != "local" and not cle_api.strip():
+         raise UsineErreur(
+             f"variable d'environnement {VARIABLES_CLE[config.fournisseur]} absente ou vide"
+         )
+@@ -388,6 +404,10 @@ def construire_fournisseur_llm(
+     if config.fournisseur == "anthropic":
+         client = anthropic.AsyncAnthropic(api_key=cle_api, http_client=client_http, max_retries=0)
+         modele = AnthropicModel(config.modele, provider=AnthropicProvider(anthropic_client=client))
++    elif config.fournisseur == "local":
++        url = url_serveur or os.environ.get(VARIABLE_URL_LOCAL) or URL_LOCAL_DEFAUT
++        local = Mistral(api_key="sans-cle", server_url=url.rstrip("/"), async_client=client_http)
++        modele = MistralModel(config.modele, provider=MistralProvider(mistral_client=local))
+     else:
+         mistral = Mistral(api_key=cle_api, async_client=client_http)
+         modele = MistralModel(config.modele, provider=MistralProvider(mistral_client=mistral))
+@@ -408,7 +428,9 @@ def construire_fournisseur_llm(
+ 
+ __all__ = [
+     "FOURNISSEURS",
++    "URL_LOCAL_DEFAUT",
+     "VARIABLES_CLE",
++    "VARIABLE_URL_LOCAL",
+     "FournisseurPydanticAI",
+     "construire_fournisseur_llm",
+ ]
+diff --git a/src/usine/adaptateurs/llm/registre.py b/src/usine/adaptateurs/llm/registre.py
+index a7f539d..2175e26 100644
+--- a/src/usine/adaptateurs/llm/registre.py
++++ b/src/usine/adaptateurs/llm/registre.py
+@@ -65,8 +65,22 @@ REGISTRE: dict[str, TarifModele] = {
+ """Tarifs par `version_modele` (`fournisseur:modele`)."""
+ 
+ 
++LOCAL = TarifModele(Decimal(0), Decimal(0), 600, 10_000_000, gratuit=True)
++"""Modèle servi par `llama-server` sur le poste (`local:<modele>`) : aucun prix ni quota."""
++
++
+ def tarif(version_modele: str) -> TarifModele:
+-    """Tarif de `version_modele` ; un modèle absent du registre lève une `UsineErreur`."""
++    """Tarif de `version_modele` ; un modèle absent du registre lève une `UsineErreur`.
++
++    Tout modèle `local:<modele>` (fichier GGUF du poste) a le tarif nul `LOCAL` ; un nom de
++    modèle vide ou blanc (`local:`, `local: `) lève la `UsineErreur` habituelle.
++    """
++    if (
++        version_modele.startswith("local:")
++        and version_modele not in REGISTRE
++        and version_modele.removeprefix("local:").strip()
++    ):
++        return LOCAL
+     try:
+         return REGISTRE[version_modele]
+     except KeyError:
+diff --git a/tests/contrat/fournisseur_llm/fabriques.py b/tests/contrat/fournisseur_llm/fabriques.py
+index cccdd9b..3a1116f 100644
+--- a/tests/contrat/fournisseur_llm/fabriques.py
++++ b/tests/contrat/fournisseur_llm/fabriques.py
+@@ -94,4 +94,5 @@ FABRIQUES: list[tuple[str, Callable[[], CasFournisseurLLM]]] = [
+     ("factice", fabrique_factice),
+     ("anthropic", _fabrique_enregistree("anthropic")),
+     ("mistral", _fabrique_enregistree("mistral")),
++    ("local", _fabrique_enregistree("local")),
+ ]
+diff --git a/tests/doublures/transport_llm.py b/tests/doublures/transport_llm.py
+index 4747571..38d77d7 100644
+--- a/tests/doublures/transport_llm.py
++++ b/tests/doublures/transport_llm.py
+@@ -14,7 +14,11 @@ import httpx2
+ from usine.adaptateurs.llm import FournisseurPydanticAI, construire_fournisseur_llm
+ from usine.contrats.config import ConfigLLM
+ 
+-MODELES = {"anthropic": "claude-sonnet-5-5", "mistral": "mistral-large-latest"}
++MODELES = {
++    "anthropic": "claude-sonnet-5-5",
++    "mistral": "mistral-large-latest",
++    "local": "qwen3-4b-q4_k_m",
++}
+ """Modèle par défaut de chaque fournisseur dans les tests."""
+ 
+ 
+diff --git a/tests/unit/adaptateurs/llm/test_fournisseur.py b/tests/unit/adaptateurs/llm/test_fournisseur.py
+index 3102499..e60c1e6 100644
+--- a/tests/unit/adaptateurs/llm/test_fournisseur.py
++++ b/tests/unit/adaptateurs/llm/test_fournisseur.py
+@@ -1,4 +1,4 @@
+-"""Adaptateurs Anthropic et Mistral sur faux transport : AD-13, reprise sur 429, erreurs."""
++"""Adaptateurs Anthropic, Mistral et local sur faux transport : AD-13, reprise sur 429, erreurs."""
+ 
+ from collections.abc import Mapping
+ from decimal import Decimal
+@@ -17,6 +17,7 @@ from tests.doublures.transport_llm import (
+ )
+ from usine.adaptateurs.llm import (
+     REGISTRE,
++    URL_LOCAL_DEFAUT,
+     FournisseurPydanticAI,
+     construire_fournisseur_llm,
+     cout_estime_eur,
+@@ -28,7 +29,7 @@ from usine.contrats.erreurs import UsineErreur
+ from usine.contrats.llm import MessageAgent, OutilAgent, ParametresAppel, Tache
+ from usine.ports import FournisseurLLM
+ 
+-FOURNISSEURS = ("anthropic", "mistral")
++FOURNISSEURS = ("anthropic", "mistral", "local")
+ STRUCTURE = ParametresAppel(tache=Tache.classification, max_jetons_sortie=300)
+ AGENT = ParametresAppel(tache=Tache.agent, max_jetons_sortie=300)
+ 
+@@ -334,3 +335,59 @@ def test_temperature_decidee_par_le_modele(modele: str, accepte: bool) -> None:
+     assert ("temperature" in corps) is accepte
+     if accepte:
+         assert corps["temperature"] == 0.2
++
++
++# --- Story 6.12 : `llama-server` local ---
++
++
++def _local(
++    url: str | None = None, transport: TransportScripte | None = None
++) -> tuple[FournisseurPydanticAI, TransportScripte]:
++    transport = transport or TransportScripte([])
++    config = ConfigLLM(
++        fournisseur="local", modele=MODELES["local"], plafond_cout_passage_eur=Decimal(1)
++    )
++    return construire_fournisseur_llm(config, "", transport.client(), url_serveur=url), transport
++
++
++def test_local_sans_cle_et_url_par_defaut(monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.delenv("USINE_LLM_LOCAL_URL", raising=False)
++    adaptateur, transport = _local(transport=TransportScripte([_sortie("local")]))
++    adaptateur.generer_structure("p", Sortie, STRUCTURE)
++    assert transport.urls == [f"{URL_LOCAL_DEFAUT}/v1/chat/completions"]
++
++
++def test_local_url_de_l_environnement_puis_du_parametre(monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.setenv("USINE_LLM_LOCAL_URL", "http://poste:9090/")
++    adaptateur, transport = _local(transport=TransportScripte([_sortie("local")]))
++    adaptateur.generer_structure("p", Sortie, STRUCTURE)
++    assert transport.urls == ["http://poste:9090/v1/chat/completions"]
++    adaptateur, transport = _local("http://autre:1", TransportScripte([_sortie("local")]))
++    adaptateur.generer_structure("p", Sortie, STRUCTURE)
++    assert transport.urls == ["http://autre:1/v1/chat/completions"]
++
++
++def test_local_ne_combine_jamais_schema_et_outils() -> None:
++    adaptateur, transport = _local(
++        transport=TransportScripte([_sortie("local"), reponse_texte("local", "fini")])
++    )
++    adaptateur.generer_structure("p", Sortie, STRUCTURE)
++    adaptateur.executer_agent(
++        (MessageAgent(role="utilisateur", contenu="q"),), (_outil([]),), AGENT
++    )
++    structure, agent = transport.requetes
++    assert _noms_outils(structure) == {"reponse"}
++    assert _noms_outils(agent) == {"get_meteo"}
++
++
++def test_local_tarif_nul_pour_tout_modele_local() -> None:
++    assert cout_estime_eur("local:n-importe-quel-gguf", 10_000, 5_000) == 0
++    assert tarif("local:autre").requetes_par_minute > 0
++    with pytest.raises(UsineErreur, match="registre"):
++        tarif("locale:x")
++
++
++def test_local_identifiant_sans_modele_rejete() -> None:
++    for malforme in ("local:", "local: ", "local:\t"):
++        with pytest.raises(UsineErreur, match="registre"):
++            tarif(malforme)
