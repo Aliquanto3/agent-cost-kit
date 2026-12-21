@@ -27,12 +27,14 @@ Protocole de chaîne de la 0.33.0 : clone jetable sans remote, `main` locale à 
 
 1. **Délai du `dev-story` Vibe de M1** : l'orchestrateur reçoit `BASH_MAX_TIMEOUT_MS=4200000` et lance `lancer_role.py` au premier plan avec ce délai ; à défaut, en arrière-plan avec attente de `appel.json`.
 2. **Fiches du juge** : données à Neon en annexe de `spec_file` (seul canal du script Antigravity, comme l'écart 8), f08 exclue.
-3. **Plafond** : 37 $ dont 16 $ réservés aux contre-revues ; le pilote n'ouvre plus de chaîne au-delà de 21 $, alerte à 13,60 $. Arrêt aussi à 90 % d'une fenêtre de quota (`quota.json`) et à 5 Go de pool non paginé.
+3. **Plafond** : 37 $ dont 16 $ réservés aux contre-revues ; le pilote n'ouvre plus de chaîne au-delà de 21 $, chaînes en vol comptées à leur `max_price`, alerte à 13,60 $. Arrêt aussi à 90 % d'une fenêtre de quota (`quota.json`), sans relevé de quota lisible (sauf `--sans-quota`), et à 3 Go de pool non paginé (seuil de la spec, `BANC_P2_SEUIL_POOL_GO`).
 4. **Ordre** : graine 342 (phase 1 : 340). Contre-revues mêlées entre configurations, en deux sessions de 9.
+5. **Rejeu** : un essai à rejouer l'est une fois automatiquement à la relance de `run`, jamais sur incident de protocole ; au-delà, `--rejouer`.
 
 ## Non vérifié à sec
 
-- Que l'orchestrateur Opus sous `claude -p` (outils `Read,Grep,Glob,Bash,Edit,Write`, `acceptEdits`) puisse lancer les sous-agents du kit par l'outil Agent.
+- ~~Que l'orchestrateur Opus sous `claude -p` puisse lancer les sous-agents du kit par l'outil Agent.~~ Vérifié en réel le 2026-12-21 vers 13 h : sur le dépôt jouet, l'orchestrateur lancé par `lancer_role.py` (allowlist actuelle) a appelé le sous-agent `agent-cost-kit:lookup` par l'outil Agent (transcription `subagents/agent-*.jsonl` présente).
+- La connexion de Vibe : aucune commande d'état sans appel de modèle (README, étape 1).
 - Que `BASH_MAX_TIMEOUT_MS` soit pris en compte par la version de Claude Code du portable.
 - Les oracles réels (`uv sync` et suites des deux dépôts) sur le portable, et le coût réel mesuré par `--appels` (sous-agents Claude et session Vibe imbriquée).
 - Le pool non paginé par `Win32_PerfRawData_PerfOS_Memory` (la tour lisait la même grandeur par une autre voie).
@@ -41,3 +43,19 @@ Protocole de chaîne de la 0.33.0 : clone jetable sans remote, `main` locale à 
 
 - Dépouillement automatique (Q(X) par fiche jugée) : fait à la main par la session selon la règle de décision, pas par le pilote.
 - Ligne dans le tableau de `bancs/README.md` : non ajoutée, le tableau des 10 questions est figé par `tests/test_docs_vibe.py`.
+
+## Revue
+
+### Passe 1 (2026-12-21, SHA revu 5860408, CI absente)
+
+CI de branche : aucune (`ci.yml` ne joue que `pull_request` et `push` sur `master`, pas de PR). Branche rebasée sur `origin/master` (3 commits, sans conflit). Second avis (Haiku) repris un par un.
+
+- Rejeté · high · second avis 1 · `lancer_role.py:45`, Agent absent de l'allowlist : réfuté par l'essai réel de 13 h (sous-agent lancé par l'outil Agent sous l'allowlist actuelle). `lancer_role.py` inchangé ; « Non vérifié à sec » mis à jour.
+- Important · medium · second avis 2 · corrigé · plafond compté sur les chaînes finies seulement : avec `--workers 2`, une chaîne partait alors que l'autre pouvait porter le cumul au-delà de 21 $. Le `max_price` de chaque chaîne en vol (6 $, 8 $ en M1) est réservé ; une chaîne bloquée par la seule réserve attend la fin des chaînes en vol au lieu d'arrêter le run.
+- Important · medium · second avis 3 · corrigé · `cout_usd` None compté 0 sans incident : incident « coût non mesuré », compté à la réserve dans le cumul et dans les rejeux reportés. Un clone en échec (aucun modèle lancé) vaut 0 $.
+- Important · medium · second avis 4 · corrigé · `run` rejouait sans limite les essais à rejouer, y compris un manquement au protocole (qui aurait effacé un disqualifiant du `resultat.json`) : rejeu automatique une fois (`rejeux`, `incidents_precedents`, colonnes de `bilan.csv`), jamais sur incident de protocole, sinon `--rejouer`. README et prompt de nuit alignés.
+- Important · medium · second avis 5 · corrigé · sans `quota.json`, aucun arrêt à 90 % : arrêt « quota inconnu » (code 3), option explicite `--sans-quota` documentée (relevé `/usage` par la session). Mod `suivi-run` ajouté à l'installation ; `verifier-poste` signale le fichier absent.
+- Important · medium · second avis 6 · corrigé · seuil de pool remis à 3 Go (spec, « Calendrier »), réglable par `BANC_P2_SEUIL_POOL_GO`.
+- Nit · low · second avis 7 · corrigé · `--only` par identifiant exact (inconnu : code 64) ; exception d'un essai consignée en incident (`resultat.json` à rejouer, coût à la réserve) sans couper le run ; `antigravity` écarte un livré au diff vide ; `verifier-poste` contrôle `gh auth status` et `claude auth status` (JSON `loggedIn`, sans appel de modèle) ; Vibe documenté comme non vérifiable sans appel. Tests ajoutés pour 2 à 5 et ces cas.
+- Nit · low · revue · corrigé · `lit_json` rend `{}` pour un JSON qui n'est pas un objet (un `quota.json` en liste faisait planter le garde-fou).
+- Reporté · revue · vérification réelle sur le portable : un essai complet R0 et M1 avec `quota.json` du mod, et le coût mesuré par `--appels` (non jouable ici sans appel de modèle).

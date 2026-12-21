@@ -12,8 +12,10 @@ Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>
   prep [plans/P2.json] [--sans-sync]
                                   clone les dépôts publics depuis GitHub, vérifie les SHA, prépare les
                                   12 clones de chaîne, les 6 clones R1 (livre.patch appliqué) et les specs
-  run plans/P2.json [--workers N] [--only ID,..] [--rejouer] [--sans-oracles]
-                                  joue R0 et M1 ; reprise : un essai terminé propre est sauté
+  run plans/P2.json [--workers N] [--only ID,..] [--rejouer] [--sans-oracles] [--sans-quota]
+                                  joue R0 et M1 ; reprise : un essai terminé propre est sauté, un essai
+                                  à rejouer l'est une fois (jamais sur incident de protocole) ; au-delà,
+                                  --rejouer. Sans quota.json lisible, arrêt, sauf --sans-quota
   statut [plans/P2.json]          état des essais
   antigravity [plans/P2.json]     diffs, spec et fiches, et prompts des 18 contre-revues à coller
   bilan [plans/P2.json]           bilan.csv : coût, oracles, incidents par essai (dépouillement)
@@ -64,7 +66,8 @@ RESERVE_CONTRE_REVUES = 16.0
 PLAFOND_CHAINES = PLAFOND_TOTAL - RESERVE_CONTRE_REVUES  # 21 $
 ALERTE_CHAINES = round(0.8 * PLAFOND_TOTAL - RESERVE_CONTRE_REVUES, 2)  # alerte à 80 % du total : 13,6 $
 SEUIL_QUOTA_PCT = 90
-SEUIL_POOL_GO = 5.0
+# Spec 0.34.0 (« Calendrier ») : 3 Go. Le relèvement à 5 Go ne valait que pour la tour (écart 2 de la phase 1).
+SEUIL_POOL_GO = float(os.environ.get("BANC_P2_SEUIL_POOL_GO") or 3.0)
 SEUIL_DISQUE_GO = 25.0
 VERSION_KIT_MIN = (0, 40, 0)
 OUTILS = ("claude", "vibe", "uv", "gh", "git")
@@ -75,6 +78,9 @@ DEV_VIBE = {"time_limit": 3600, "max_price": 2.0}
 BASH_MS = "4200000"  # 70 min : le dev-story Vibe de M1 dépasse la limite de 10 min de l'outil Bash
 SCHEMA_PRET = "banc-pret"
 VERROU = threading.Lock()
+# Incidents de protocole (disqualifiants de la règle de décision) : jamais rejoués sans --rejouer.
+PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
+REJEUX_AUTO = 1  # spec : un essai coupé (quota, harnais) est rejoué une fois
 
 
 # ---------------------------------------------------------------- utilitaires
@@ -139,9 +145,10 @@ def rmtree_force(chemin: Path) -> None:
 
 def lit_json(p) -> dict:
     try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
+        d = json.loads(Path(p).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return d if isinstance(d, dict) else {}
 
 
 def ecrit_json(p, d) -> None:
@@ -252,6 +259,17 @@ def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool =
             continue
         rc, out, _ = run_cmd([exe, "--version"], timeout=30)
         print(f"{outil:6s} {out.strip().splitlines()[0] if out.strip() else '(version illisible)'}")
+        # Connexion, sans appel de modèle. Vibe n'a pas de commande d'état : vérifiée à la main (README).
+        if outil == "gh" and run_cmd([exe, "auth", "status"], timeout=60)[0] != 0:
+            manque.append("gh non connecté (gh auth login)")
+        if outil == "claude":
+            rc, out, _ = run_cmd([exe, "auth", "status"], timeout=60)
+            try:
+                connecte = rc == 0 and json.loads(out).get("loggedIn") is True
+            except (ValueError, AttributeError):
+                connecte = False
+            if not connecte:
+                manque.append("claude non connecté (claude auth login, compte Max)")
     v = version_kit_installee()
     print(f"plugin agent-cost-kit (portée user) : {v or 'absent'}")
     if v is None or version_tuple(v) < VERSION_KIT_MIN:
@@ -275,7 +293,10 @@ def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool =
     if pool_go is not None:
         print(f"pool non paginé : {pool_go:.2f} Go")
         if pool_go >= SEUIL_POOL_GO:
-            manque.append(f"pool non paginé à {pool_go:.2f} Go (seuil {SEUIL_POOL_GO:.0f} Go) : redémarrer le poste")
+            manque.append(f"pool non paginé à {pool_go:.2f} Go (seuil {SEUIL_POOL_GO:g} Go) : redémarrer le poste")
+    if not lit_json(quota_chemin()).get("fenetres"):
+        print("quota.json absent ou vide : installer le mod suivi-run (le run s'arrête sans relevé), "
+              "ou lancer run avec --sans-quota et relever /usage à chaque réveil")
     return manque
 
 
@@ -524,17 +545,27 @@ def reprend_stdout(rapport: Path) -> bool:
 
 # ---------------------------------------------------------------- garde-fous
 
-def quota_haut() -> str | None:
-    p = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "cost-kit" / "quota.json"
+def quota_chemin() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "cost-kit" / "quota.json"
+
+
+def quota_haut(sans_quota: bool = False) -> str | None:
+    """Raison d'arrêt : fenêtre à 90 % ou plus, ou relevé absent ou illisible (sauf --sans-quota)."""
+    p = quota_chemin()
     d = lit_json(p)
     if not d and p.exists():  # écrit sans renommage par le mod suivi-run : relu une fois après 2 s
         time.sleep(2)
         d = lit_json(p)
-    for f in d.get("fenetres") or []:
+    if not isinstance(d, dict) or not isinstance(d.get("fenetres"), list):
+        if sans_quota:
+            return None
+        return (f"quota inconnu : {masquer(p)} absent ou illisible (mod suivi-run). Relever le quota (/usage), "
+                "puis relancer avec --sans-quota en relevant le quota à chaque réveil, ou installer le mod suivi-run")
+    for f in d["fenetres"]:
         try:
             if float(f.get("pct") or 0) >= SEUIL_QUOTA_PCT:
                 return f"quota {f.get('genre')} à {f.get('pct')} % (remise {f.get('remise')})"
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError):
             continue
     return None
 
@@ -574,7 +605,9 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False) -> dict:
     res = {"id": eid, "config": cfg, "story": sid, "essai": k, "incidents": [], "notes": [], "debut": maintenant()}
     ancien = lit_json(out / "resultat.json")
     if ancien:
-        res["rejeux_precedents"] = (ancien.get("rejeux_precedents") or 0) + (ancien.get("cout_usd") or 0)
+        res["rejeux_precedents"] = round((ancien.get("rejeux_precedents") or 0) + cout_compte(e, ancien), 4)
+        res["rejeux"] = (ancien.get("rejeux") or 0) + 1
+        res["incidents_precedents"] = (ancien.get("incidents_precedents") or []) + (ancien.get("incidents") or [])
         archive = out.with_name(out.name + "__rejeu-" + datetime.now().strftime("%H%M%S"))
         shutil.move(str(out), str(archive))  # un rejeu ne relit pas les manifestes précédents
         res["notes"].append(f"essai rejoué ; sorties précédentes dans {archive.name}")
@@ -585,7 +618,7 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False) -> dict:
         if not ok:
             res["incidents"].append("clone : " + msg[:300])
             journal_append(cfg, "orchestrateur", "claude", sid, k, 125, res["incidents"][0], None, "")
-            res.update(termine=True, a_rejouer=True, fin=maintenant())
+            res.update(termine=True, a_rejouer=True, cout_usd=0.0, fin=maintenant())  # aucun modèle lancé
             ecrit_json(out / "resultat.json", res)
             return res
     prompts = rac / "prompts"
@@ -675,6 +708,8 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False) -> dict:
 
     # 7. coût de l'essai, orchestrateur et sous-appels compris
     res["cout_usd"] = cout_appels(out)
+    if res["cout_usd"] is None:  # compté au max_price de la chaîne dans le cumul (cout_compte)
+        res["incidents"].append("coût non mesuré (mesurer_couts --appels en échec)")
     journal_append(cfg, "essai", "-", sid, k, code, "; ".join(res["incidents"])[:300], res["cout_usd"],
                    str(out / "mesure-appels" / "par-story.csv"))
     res["a_rejouer"] = bool(res["incidents"])
@@ -688,50 +723,118 @@ def deja_fait(rac: Path, e: dict) -> bool:
     return bool(r.get("termine")) and not r.get("a_rejouer")
 
 
+def incident_protocole(r: dict) -> bool:
+    return any(str(i).startswith(PROTOCOLE) for i in r.get("incidents") or [])
+
+
+def a_jouer(rac: Path, e: dict, rejouer: bool = False) -> bool:
+    """Non joué ou interrompu : joué. À rejouer : une fois automatiquement, sauf incident de protocole.
+    Au-delà, ou pour un incident de protocole, seulement avec --rejouer."""
+    if rejouer:
+        return True
+    r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
+    if not r.get("termine"):
+        return True
+    if not r.get("a_rejouer"):
+        return False
+    return (r.get("rejeux") or 0) < REJEUX_AUTO and not incident_protocole(r)
+
+
+def reserve_essai(e: dict) -> float:
+    """Plus haut coût attendu d'une chaîne : max_price de l'orchestrateur, plus celui du dev Vibe en M1."""
+    return float(e.get("max_price") or CHAINE["max_price"]) + (DEV_VIBE["max_price"] if e.get("config") == "M1" else 0.0)
+
+
+def cout_compte(e: dict, r: dict) -> float:
+    """Coût d'un résultat ; coût non mesuré d'une chaîne lancée : compté à sa réserve (max_price)."""
+    if not r:
+        return 0.0
+    c = r.get("cout_usd")
+    return float(c) if c is not None else reserve_essai(e)
+
+
 def cout_cumule(rac: Path, plan: dict) -> float:
     total = 0.0
     for e in plan["essais"]:
         r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
-        total += (r.get("cout_usd") or 0) + (r.get("rejeux_precedents") or 0)
+        total += cout_compte(e, r) + (r.get("rejeux_precedents") or 0)
     return round(total, 4)
 
 
-def garde_fou(rac: Path, plan: dict) -> str | None:
-    """Raison d'arrêter avant de lancer une nouvelle chaîne, ou None."""
+def garde_fou(rac: Path, plan: dict, reserve: float = 0.0, sans_quota: bool = False) -> str | None:
+    """Raison d'arrêter avant de lancer une nouvelle chaîne, ou None. `reserve` : max_price des chaînes en vol."""
     cumul = cout_cumule(rac, plan)
-    if cumul >= PLAFOND_CHAINES:
-        return f"plafond : {cumul:.2f} $ de chaînes (plafond {PLAFOND_CHAINES:.0f} $ = {PLAFOND_TOTAL:.0f} $ moins la réserve des contre-revues)"
+    engage = round(cumul + reserve, 4)
+    if engage >= PLAFOND_CHAINES:
+        return (f"plafond : {engage:.2f} $ de chaînes, dont {reserve:.2f} $ réservés en vol (plafond "
+                f"{PLAFOND_CHAINES:.0f} $ = {PLAFOND_TOTAL:.0f} $ moins la réserve des contre-revues)")
     if cumul >= ALERTE_CHAINES:
         print(f"ALERTE coût : {cumul:.2f} $ de chaînes (alerte à {ALERTE_CHAINES} $)", flush=True)
-    q = quota_haut()
+    q = quota_haut(sans_quota)
     if q:
         return q
     pool = pool_non_pagine_go()
     if pool is not None and pool >= SEUIL_POOL_GO:
-        return f"pool non paginé à {pool:.2f} Go (seuil {SEUIL_POOL_GO:.0f} Go)"
+        return f"pool non paginé à {pool:.2f} Go (seuil {SEUIL_POOL_GO:g} Go)"
     return None
 
 
-def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False) -> int:
+def essai_en_echec(e: dict, rac: Path, ex: BaseException) -> dict:
+    """Exception du pilote pendant un essai : résultat écrit, coût inconnu (compté à sa réserve)."""
+    out = rac / "out" / e["id"].replace("/", "__")
+    ancien = lit_json(out / "resultat.json")  # présent si l'exception précède l'archivage du rejeu
+    r = {"id": e["id"], "config": e["config"], "story": e["story"], "essai": e["essai"], "notes": [],
+         "incidents": [f"exception du pilote : {type(ex).__name__}: {masquer(str(ex))[:300]}"],
+         "cout_usd": None, "termine": True, "a_rejouer": True, "fin": maintenant()}
+    if ancien:
+        r["rejeux_precedents"] = round((ancien.get("rejeux_precedents") or 0) + cout_compte(e, ancien), 4)
+        r["rejeux"] = (ancien.get("rejeux") or 0) + 1
+        r["incidents_precedents"] = (ancien.get("incidents_precedents") or []) + (ancien.get("incidents") or [])
+    ecrit_json(out / "resultat.json", r)
+    return r
+
+
+def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False, sans_quota=False) -> int:
     plan, _ = charge_plan(plan_path)
     rac = racine()
     essais = plan["essais"]
     if only:
-        essais = [e for e in essais if any(e["id"] == o or e["id"].endswith("/" + o) or e["id"].endswith(o) for o in only)]
-    todo = [e for e in essais if rejouer or not deja_fait(rac, e)]
+        inconnus = sorted(set(only) - {e["id"] for e in essais})
+        if inconnus:
+            print("--only : identifiants inconnus (id complet attendu, ex. P2/R0/usine-6-12/e1) :",
+                  ", ".join(inconnus), flush=True)
+            return 64
+        essais = [e for e in essais if e["id"] in only]
+    todo = [e for e in essais if a_jouer(rac, e, rejouer)]
     print(f"{len(essais)} essais au plan, {len(todo)} à jouer, workers={max(1, workers)}, graine {plan['graine']}",
           flush=True)
     arret = {"raison": None}
+    en_vol: dict[str, float] = {}
+    cond = threading.Condition()
 
     def un(e):
-        with VERROU:
-            if arret["raison"] is None:
-                arret["raison"] = garde_fou(rac, plan)
-            if arret["raison"]:
-                print(f"[{maintenant()}] NON LANCÉ {e['id']} : {arret['raison']}", flush=True)
-                return None
+        with cond:
+            while True:
+                if arret["raison"] is None:
+                    raison = garde_fou(rac, plan, reserve=sum(en_vol.values()), sans_quota=sans_quota)
+                    if raison and raison.startswith("plafond") and en_vol:
+                        cond.wait()  # la réserve des chaînes en vol tombe à leur fin : on recompte alors
+                        continue
+                    arret["raison"] = raison
+                if arret["raison"]:
+                    print(f"[{maintenant()}] NON LANCÉ {e['id']} : {arret['raison']}", flush=True)
+                    return None
+                en_vol[e["id"]] = reserve_essai(e)
+                break
         print(f"[{maintenant()}] DÉBUT {e['id']}", flush=True)
-        r = exec_essai(e, plan, rac, sans_oracles=sans_oracles)
+        try:
+            r = exec_essai(e, plan, rac, sans_oracles=sans_oracles)
+        except Exception as ex:  # un essai qui plante ne coupe pas le run ; il est consigné à rejouer
+            r = essai_en_echec(e, rac, ex)
+        finally:
+            with cond:
+                en_vol.pop(e["id"], None)
+                cond.notify_all()
         print(f"[{maintenant()}] FIN {e['id']} code={r.get('code')} coût={r.get('cout_usd')} "
               f"incidents={r['incidents']}", flush=True)
         return r
@@ -753,6 +856,8 @@ def statut(plan_path=None) -> None:
     for e in plan["essais"]:
         r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
         etat = "non joué" if not r else ("à rejouer" if r.get("a_rejouer") else "fait")
+        if r.get("rejeux"):
+            etat += f" ({r['rejeux']} rejeu)"
         print(f"{e['id']:28s} {etat:10s} code={r.get('code')} coût={r.get('cout_usd')} "
               f"oracles={r.get('oracles_rc')} incidents={len(r.get('incidents', []))}")
     print(f"coût cumulé des chaînes : {cout_cumule(rac, plan):.2f} $ (alerte {ALERTE_CHAINES} $, "
@@ -783,8 +888,12 @@ def antigravity(plan_path=None, par_session=9) -> list[Path]:
         if not (clone / ".git").exists():
             manquants.append(cid)
             continue
+        diff = git(["diff", f"{s['base']}..HEAD"], clone)[1]
+        if not diff.strip():  # livré vide ou git en échec : rien à juger
+            manquants.append(cid + " (diff vide)")
+            continue
         d.mkdir(parents=True, exist_ok=True)
-        (d / "diff.patch").write_text(git(["diff", f"{s['base']}..HEAD"], clone)[1], encoding="utf-8")
+        (d / "diff.patch").write_text(diff, encoding="utf-8")
         spec = (rac / "specs" / f"{x['story']}.md").read_text(encoding="utf-8")
         (d / "spec-et-fiches.md").write_text(spec_et_fiches(spec, x["story"]), encoding="utf-8")
         (d / "out").mkdir(exist_ok=True)
@@ -812,7 +921,7 @@ def antigravity(plan_path=None, par_session=9) -> list[Path]:
         fichiers.append(p)
         print("prompt Antigravity :", masquer(p))
     if manquants:
-        print("livrés sans clone (run ou prep à finir) :", ", ".join(manquants))
+        print("livrés sans clone ou sans diff (run ou prep à finir) :", ", ".join(manquants))
     return fichiers
 
 
@@ -823,17 +932,19 @@ def bilan(plan_path=None) -> Path:
     p = rac / "bilan.csv"
     with open(p, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["config", "story", "essai", "cout_usd", "oracles_rc", "code", "incidents", "contre_revue"])
+        w.writerow(["config", "story", "essai", "cout_usd", "oracles_rc", "code", "incidents", "contre_revue",
+                    "rejeux", "incidents_precedents"])
         for x in sorted(plan["essais"] + plan["r1"], key=lambda y: (y["config"], y["story"], y["essai"])):
             cr = sorted((rac / "antigravity" / x["id"].replace("/", "__") / "out").glob("cr-*.json"))
             if x["config"] == "R1":
                 m = r1.get(f"{x['story']}-e{x['essai']}", {})
                 w.writerow(["R1", x["story"], x["essai"], m.get("cout_usd_0_33"), m.get("oracles_rc"), "",
-                            "", masquer(cr[0]) if cr else ""])
+                            "", masquer(cr[0]) if cr else "", "", ""])
                 continue
             r = lit_json(rac / "out" / x["id"].replace("/", "__") / "resultat.json")
             w.writerow([x["config"], x["story"], x["essai"], r.get("cout_usd"), r.get("oracles_rc"), r.get("code"),
-                        " | ".join(r.get("incidents", [])), masquer(cr[0]) if cr else ""])
+                        " | ".join(r.get("incidents", [])), masquer(cr[0]) if cr else "", r.get("rejeux") or 0,
+                        " | ".join(r.get("incidents_precedents", []))])
     print("bilan :", masquer(p))
     return p
 
@@ -872,7 +983,8 @@ def main(argv=None) -> int:
             return 64
         only = _option(a, "--only")
         return run_plan(pos, workers=int(_option(a, "--workers", "2")), only=only.split(",") if only else None,
-                        rejouer="--rejouer" in a, sans_oracles="--sans-oracles" in a)
+                        rejouer="--rejouer" in a, sans_oracles="--sans-oracles" in a,
+                        sans_quota="--sans-quota" in a)
     if cmd == "statut":
         statut(pos)
         return 0

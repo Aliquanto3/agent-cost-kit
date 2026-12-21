@@ -8,6 +8,7 @@ Le vrai `scripts/lancer_role.py` et le vrai `mesurer_couts.py --appels` sont ex�
 import csv
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,9 @@ from pathlib import Path
 
 if "--version" in sys.argv:
     print("9.9.9 (faux)")
+    sys.exit(0)
+if sys.argv[1:3] == ["auth", "status"]:  # claude et gh : état de connexion, sans appel de modèle
+    print(json.dumps({"loggedIn": True}))
     sys.exit(0)
 nom = Path(sys.argv[0]).stem
 def git(*a, cwd):
@@ -119,6 +123,9 @@ def banc(tmp_path, monkeypatch):
     monkeypatch.setenv("FAUX_TRACE", str(tmp_path / "trace.json"))
     monkeypatch.setenv("FAUX_TRACE_VIBE", str(tmp_path / "trace-vibe.json"))
     monkeypatch.setattr(bp, "pool_non_pagine_go", lambda: None)  # frontière système (PowerShell)
+    quota = tmp_path / "claude-config" / "cost-kit" / "quota.json"
+    quota.parent.mkdir(parents=True)
+    quota.write_text(json.dumps({"version": 1, "fenetres": [{"genre": "five_hour", "pct": 12}]}), encoding="utf-8")
     return {"plan": plan, "plan_path": plan_path, "rac": tmp_path / "rac", "tmp": tmp_path}
 
 
@@ -286,7 +293,6 @@ def test_run_m1_sans_appel_vibe_est_un_manquement(banc, monkeypatch):
 
 def test_run_arrete_par_quota(banc, capsys):
     q = banc["tmp"] / "claude-config" / "cost-kit" / "quota.json"
-    q.parent.mkdir(parents=True)
     q.write_text(json.dumps({"fenetres": [{"genre": "7j", "pct": 91, "remise": "lundi 10:00"}]}), encoding="utf-8")
     assert bp.run_plan(banc["plan_path"], workers=1, only=["P2/R0/usine-6-12/e1"], sans_oracles=True) == 3
     assert "ARRÊT DU RUN : quota 7j à 91 % (remise lundi 10:00)" in capsys.readouterr().out
@@ -300,6 +306,91 @@ def test_garde_fou_plafond(banc):
     assert bp.garde_fou(banc["rac"], banc["plan"]).startswith("plafond : 21.00 $ de chaînes")
     (out / "resultat.json").write_text(json.dumps({"cout_usd": 20.99}), encoding="utf-8")
     assert bp.garde_fou(banc["rac"], banc["plan"]) is None
+    # chaînes en vol : leur max_price est réservé
+    (out / "resultat.json").write_text(json.dumps({"cout_usd": 15.0}), encoding="utf-8")
+    assert bp.garde_fou(banc["rac"], banc["plan"], reserve=6.0).startswith(
+        "plafond : 21.00 $ de chaînes, dont 6.00 $ réservés en vol")
+    assert bp.garde_fou(banc["rac"], banc["plan"], reserve=5.0) is None
+
+
+def test_cout_non_mesure_compte_a_la_reserve(banc):
+    for eid, cout in (("P2/R0/usine-6-12/e1", None), ("P2/M1/usine-6-12/e1", None), ("P2/R0/frugal-9-3/e1", 1.5)):
+        out = banc["rac"] / "out" / eid.replace("/", "__")
+        out.mkdir(parents=True)
+        (out / "resultat.json").write_text(json.dumps({"termine": True, "cout_usd": cout}), encoding="utf-8")
+    assert bp.cout_cumule(banc["rac"], banc["plan"]) == 15.5  # 6 (R0) + 8 (M1 : 6 + 2 de Vibe) + 1,5
+
+
+def test_run_deux_workers_attend_la_reserve(banc, capsys):
+    assert bp.prep(banc["plan_path"], sync=False) == 0
+    out = banc["rac"] / "out" / "P2__R0__frugal-9-3__e3"
+    out.mkdir(parents=True)
+    (out / "resultat.json").write_text(json.dumps({"termine": True, "cout_usd": 15.5}), encoding="utf-8")
+    ids = ["P2/R0/usine-6-12/e1", "P2/R0/usine-6-12/e2"]
+    assert bp.run_plan(banc["plan_path"], workers=2, only=ids, sans_oracles=True) == 0
+    lignes = [x for x in capsys.readouterr().out.splitlines() if "DÉBUT" in x or "FIN" in x]
+    # 15,5 $ + 6 $ réservés pour la première chaîne : la seconde attend sa fin (coût réel 0 $) avant de partir
+    assert [x.split("] ")[1].split(" code=")[0] for x in lignes] == [
+        "DÉBUT P2/R0/usine-6-12/e1", "FIN P2/R0/usine-6-12/e1", "DÉBUT P2/R0/usine-6-12/e2",
+        "FIN P2/R0/usine-6-12/e2"]
+
+
+def test_rejeu_automatique_une_fois(banc, monkeypatch):
+    assert bp.prep(banc["plan_path"], sync=False) == 0
+    eid = "P2/R0/usine-6-12/e2"
+    out = banc["rac"] / "out" / "P2__R0__usine-6-12__e2"
+    monkeypatch.setattr(bp, "MESURER", banc["tmp"] / "absent" / "mesurer_couts.py")  # mesure en échec
+    assert bp.run_plan(banc["plan_path"], workers=1, only=[eid], sans_oracles=True) == 0
+    res = json.loads((out / "resultat.json").read_text(encoding="utf-8"))
+    assert res["cout_usd"] is None and res["a_rejouer"] is True
+    assert res["incidents"] == ["coût non mesuré (mesurer_couts --appels en échec)"]
+    assert bp.cout_cumule(banc["rac"], banc["plan"]) == 6.0
+    # relance sans --rejouer : rejoué une fois, coût précédent reporté à sa réserve
+    assert bp.run_plan(banc["plan_path"], workers=1, only=[eid], sans_oracles=True) == 0
+    res = json.loads((out / "resultat.json").read_text(encoding="utf-8"))
+    assert (res["rejeux"], res["rejeux_precedents"], res["a_rejouer"]) == (1, 6.0, True)
+    assert res["incidents_precedents"] == ["coût non mesuré (mesurer_couts --appels en échec)"]
+    # deuxième relance : plus de rejeu automatique ; --rejouer seulement
+    assert bp.a_jouer(banc["rac"], {"id": eid}) is False
+    assert bp.run_plan(banc["plan_path"], workers=1, only=[eid], sans_oracles=True) == 0
+    assert json.loads((out / "resultat.json").read_text(encoding="utf-8"))["rejeux"] == 1
+    assert bp.a_jouer(banc["rac"], {"id": eid}, rejouer=True) is True
+
+
+def test_incident_de_protocole_jamais_rejoue_seul(banc):
+    out = banc["rac"] / "out" / "P2__M1__usine-6-12__e3"
+    out.mkdir(parents=True)
+    (out / "resultat.json").write_text(json.dumps({"termine": True, "a_rejouer": True, "incidents": [
+        "M1 : aucun appel lancer_role.py vers Vibe (manquement au protocole)"]}), encoding="utf-8")
+    e = {"id": "P2/M1/usine-6-12/e3"}
+    assert bp.a_jouer(banc["rac"], e) is False
+    assert bp.a_jouer(banc["rac"], e, rejouer=True) is True
+    assert bp.a_jouer(banc["rac"], {"id": "P2/M1/usine-6-12/e2"}) is True  # non joué
+
+
+def test_run_sans_releve_de_quota(banc, capsys):
+    (banc["tmp"] / "claude-config" / "cost-kit" / "quota.json").unlink()
+    eid = ["P2/R0/usine-6-12/e1"]
+    assert bp.run_plan(banc["plan_path"], workers=1, only=eid, sans_oracles=True) == 3
+    assert "ARRÊT DU RUN : quota inconnu" in capsys.readouterr().out
+    assert bp.prep(banc["plan_path"], sync=False) == 0
+    assert bp.run_plan(banc["plan_path"], workers=1, only=eid, sans_oracles=True, sans_quota=True) == 0
+
+
+def test_run_only_exact_et_exception_consignee(banc, capsys):
+    assert bp.run_plan(banc["plan_path"], workers=1, only=["usine-6-12/e1"], sans_oracles=True) == 64
+    assert "identifiants inconnus" in capsys.readouterr().out
+    assert bp.prep(banc["plan_path"], sync=False) == 0
+    shutil.rmtree(banc["rac"] / "prompts", ignore_errors=True)
+    (banc["rac"] / "prompts").write_text("bloque", encoding="utf-8")  # mkdir des prompts en échec
+    assert bp.run_plan(banc["plan_path"], workers=1, only=["P2/R0/usine-6-12/e1"], sans_oracles=True) == 0
+    res = json.loads((banc["rac"] / "out" / "P2__R0__usine-6-12__e1" / "resultat.json").read_text(encoding="utf-8"))
+    assert res["incidents"][0].startswith("exception du pilote : FileExistsError")
+    assert res["a_rejouer"] is True and res["cout_usd"] is None
+
+
+def test_seuil_pool_de_la_spec():
+    assert bp.SEUIL_POOL_GO == 3.0  # spec 0.34.0, « Calendrier » ; réglable par BANC_P2_SEUIL_POOL_GO
 
 
 # ---------------------------------------------------------------- verifier-poste, contre-revues
@@ -343,6 +434,15 @@ def test_verifier_poste(tmp_path, monkeypatch):
 
 def test_prompts_antigravity(banc):
     assert bp.prep(banc["plan_path"], sync=False) == 0
+    vide = banc["plan"]["essais"][0]
+    assert len(bp.antigravity(banc["plan_path"])) == 1  # 12 chaînes sans commit (diff vide) : 6 R1 seulement
+    assert not (banc["rac"] / "antigravity" / vide["id"].replace("/", "__") / "diff.patch").exists()
+    for e in banc["plan"]["essais"]:  # livré non vide pour chaque chaîne
+        c = banc["rac"] / "clones" / e["clone"]
+        (c / "livre_chaine.py").write_text("z = 3\n", encoding="utf-8")
+        git(["add", "."], c)
+        git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+             "commit", "-q", "-m", "livré"], c)
     fichiers = bp.antigravity(banc["plan_path"])
     assert [f.name for f in fichiers] == ["antigravity-session-1.md", "antigravity-session-2.md"]
     appels = [ligne for f in fichiers for ligne in f.read_text(encoding="utf-8").splitlines()
