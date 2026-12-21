@@ -95,7 +95,7 @@ def test_ligne_banc_vibe_dans_le_tableau_de_bancs_readme():
     lignes = lire("bancs/README.md").splitlines()
     i = lignes.index("| # | Question | Banc | Coût | Décision qui en dépend |")
     bloc = bloc_table(lignes, i)
-    assert len(bloc) == 12, f"tableau des bancs cassé : {len(bloc)} lignes au lieu de 12 (en-tête + séparateur + 10 questions)"
+    assert len(bloc) == 13, f"tableau des bancs cassé : {len(bloc)} lignes au lieu de 13 (en-tête + séparateur + 11 questions)"
     assert any(l.startswith("| 10 |") for l in bloc), "la question 10 (banc Vibe) est sortie du tableau"
 
 
