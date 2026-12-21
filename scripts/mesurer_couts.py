@@ -1857,6 +1857,245 @@ def section_avant_apres(comp: dict) -> list[str]:
     return sortie
 
 
+# --- Coût par story, tous harnais (--appels) -------------------------------------------------------
+# Manifestes ``appel.json`` écrits par scripts/lancer_role.py (format 1, docs/multi-harnais.md).
+
+FORMAT_APPEL = 1
+HARNAIS_APPEL = ("claude", "vibe", "antigravity", "copilot")
+ENTETES_PAR_STORY = ["story", "harnais", "role", "appels", "cout_usd", "sessions", "incidents", "rattachement"]
+LIGNE_QUOTA = "Équivalent API ; la part de quota d'abonnement n'est pas un coût facturé."
+
+
+def _instant_aware(texte) -> datetime | None:
+    """Date ISO 8601 -> datetime avec fuseau (heure sans fuseau lue en UTC) ; ``None`` si absente ou illisible."""
+    if not isinstance(texte, str) or not texte:
+        return None
+    try:
+        moment = instant(texte)
+    except ValueError:
+        return None
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+
+
+def lire_manifestes(dossier: Path) -> tuple[list[dict], list[str]]:
+    """Tous les ``appel.json`` sous ``dossier`` (récursif). Un manifeste illisible, d'un autre ``format`` ou
+    sans story, harnais ou rôle est signalé et ignoré, sans exception."""
+    manifestes: list[dict] = []
+    signalements: list[str] = []
+    for chemin in sorted(dossier.rglob("appel.json")):
+        nom = chemin.relative_to(dossier).as_posix()
+        try:
+            brut = json.loads(chemin.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as erreur:
+            signalements.append(f"Manifeste illisible, ignoré : {nom} ({type(erreur).__name__}).")
+            continue
+        if not isinstance(brut, dict):
+            signalements.append(f"Manifeste illisible, ignoré : {nom} (pas un objet JSON).")
+            continue
+        if brut.get("format") != FORMAT_APPEL or isinstance(brut.get("format"), bool):
+            signalements.append(f"Manifeste ignoré : {nom} (format {brut.get('format')!r}, seul le format {FORMAT_APPEL} est lu).")
+            continue
+        if not all(isinstance(brut.get(c), str) and brut.get(c) for c in ("story", "harnais", "role")) or brut["harnais"] not in HARNAIS_APPEL:
+            signalements.append(f"Manifeste ignoré : {nom} (story, harnais ou role absent ou inconnu).")
+            continue
+        sessions = [s["id"] for s in brut.get("sessions") or [] if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
+        code = brut.get("code")
+        manifestes.append(
+            {
+                "story": brut["story"],
+                "harnais": brut["harnais"],
+                "role": brut["role"],
+                "worktree": brut.get("worktree") if isinstance(brut.get("worktree"), str) else None,
+                "debut": _instant_aware(brut.get("debut")),
+                "fin": _instant_aware(brut.get("fin")),
+                "sessions": sessions,
+                "incident": brut.get("incident") is not None or (isinstance(code, int) and not isinstance(code, bool) and code != 0),
+            }
+        )
+    return manifestes, signalements
+
+
+def _sous_chemin(chemin: str | None, worktree: str) -> bool:
+    """Vrai si ``chemin`` est le worktree ou un de ses sous-dossiers (casse et séparateurs ignorés)."""
+    if not chemin:
+        return False
+    a, b = chemin_normalise(chemin), chemin_normalise(worktree)
+    return a == b or a.startswith(b + "/")
+
+
+def _lire_session_appel(harnais: str, ident: str, racines: dict[str, Path], signalements: list[str]) -> list[tuple[tuple, list[dict]]]:
+    """Appels d'une session (et de ses sous-agents) par les lecteurs existants : ``[(clé, appels), ...]``."""
+    resultat: list[tuple[tuple, list[dict]]] = []
+    racine = racines.get(harnais)
+    if racine is None or not racine.is_dir():
+        signalements.append(f"Session {harnais} {ident} : dossier des journaux introuvable ({racine}).")
+        return resultat
+    try:
+        if harnais == "claude":
+            for fichier in sorted(racine.glob(f"*/{ident}.jsonl")) + sorted(racine.glob(f"*/{ident}/subagents/agent-*.jsonl")):
+                liste = appels(fichier)
+                if liste:
+                    resultat.append((("claude", fichier.relative_to(racine).as_posix()), liste))
+        elif harnais == "vibe":
+            for session, _, _, meta, liste in agents_vibe(racine, [ident]):
+                if session == ident or meta.get("parentAgentId") == ident:
+                    resultat.append((("vibe", session), liste))
+        elif harnais == "antigravity":
+            for root, agent, _, _, liste in agents_antigravity(racine, [ident]):
+                if root == ident or agent == ident:
+                    resultat.append((("antigravity", root, agent), liste))
+    except SystemExit as erreur:  # tarif inconnu d'un modèle Vibe : la session est signalée, la mesure continue
+        signalements.append(f"Session {harnais} {ident} non lue : {erreur}")
+        return []
+    if not resultat:
+        signalements.append(f"Session {harnais} {ident} introuvable ou sans appel mesuré.")
+    return resultat
+
+
+def _candidats_repli(harnais: str, worktree: str, racines: dict[str, Path]) -> list[tuple[str, datetime]]:
+    """Sessions du harnais dont le dossier de travail est le worktree : ``[(identifiant, début), ...]``."""
+    racine = racines.get(harnais)
+    if racine is None or not racine.is_dir():
+        return []
+    trouves: list[tuple[str, datetime]] = []
+    if harnais == "claude":
+        dossier = dossier_transcriptions(Path(worktree), racine)
+        for fichier in sorted(dossier.glob("*.jsonl")) if dossier.is_dir() else []:
+            liste = appels(fichier, details=True)
+            cwd = next((a["cwd"] for a in liste if a.get("cwd")), None)
+            debut = _instant_aware(liste[0]["ts"]) if liste else None
+            if debut and _sous_chemin(cwd, worktree):
+                trouves.append((fichier.stem, debut))
+    elif harnais == "vibe":
+        for dossier in sorted(p for p in racine.iterdir() if p.is_dir()):
+            try:
+                meta = json.loads((dossier / "meta.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(meta, dict):
+                continue
+            environnement = meta.get("environment") if isinstance(meta.get("environment"), dict) else {}
+            debut = _instant_aware(meta.get("start_time"))
+            if debut and _sous_chemin(environnement.get("working_directory"), worktree):
+                trouves.append((dossier.name, debut))
+    elif harnais == "antigravity":
+        resumes = _workspaces_resumes_antigravity(racine)
+        for dossier in sorted(p for p in racine.iterdir() if p.is_dir()):
+            transcript = dossier / ".system_generated" / "logs" / "transcript.jsonl"
+            if not transcript.is_file():
+                continue
+            espaces = set(resumes.get(dossier.name, set())) | {_norm_chemin(Path(w)) for w in _lire_liens_antigravity(transcript)["workspaces"]}
+            liste = appels_antigravity(dossier)
+            debut = _instant_aware(liste[0]["ts"]) if liste else None
+            if debut and any(_sous_chemin(w, worktree) for w in espaces):
+                trouves.append((dossier.name, debut))
+    return trouves
+
+
+def cout_par_story(manifestes: list[dict], racines: dict[str, Path]) -> tuple[list[dict], list[str]]:
+    """Lignes de ``par-story.csv`` (une par story, harnais et rôle) et signalements.
+
+    Passe 1 : les sessions nommées par les manifestes (``rattachement = manifeste``). Passe 2 : pour chaque appel,
+    les sessions du même harnais non nommées ailleurs, dont le dossier de travail est le worktree de l'appel et qui
+    commencent dans [debut, fin] (``rattachement = repli``). Une session n'est comptée qu'une fois.
+    """
+    signalements: list[str] = []
+    vus: set[tuple] = set()
+    groupes: dict[tuple[str, str, str], dict] = {}
+    nommees = {(m["harnais"], ident) for m in manifestes for ident in m["sessions"]}
+
+    def groupe(m: dict) -> dict:
+        return groupes.setdefault(
+            (m["story"], m["harnais"], m["role"]),
+            {"appels": 0, "cout": 0.0, "sessions": set(), "incidents": 0, "repli": False},
+        )
+
+    def compter(m: dict, ident: str, repli: bool) -> None:
+        g = groupe(m)
+        for cle, liste in _lire_session_appel(m["harnais"], ident, racines, signalements):
+            if cle in vus:
+                continue
+            vus.add(cle)
+            g["cout"] += couts(liste, strict_prix=False)["cout"]
+            g["sessions"].add((m["harnais"], ident))
+            g["repli"] = g["repli"] or repli
+
+    for m in manifestes:
+        g = groupe(m)
+        g["appels"] += 1
+        g["incidents"] += 1 if m["incident"] else 0
+        if m["harnais"] == "copilot":
+            signalements.append("Harnais copilot : aucun lecteur de session, coût non mesuré (compté à 0).")
+        for ident in m["sessions"]:
+            compter(m, ident, repli=False)
+    for m in sorted(manifestes, key=lambda x: x["debut"] or datetime.min.replace(tzinfo=UTC)):
+        if not (m["worktree"] and m["debut"] and m["fin"]):
+            continue
+        for ident, debut in _candidats_repli(m["harnais"], m["worktree"], racines):
+            if (m["harnais"], ident) in nommees or not (m["debut"] <= debut <= m["fin"]):
+                continue
+            compter(m, ident, repli=True)
+    lignes = []
+    for (story, harnais, role), g in sorted(groupes.items()):
+        lignes.append(
+            {
+                "story": story,
+                "harnais": harnais,
+                "role": role,
+                "appels": g["appels"],
+                "cout_usd": round(g["cout"], 4),
+                "sessions": len(g["sessions"]),
+                "incidents": g["incidents"],
+                "rattachement": "repli" if g["repli"] else "manifeste",
+            }
+        )
+    return lignes, sorted(set(signalements))
+
+
+def section_par_story(lignes: list[dict]) -> list[str]:
+    """Section ``## Par story, tous harnais`` de resume.md : une ligne par rôle, un total par story."""
+    sortie = ["## Par story, tous harnais", "", LIGNE_QUOTA, ""]
+    sortie += ["| Story | Harnais | Rôle | Appels | Coût (USD) | Sessions | Incidents | Rattachement |", "|---|---|---|---:|---:|---:|---:|---|"]
+    for story in sorted({l["story"] for l in lignes}):
+        sous = [l for l in lignes if l["story"] == story]
+        for l in sous:
+            sortie.append(
+                f"| {story} | {l['harnais']} | {l['role']} | {l['appels']} | {l['cout_usd']:.4f} | {l['sessions']} | {l['incidents']} | {l['rattachement']} |"
+            )
+        sortie.append(
+            f"| **Total {story}** | | | {sum(l['appels'] for l in sous)} | **{sum(l['cout_usd'] for l in sous):.4f}** | "
+            f"{sum(l['sessions'] for l in sous)} | {sum(l['incidents'] for l in sous)} | |"
+        )
+    return sortie
+
+
+def main_appels(options: argparse.Namespace) -> int:
+    dossier: Path = options.appels
+    if not dossier.is_dir():
+        print(f"Aucun dossier d'appels sous {dossier}", file=sys.stderr)
+        return 1
+    manifestes, signalements = lire_manifestes(dossier)
+    racines = {
+        "claude": options.racine,
+        "vibe": options.vibe if options.vibe is not None else _home_vibe() / "logs" / "session" / "unified",
+        "antigravity": options.antigravity if options.antigravity is not None else Path.home() / ".gemini" / "antigravity" / "brain",
+    }
+    lignes, plus = cout_par_story(manifestes, racines)
+    signalements += plus
+    options.out.mkdir(parents=True, exist_ok=True)
+    with (options.out / "par-story.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=ENTETES_PAR_STORY)
+        writer.writeheader()
+        writer.writerows(lignes)
+    texte = ["# Coût par story, tous harnais", ""]
+    texte += section_par_story(lignes) if lignes else ["## Par story, tous harnais", "", LIGNE_QUOTA, "", "Aucun appel lisible."]
+    if signalements:
+        texte += ["", "## Signalements", ""] + [f"- {s}" for s in signalements]
+    (options.out / "resume.md").write_text("\n".join(texte) + "\n", encoding="utf-8")
+    print("\n".join(texte))
+    return 0 if lignes else 1
+
+
 def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
@@ -1911,6 +2150,14 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
         "sans valeur : $CODEX_HOME/sessions, sinon ~/.codex/sessions. Coût en équivalent aux tarifs API OpenAI publics (pas la facture "
         "de l'abonnement), impact indisponible",
     )
+    analyseur.add_argument(
+        "--appels",
+        type=Path,
+        default=None,
+        metavar="DOSSIER",
+        help="coût par story, tous harnais : lit les appel.json (lancer_role.py) sous DOSSIER et rattache les sessions Claude (--racine), "
+        "Vibe (--vibe) et Antigravity (--antigravity) à leur story et leur rôle ; à lancer seul ; écrit par-story.csv et resume.md dans --out",
+    )
     analyseur.add_argument("--du", type=date_iso, metavar="AAAA-MM-JJ",
                            help="ne retenir que les arbres d'agents dont le premier appel (date locale) est à cette date ou après")
     analyseur.add_argument("--au", type=date_iso, metavar="AAAA-MM-JJ",
@@ -1921,6 +2168,11 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     analyseur.add_argument("--avant-apres", type=date_iso, metavar="AAAA-MM-JJ",
                            help="raccourci de --comparer : A = les 30 jours avant la date, B = de la date à aujourd'hui")
     options = analyseur.parse_args(argv)
+    if options.appels is not None:
+        if options.codex is not None or options.opencode is not None or options.agent or options.filtre or options.session \
+                or options.du or options.au or options.comparer or options.avant_apres:
+            analyseur.error("--appels se lance seul (seuls --racine, --vibe, --antigravity et --out l'accompagnent)")
+        return main_appels(options)
     if options.avant_apres and options.comparer:
         analyseur.error("--comparer et --avant-apres s'excluent")
     if (options.comparer or options.avant_apres) and (options.du or options.au):
