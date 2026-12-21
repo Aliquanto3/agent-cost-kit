@@ -41,3 +41,6 @@ export type Cumul = {
 
 /** 0 : une ligne ; 1 : tableau par modèle et sous-agents ; 2 : plus le contexte. */
 export type Niveau = 0 | 1 | 2
+
+/** Une fenêtre de quota du moteur. `remise` : heure de remise à zéro (ms depuis l'époque), absente si `resetsAt` manque ou est illisible. */
+export type Limite = { genre: string; pct: number; remise?: number }

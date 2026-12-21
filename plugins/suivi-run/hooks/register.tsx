@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import { alertes, cleGardees, idStory, ligneAgir, lireSynthese, panneau, scriptInstalle, tete, worktreesEtat } from './rendu'
+import { alertes, cleGardees, idStory, ligneAgir, lireLimites, lireSynthese, panneau, scriptInstalle, tete, worktreesEtat } from './rendu'
 import type { Operation, SousAgent, Synthese, Usage } from '../types'
 
 /**
@@ -315,7 +315,7 @@ async function lireUsage($: EngineInterface): Promise<Usage> {
     const u = await $.session.usage()
     return {
       contexte: u.context.percent,
-      limite5h: u.rateLimits.find(l => l.kind === 'five_hour')?.percentUsed,
+      limites: lireLimites(u.rateLimits ?? []),
       cout: u.cost?.usd,
     }
   } catch {

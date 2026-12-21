@@ -14,9 +14,20 @@ Un mod Claude Code, installable seul, affiche au-dessus du prompt ce que coûte 
 ```
 
 La bande a trois niveaux. Un clic sur la ligne (terminal plein écran) ou la touche `1` (prompt vide, ou après ctrl+x tab) passe au niveau suivant puis replie ; `2` remonte d'un niveau. Le niveau choisi est gardé d'une session à l'autre :
-1. une ligne discrète : `💰 ≈ 14,5 $ · 📖 17 M lus · 🪶 62 k écrits · 🧠 238 k · 🌱 0,5–1 kgCO₂e estimé` (📖 : tout ce qui est renvoyé au modèle, entrée et cache, tous tours et sous-agents ; 🪶 : sortie ; 🧠 : contexte de la dernière réponse de la session principale, entrée et cache, le `total_input_tokens` de la status line, proche de `/context` sans lui être égal, absent après `/compact` jusqu'à la réponse suivante). Ligne trop large : la mention `⏳` tombe d'abord, puis le 🧠, puis les mots « lus » et « écrits » ; le coût et le carbone restent ;
-2. un tableau par modèle (entrée, sortie, lecture et écriture du cache, coût, gCO₂e) suivi d'une ligne d'aide (📖 relu à chaque tour, 🪶 généré), une ligne par sous-agent (type, coût, impact, modèle, description), la source de l'impact, pour comparer le total `/cost` du moteur, et la commande d'analyse complète de la session (`/agent-cost-kit:mesurer-couts --session <id>`, du plugin `agent-cost-kit`), qui relit toutes les transcriptions pour chercher des optimisations ;
+1. une ligne discrète : `💰 ≈ 14,5 $ · 📖 17 M lus · 🪶 62 k écrits · 🧠 238 k · 🌱 0,5–1 kgCO₂e estimé` (📖 : tout ce qui est renvoyé au modèle, entrée et cache, tous tours et sous-agents ; 🪶 : sortie ; 🧠 : contexte de la dernière réponse de la session principale, entrée et cache, le `total_input_tokens` de la status line, proche de `/context` sans lui être égal, absent après `/compact` jusqu'à la réponse suivante). Quand une fenêtre de quota atteint 70 % (5 h, 7 j ou plafond), `⏱ 7 j 82 %` s'insère après le coût ; sous 70 %, rien. Ligne trop large : la mention `⏳` tombe d'abord, puis le `⏱`, puis le 🧠, puis les mots « lus » et « écrits » ; le coût et le carbone restent ;
+2. un tableau par modèle (entrée, sortie, lecture et écriture du cache, coût, gCO₂e) suivi d'une ligne d'aide (📖 relu à chaque tour, 🪶 généré), une ligne par sous-agent (type, coût, impact, modèle, description), une ligne `Quotas (officiels) : 5 h 63 % → 14:20 · 7 j 41 % → mar. 09:00` (heure de remise : `→ 14:20` le même jour, `→ mar. 09:00` sous 7 jours, `→ 28/12` au-delà, sans flèche si elle est déjà passée ; ligne absente hors abonnement), la source de l'impact, un pied qui dit `💰 ≈ recalculé par le kit (tarifs publics, sous-agents compris) · moteur : 14,2 $ (officiel)` pour comparer avec le total du moteur, et la commande d'analyse complète de la session (`/agent-cost-kit:mesurer-couts --session <id>`, du plugin `agent-cost-kit`), qui relit toutes les transcriptions pour chercher des optimisations ;
 3. en plus, le remplissage du contexte façon `/context`, par catégorie (estimation locale, gratuite).
+
+Officiel ou recalculé :
+
+| Chiffre | Origine |
+|---|---|
+| 🧠 contexte | officiel (moteur) |
+| ⏱ quotas et heure de remise | officiel (moteur) |
+| 💰 `moteur : … (officiel)` | officiel : le total du moteur, aux niveaux 2 et 3 |
+| 💰 ≈ | recalculé par le kit (usage de fin de tour, tarifs publics) |
+| 📖, 🪶 | recalculés par le kit |
+| 🌱 | recalculé par le kit, estimé (fourchette) |
 
 Les cumuls viennent de l'usage de chaque fin de tour, session principale et sous-agents. Ils survivent au rechargement du mod et à `--resume`, et repartent de zéro après `/clear`. Quand le mod est activé en cours de session (hot reload, ou session reprise sans cumul mémorisé), il reconstitue une fois l'historique en relisant les transcriptions locales (`~/.claude/projects/…`), sous-agents compris, sans retarder l'affichage de la bande. Les prix et les coefficients d'impact (EcoLogits, ImpactIA) sont dans `plugins/couts-session/donnees/tarifs.json`, les mêmes que ceux de `mesurer_couts.py` ; `donnees/generer_tarifs.py` en tire le module TypeScript du mod (`--verifier` contrôle les deux).
 

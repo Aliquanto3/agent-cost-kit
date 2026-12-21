@@ -4,7 +4,7 @@ import type { Compteurs, Cumul, Niveau } from '../types'
 import { additionner, VIDE } from './calcul'
 import { analyser, fusionner, idSousAgent, nombre, nomDossierProjet, retrancher } from './historique'
 import type { Historique, ParModele } from './historique'
-import { colonnes, corps, tete } from './rendu'
+import { colonnes, corps, lireLimites, tete, vigilance } from './rendu'
 import type { Contexte } from './rendu'
 
 /**
@@ -456,6 +456,15 @@ export const register: Register = on => {
       usage = undefined
     }
     const ctxTokens = usage?.context.tokens
+    // Quotas officiels : vides hors abonnement ou sans champ ; l'heure vient de l'horloge du moteur
+    // (lecture seule, rendu pur). Horloge en échec : la dernière heure connue, la bande reste.
+    let instant = maintenant
+    try {
+      instant = await $.clock.now()
+    } catch {
+      // repli ci-dessus
+    }
+    const limites = lireLimites(usage?.rateLimits ?? [])
     if (usage && niveau > 0) {
       coutMoteur = usage.cost?.usd
       const b = usage.context.breakdown
@@ -470,8 +479,8 @@ export const register: Register = on => {
         }
       }
     }
-    const ligneTete = tete(cumulAffiche, niveau < 2 ? '▸' : '▾', largeur - place, ctxTokens)
-    const lignes = corps({ cumul: cumulAffiche, niveau, largeur, lignesMax: e.props.maxRows, coutMoteur, contexte, maintenant })
+    const ligneTete = tete(cumulAffiche, niveau < 2 ? '▸' : '▾', largeur - place, ctxTokens, niveau === 0 ? vigilance(limites) : '')
+    const lignes = corps({ cumul: cumulAffiche, niveau, largeur, lignesMax: e.props.maxRows, coutMoteur, limites, instant, contexte, maintenant })
     return (
       <Box flexDirection="column">
         <Box flexDirection="row">
