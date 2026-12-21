@@ -42,6 +42,8 @@ Tu rejoues le bilan mensuel des tokens depuis les transcriptions locales, sans a
    uv run --no-project python "<depot>/scripts/bilan_tokens.py" --fusionner a.json b.json ... --out <dossier>
    ```
 
+   Si les PC écrivent dans un dossier synchronisé (OneDrive, partage réseau), passe le dossier : `--fusionner <dossier synchronisé> [--mois AAAA-MM]` prend ses `<mois>-*.json` (hors `*-consolide.json`) ; avec plusieurs mois et sans `--mois`, le script s'arrête (code 2) en listant les mois.
+
    Le script refuse deux fichiers de période (mois, `du`, `au`), de mix ou de méthode d'impact différents, ou une machine présente deux fois. Publie ensuite le `<mois>-consolide.html` comme à l'étape 3.
 
 Rappels à donner si le sujet surprend l'utilisateur : les transcriptions sont lues en local uniquement ; le coût est un équivalent au tarif public de l'API, pas la facture d'un abonnement ; l'impact environnemental suit la méthode indiquée dans la page : ImpactIA (défaut, expérimental) compte l'input, sa fourchette reflète surtout la lecture du cache ; EcoLogits ne compte que l'output, c'est une borne basse.

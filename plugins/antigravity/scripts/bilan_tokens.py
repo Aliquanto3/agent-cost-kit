@@ -35,7 +35,7 @@ Deux modes :
   blocs sont des blocs de type Codex (``--detail`` ne les couvre pas non plus). Mois en UTC ; un mois sans session
   OpenCode laisse le bilan identique à celui sans l'option ; une base absente ou d'un schéma inconnu arrête un
   bilan OpenCode seul, et est signalée puis écartée d'un bilan mixte.
-- **Fusion** (``--fusionner a.json b.json ...``) : combine plusieurs bilans ``<mois>-<machine>.json``
+- **Fusion** (``--fusionner a.json b.json ...`` ou ``--fusionner <dossier> [--mois AAAA-MM]``) : combine plusieurs bilans ``<mois>-<machine>.json``
   du même mois, un par machine, en un ``<mois>-consolide.json`` + ``.html``. Chaque bilan porte une clé
   ``sessions`` (identifiant de session → blocs de tokens par modèle, mêmes champs que ``modeles``) : à la
   fusion, une session présente dans plusieurs bilans n'est comptée qu'une fois (la première machine dans
@@ -64,6 +64,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import sys
 from collections import Counter
 from datetime import date, datetime, timezone
@@ -808,8 +809,53 @@ def charger_bilan(chemin: Path) -> dict:
     return bilan
 
 
+# <AAAA-MM>-<machine>.json ; les bilans de période (<du>_<au>-<machine>.json) n'en sont pas.
+_BILAN_MENSUEL = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])-(?!\d{2}_\d{4}-\d{2}-\d{2}-).+\.json")
+
+
+def _est_bilan(chemin: Path) -> bool:
+    try:
+        bilan = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(bilan, dict) and bilan.get("schema") == SCHEMA
+
+
+def developper_fusion(entrees: list[str], mois: str | None = None) -> list[Path]:
+    """Fichiers à fusionner : un dossier donne ses ``<mois>-*.json`` (hors ``*-consolide.json``) pour ``mois``,
+    sinon pour l'unique mois présent ; plusieurs mois sans ``mois`` : code 2 avec la liste. Un fichier reste tel quel."""
+    chemins: list[Path] = []
+    for entree in entrees:
+        dossier = Path(entree)
+        if not dossier.is_dir():
+            chemins.append(dossier)
+            continue
+        candidats = []
+        for c in sorted(dossier.glob("*.json"), key=lambda p: p.name):
+            if c.name.endswith("-consolide.json") or not _BILAN_MENSUEL.fullmatch(c.name):
+                continue
+            if not _est_bilan(c):
+                print(f"{c} écarté : ce n'est pas un bilan {SCHEMA}.", file=sys.stderr)
+                continue
+            candidats.append(c)
+        presents = sorted({c.name[:7] for c in candidats})
+        choisi = mois or (presents[0] if len(presents) == 1 else None)
+        if choisi is None:
+            if presents:
+                print(f"{dossier} contient plusieurs mois : {', '.join(presents)}. Précisez --mois.", file=sys.stderr)
+            else:
+                print(f"{dossier} ne contient aucun bilan <mois>-*.json à fusionner.", file=sys.stderr)
+            raise SystemExit(2)
+        retenus = [c for c in candidats if c.name.startswith(f"{choisi}-")]
+        if not retenus:
+            print(f"{dossier} : aucun bilan pour le mois {choisi} (mois présents : {', '.join(presents) or 'aucun'}).", file=sys.stderr)
+            raise SystemExit(2)
+        chemins.extend(retenus)
+    return chemins
+
+
 def commande_fusion(options) -> int:
-    bilans = [charger_bilan(Path(c)) for c in options.fusionner]
+    bilans = [charger_bilan(c) for c in developper_fusion(options.fusionner, getattr(options, "mois", None))]
     mois = {b["mois"] for b in bilans}
     if len(mois) > 1:
         sys.exit(f"Mois différents dans les bilans à fusionner : {sorted(mois)}.")
@@ -985,13 +1031,17 @@ def main() -> int:
                            help="méthode d'impact : impactia (défaut, entrée comptée, expérimental) ou ecologits (sortie seule)")
     analyseur.add_argument("--langues", default=",".join(i18n.LANGUES),
                            help="pages HTML à écrire, séparées par des virgules (défaut : fr,en,de ; le français est toujours écrit)")
-    analyseur.add_argument("--fusionner", nargs="+", metavar="JSON", help="fusionne ces bilans (une machine chacun) au lieu de collecter")
+    analyseur.add_argument("--fusionner", nargs="+", metavar="JSON_OU_DOSSIER",
+                           help="fusionne ces bilans (une machine chacun) ou les <mois>-*.json d'un dossier (avec --mois si plusieurs mois) au lieu de collecter")
     options = analyseur.parse_args()
     if options.mois and (options.du or options.au):
         analyseur.error("--mois est exclusif avec --du/--au.")
     if options.fusionner:
         # La fusion relit des JSON déjà collectés : une option de collecte serait ignorée en silence.
-        ignorees = [f"--{nom.replace('_', '-')}" for nom in ("mois", "du", "au", "dossier", "racine", "vibe", "antigravity", "codex", "copilot", "kilo", "opencode")
+        # --mois reste admis pour choisir le mois d'un dossier à fusionner.
+        avec_dossier = any(Path(c).is_dir() for c in options.fusionner)
+        noms = ("du", "au") if avec_dossier else ("mois", "du", "au")
+        ignorees = [f"--{nom.replace('_', '-')}" for nom in (*noms, "dossier", "racine", "vibe", "antigravity", "codex", "copilot", "kilo", "opencode")
                     if getattr(options, nom) is not None]
         if ignorees:
             analyseur.error(f"--fusionner relit des bilans déjà collectés, option(s) de collecte refusée(s) : {', '.join(ignorees)}.")

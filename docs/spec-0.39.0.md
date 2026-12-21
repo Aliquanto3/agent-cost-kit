@@ -547,6 +547,21 @@ Tranchés le 2026-12-21 : **tout comme recommandé**, soit 1 B (180 jours), 2 A 
 
    Recommandation : **A**. Le client voit à la fois ce que GitHub lui décompte et ce que coûterait l'API, sans confondre les deux.
 
+## Revue — story 3.8
+
+### Passe 1 (2026-12-21, SHA revu 2e7c6d2, CI absente : branche non poussée, ruff et tests ciblés en local)
+
+Base : empilée sur feat/0.39.0-kilo, #129 non fusionnée (`git branch -r --contains 2549327` ne donne que la branche kilo) : pas de rebase.
+- Nit · medium · second avis · rejeté : CHANGELOG et version décrivent 3.7, absente de cette branche. Décision de l'orchestrateur : la PR de 3.7 est fusionnée avant celle-ci.
+- Important · low · second avis · corrigé : le filtre `\d{4}-\d{2}-` acceptait les bilans de période (`2026-12-01_2026-12-15-pc2.json`) et les mois invalides (`2026-13-`). Regex `_BILAN_MENSUEL` : mois 01-12, puis `-<machine>.json`, bilans de période exclus. Test ajouté.
+- Important · low · second avis · corrigé : un JSON non-bilan au préfixe mois bloquait toute la fusion (code 1). Écarté avec avertissement sur stderr (JSON illisible ou sans `schema` attendu) ; les fichiers donnés explicitement gardent l'arrêt.
+- Nit · low · second avis · corrigé : tri sur `c.name` (ordre identique entre postes, Windows compris).
+- Nit · low · second avis · corrigé : une machine nommée `consolide` serait écartée ; une phrase le dit dans `docs/bilan-tokens.md` (copie Antigravity régénérée, `--verifier` vert).
+- Nit · low · second avis · corrigé : `docs/mesurer-couts.md` ligne 5, `@v0.37.0` devient `@v0.39.0`.
+- Couverture · second avis · corrigée : dossier vide (code 2), mélange fichier + dossier avec `--mois`, `--mois` avec dossier au niveau CLI, `--mois` refusé sans dossier, JSON non-bilans, ordre. Les tests existants qui écrivaient `{}` écrivent désormais un bilan de schéma valide.
+- Écart déclaré accepté : `--mois` admis avec `--fusionner` seulement quand un dossier est donné (sans dossier il serait ignoré en silence ; refus testé).
+- Complexité : 0 constat (une lecture de chaque JSON candidat, un tri).
+
 ## Revue de la spec
 
 ### Passe 1 (2026-12-21, `second-avis` Haiku, base 543439f)
