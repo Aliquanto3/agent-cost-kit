@@ -14,6 +14,7 @@ Bibliothèque standard seulement, Python 3.10. Mode d'emploi : docs/multi-harnai
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -97,8 +98,19 @@ def git(args: list[str], cwd: Path) -> tuple[int, str]:
     return p.returncode, p.stdout
 
 
+def empreinte(chemin: Path) -> str | None:
+    """SHA-256 du contenu d'un fichier, None s'il est absent ou illisible."""
+    try:
+        return hashlib.sha256(chemin.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def statut(top: Path, exclus: set[str]) -> list[str]:
-    """Entrées de `git status --porcelain -z`, fichiers non suivis compris, hors fichiers du script."""
+    """Entrées de `git status --porcelain -z`, fichiers non suivis compris, hors fichiers du script.
+
+    Chaque entrée porte l'empreinte du contenu du fichier : réécrire un fichier déjà modifié ou
+    déjà non suivi change donc le statut, même si sa ligne porcelain reste la même."""
     _, sortie = git(["status", "--porcelain", "-z", "--untracked-files=all"], top)
     jetons = sortie.split("\0")
     entrees, i = [], 0
@@ -110,7 +122,7 @@ def statut(top: Path, exclus: set[str]) -> list[str]:
         if "R" in j[:2] or "C" in j[:2]:
             i += 1  # chemin d'origine du renommage
         if j[3:] not in exclus:
-            entrees.append(j)
+            entrees.append(f"{j}\0{empreinte(top / j[3:])}")
     return sorted(entrees)
 
 
@@ -288,8 +300,13 @@ def commande_vibe(a, sid: str, consigne: Path, instructions: Path) -> tuple[list
         chemin = toml_role_vibe(a.role)
         if chemin is None:
             raise ErreurUsage(f"TOML du rôle {a.role} introuvable (VIBE_HOME/agents, vibe-agents du kit)")
-        role = lire_toml(chemin.read_text(encoding="utf-8"))
+        try:
+            role = lire_toml(chemin.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:  # TOMLDecodeError et UnicodeDecodeError sont des ValueError
+            raise ErreurUsage(f"TOML du rôle {a.role} illisible ({chemin}) : {e}") from e
         alias = role.get("active_model")
+        if not a.modele and not (isinstance(alias, str) and alias):
+            raise ErreurUsage(f"TOML du rôle {a.role} sans active_model ({chemin}) et --modele absent")
         instructions.write_text(role.get("instructions") or "", encoding="utf-8")
         args += ["--system-prompt-file", str(instructions)]
         for outil in role.get("enabled_tools") or []:
@@ -417,6 +434,13 @@ def main(argv: list[str] | None = None) -> int:
     m.update(harnais=a.harnais, role=a.role, story=a.story, worktree=str(worktree), rapport=str(rapport),
              modele=a.modele, effort=a.effort)
 
+    def etat_rapport() -> tuple[int, int] | None:
+        try:
+            st = rapport.stat()
+        except OSError:
+            return None
+        return st.st_mtime_ns, st.st_size
+
     def fin(incidents: list[str]) -> int:
         m["fin"] = maintenant()
         m["duree_s"] = round(time.monotonic() - m0, 3)
@@ -457,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     out = rapport.with_name(rapport.name + ".stdout.txt")
     err = rapport.with_name(rapport.name + ".stderr.txt")
     instructions = rapport.with_name(rapport.name + ".instructions.md")
+    rapport_avant = etat_rapport()  # un rapport préexistant que le harnais n'a pas réécrit compte comme vide
     sid = str(uuid.uuid4())
     try:
         if a.harnais == "claude":
@@ -497,6 +522,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         vide = not rapport.read_bytes().strip()
     except OSError:
+        vide = True
+    if rapport_avant is not None and etat_rapport() == rapport_avant:
         vide = True
     if vide:
         incidents.append("rapport_vide")

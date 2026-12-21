@@ -49,9 +49,12 @@ if racine:
 if "petit_enfant" in actions:
     code = ("import sys, time\nfrom pathlib import Path\n"
             "while True:\n    Path(sys.argv[1]).write_text(str(time.time()))\n    time.sleep(0.5)\n")
-    subprocess.Popen([sys.executable, "-c", code, os.environ["FAUX_TEMOIN"]])
+    pe = subprocess.Popen([sys.executable, "-c", code, os.environ["FAUX_TEMOIN"]])
+    Path(os.environ["FAUX_TEMOIN"] + ".pid").write_text(str(pe.pid))  # lancé, même s'il n'a pas encore écrit
 if "rapport" in actions:
     Path(os.environ["FAUX_RAPPORT"]).write_text("# Rapport\nok\n", encoding="utf-8")
+if "reecrit" in actions:
+    Path("brouillon.txt").write_text("autre contenu", encoding="utf-8")
 if "fichier" in actions:
     Path("nouveau.txt").write_text("x", encoding="utf-8")
 if "commit" in actions:
@@ -202,6 +205,34 @@ def test_second_avis_qui_ecrit_code_4(env, monkeypatch, actions):
     assert (code, appel["incident"]) == (4, "ecriture_inattendue")
 
 
+def test_second_avis_reecrit_un_fichier_deja_sale_code_4(env, monkeypatch):
+    (env["wt"] / "brouillon.txt").write_text("sale", encoding="utf-8")  # non suivi avant l'appel
+    monkeypatch.setenv("FAUX_ACTIONS", "rapport,reecrit")
+    code, appel = lancer(env, role="second-avis")
+    assert (code, appel["incident"], appel["arbre_sale"]) == (4, "ecriture_inattendue", True)
+
+
+def test_second_avis_arbre_sale_inchange_code_0(env, monkeypatch):
+    (env["wt"] / "brouillon.txt").write_text("sale", encoding="utf-8")
+    (env["wt"] / "README.md").write_text("modifié\n", encoding="utf-8")
+    monkeypatch.setenv("FAUX_ACTIONS", "rapport")
+    code, appel = lancer(env, role="lookup")
+    assert (code, appel["incidents"], appel["arbre_sale"]) == (0, [], True)
+
+
+def test_rapport_preexistant_non_reecrit_code_1(env, monkeypatch):
+    rapport = env["sortie"] / "rapport.md"
+    rapport.parent.mkdir(parents=True)
+    rapport.write_text("# Rapport d'un appel précédent\n", encoding="utf-8")
+    os.utime(rapport, (time.time() - 3600, time.time() - 3600))
+    monkeypatch.setenv("FAUX_ACTIONS", "commit")
+    code, appel = lancer(env)
+    assert (code, appel["incident"]) == (1, "rapport_vide")
+    monkeypatch.setenv("FAUX_ACTIONS", "rapport")  # réécrit cette fois
+    code, appel = lancer(env, role="lookup")
+    assert (code, appel["incidents"]) == (0, [])
+
+
 def test_second_avis_rapport_sous_le_worktree_code_0(env, monkeypatch):
     rapport = env["wt"] / "_revue" / "rapport.md"
     monkeypatch.setenv("FAUX_RAPPORT", str(rapport))
@@ -219,10 +250,12 @@ def test_delai_tue_l_arbre_code_124(env, monkeypatch):
     t0 = time.monotonic()
     code, appel = lancer(env, role="second-avis", **{"--time-limit": "2"})
     assert code == 124 and time.monotonic() - t0 < 10
-    assert temoin.exists()  # le petit-enfant a bien tourné
-    fige = temoin.read_text()
+    assert Path(str(temoin) + ".pid").exists()  # le petit-enfant a bien été lancé
+    # Sur une machine chargée, il peut avoir été tué avant sa première écriture : le témoin reste
+    # alors absent. Dans les deux cas, il ne doit plus changer.
+    fige = temoin.read_text() if temoin.exists() else None
     time.sleep(3)
-    assert temoin.read_text() == fige, "le petit-enfant survit au délai"
+    assert (temoin.read_text() if temoin.exists() else None) == fige, "le petit-enfant survit au délai"
     assert appel["code_harnais"] is None and appel["incident"] == "delai"
 
 
@@ -366,6 +399,23 @@ def test_commande_vibe(env, monkeypatch):
     sid = argv[argv.index("--session-id") + 1]
     assert appel["sessions"] == [{"id": sid, "chemin": str(racine / sid)}]
     assert (appel["modele"], appel["effort"]) == ("cost-kit-dev", "high")
+
+
+@pytest.mark.parametrize("toml", ['agent_type = "subagent"\nenabled_tools = ["bash"]\n',  # sans active_model
+                                  'active_model = "x\n[[[',  # TOML invalide
+                                  b"active_model = \"\xff\xfe\"\n"])  # pas de l'UTF-8
+def test_vibe_toml_de_role_invalide_code_64(env, monkeypatch, toml):
+    agents = env["tmp"] / "vibe-home" / "agents"
+    agents.mkdir(parents=True)
+    chemin = agents / "dev-story.toml"
+    if isinstance(toml, bytes):
+        chemin.write_bytes(toml)
+    else:
+        chemin.write_text(toml, encoding="utf-8")
+    monkeypatch.setenv("FAUX_ACTIONS", "rapport,commit")
+    code, appel = lancer(env, harnais="vibe", extra=["--max-price", "0.5"])
+    assert (code, appel["incident"], appel["code_harnais"]) == (64, "usage", None)
+    assert not (env["tmp"] / "trace.json").exists()
 
 
 def test_vibe_orchestrateur_sans_model(env, monkeypatch):

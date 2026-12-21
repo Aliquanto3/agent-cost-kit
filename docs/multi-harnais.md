@@ -42,12 +42,12 @@ Sous Vibe, `--agent` n'est pas utilisé, parce que les TOML du kit sont de type 
 | Code | Incident | Condition |
 |---|---|---|
 | 0 | — | rapport non vide et contrôle Git conforme au rôle |
-| 1 | `rapport_vide` | rapport absent ou vide |
+| 1 | `rapport_vide` | rapport absent ou vide, ou rapport d'un appel précédent que le harnais n'a pas réécrit (date et taille inchangées) |
 | 2 | `commits_absents` | `dev-story` ou `reviewer` : HEAD égal à `--base`, ou `--base` qui n'est pas ancêtre de HEAD (`git rev-list --count HEAD..<base>` différent de 0) |
 | 3 | `harnais_absent` | CLI introuvable dans le PATH, ou harnais sans lancement sans interaction |
-| 4 | `ecriture_inattendue` | `second-avis` ou `lookup` : HEAD a bougé, ou `git status --porcelain` a changé (fichiers non suivis compris ; le rapport et les fichiers du script sont exclus) |
+| 4 | `ecriture_inattendue` | `second-avis` ou `lookup` : HEAD a bougé, ou `git status --porcelain` a changé (fichiers non suivis compris ; le rapport et les fichiers du script sont exclus), ou le contenu d'un fichier déjà modifié ou non suivi a changé |
 | 5 | `rc_harnais` | le harnais sort en erreur, rapport présent ou non |
-| 64 | `usage` | argument invalide (base inconnue, worktree qui n'est pas un dépôt, story invalide, `--max-price` absent sous Vibe) : rien n'est lancé |
+| 64 | `usage` | argument invalide (base inconnue, worktree qui n'est pas un dépôt, story invalide, `--max-price` absent sous Vibe) ou TOML de rôle Vibe illisible ou sans `active_model` : rien n'est lancé |
 | 124 | `delai` | délai dépassé |
 
 Quand plusieurs incidents se cumulent, le code est celui du premier dans cet ordre : 64, 3, 124, 5, 1, puis 2 ou 4. Un arbre déjà sale avant le lancement est autorisé : il est seulement noté dans le manifeste (`arbre_sale`).
@@ -80,5 +80,8 @@ Les sorties du harnais vont dans `<rapport>.stdout.txt` et `<rapport>.stderr.txt
 
 - **Prix :** sous Claude, `--max-budget-usd` n'est pas un plafond garanti. Le coût est relevé après coup (`mesurer_couts.py --appels`), et c'est le pilote qui tient le plafond par série.
 - **Petit-enfant détaché :** un processus lancé hors de l'arbre (`setsid`, `DETACHED_PROCESS`) échappe au délai.
+- **Sortie normale :** quand le harnais sort de lui-même avant le délai, le script ne tue pas les processus qu'il a laissés derrière lui.
+- **Commandes interdites sous Claude :** `--disallowedTools` filtre par préfixe de commande. Une forme détournée comme `git -C <dossier> push` ou `env git push` n'est pas filtrée. La garantie vient des permissions du dépôt distant, pas de cette liste.
+- **Sessions supplémentaires :** elles sont trouvées par la date de modification sous la racine du harnais. Sous Vibe, cette racine est commune à tous les projets : une session lancée en parallèle, hors de l'appel, peut donc être listée. `sessions[0]` reste l'uuid fixé par le script.
 - **Écriture hors du worktree :** elle n'est pas empêchée. Seules la limite par dossier de travail et les permissions du harnais sont garanties. Le script contrôle l'état Git du worktree, pas le reste du disque.
 - **Appel long depuis Claude Code :** l'outil Bash est limité à 10 min au premier plan. Un appel plus long part donc en arrière-plan, avec un signal de réveil.
