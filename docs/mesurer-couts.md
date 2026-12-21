@@ -184,6 +184,17 @@ Trois limites, dites dans `resume.md` :
 - **Données sensibles** : seules trois lectures, `session_v2`, `session_message` et la clé du catalogue dans `kv` ; les tables de comptes et d'identifiants ne sont jamais lues. Du message ne sont gardés que les tokens, le coût, le modèle, l'agent et les dates : aucun texte. Base ouverte en lecture seule.
 - **Limites** : l'agrégation parent/enfants des sessions n'est pas vérifiée sur des sessions réelles (le retrait des enfants du reste d'un parent est une heuristique) ; `/api/show` d'Ollama n'est pas interrogé (le tag, par exemple `qwen3.6:35b-a3b`, est affiché mais n'entre pas dans le calcul, reporté) ; l'hébergeur d'OpenCode Zen ou de DeepSeek n'a pas de PUE publié (proxy) ; les débits par défaut sont identiques pour tous les modèles locaux et ne servent qu'en repli de la durée mesurée, dont l'intervalle peut inclure l'attente ou l'exécution d'outils (plutôt un majorant) ; les paliers `service_tier` et `batch` du catalogue sont ignorés.
 
+## Plusieurs harnais par story
+
+`mesurer_couts.py --appels <dossier>` donne le coût d'une story qui traverse plusieurs harnais (Claude, Vibe, Antigravity), orchestrateur compris. Il lit tous les `appel.json` sous le dossier (récursif), écrits par `scripts/lancer_role.py` ([multi-harnais.md](multi-harnais.md)), et rattache chaque session à sa story et à son rôle par son identifiant. Il se lance seul ; `--racine` (Claude), `--vibe` et `--antigravity` donnent les dossiers de journaux (défauts habituels), `--out` le dossier de sortie.
+
+- **Rattachement** : par l'identifiant de session du manifeste (`rattachement = manifeste`). Une session absente du manifeste est rattachée par repli (`rattachement = repli`) si son dossier de travail (cwd Claude, `working_directory` Vibe, workspace Antigravity) est le worktree de l'appel ou un de ses sous-dossiers, et si elle commence dans [`debut`, `fin`] de l'appel (bornes incluses). À la jonction de deux appels, elle revient au plus récent. Les chemins sont comparés sans tenir compte de la casse ni des séparateurs. Une session n'est comptée qu'une fois, et jamais par repli si un manifeste la nomme.
+- **Sorties** : `par-story.csv` (une ligne par story, harnais et rôle : `story`, `harnais`, `role`, `appels`, `cout_usd`, `sessions`, `incidents`, `rattachement`) et `resume.md` avec la section `## Par story, tous harnais` (un total par story). `incidents` compte les appels dont `incident` n'est pas nul (ou dont le code n'est pas 0), une fois par appel. `rattachement` d'une ligne vaut `repli` dès qu'une de ses sessions l'est.
+- **Coût** : équivalent API, par les lecteurs et tarifs existants. Le forfait d'un abonnement (Claude Max, Google AI Pro) n'est jamais déduit : « Équivalent API ; la part de quota d'abonnement n'est pas un coût facturé. » Un appel Copilot n'a pas de lecteur de session : il est compté, son coût vaut 0 et un signalement le dit.
+- **Robustesse** : un manifeste illisible ou d'un autre `format` que 1, un manifeste identique à un autre (copie, archive : compté une fois), une session introuvable ou illisible ou un modèle Vibe sans tarif sont signalés dans la section `## Signalements` de `resume.md`, sans arrêter la mesure.
+
+Sans `--appels`, aucune sortie existante ne change.
+
 ## Export OTLP vers un collecteur OpenTelemetry
 
 `scripts/export_otlp.py` envoie le contenu d'un dossier de mesures (`agents.csv`, plus `branches.csv` s'il existe) à un collecteur OpenTelemetry (Datadog, Grafana, MLflow…), en OTLP/HTTP JSON. C'est un script du dépôt, hors paquet `uvx`.
