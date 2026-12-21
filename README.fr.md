@@ -19,7 +19,7 @@ Une page de présentation en anglais : <https://aliquanto3.github.io/agent-cost-
 > **Essayer en 30 secondes** (sans installer le plugin, avec [`uv`](https://docs.astral.sh/uv/)) :
 >
 > ```
-> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.39.0 agent-cost-kit-mesurer --projet .
+> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.40.0 agent-cost-kit-mesurer --projet .
 > ```
 >
 > Elle lit vos transcriptions locales de Claude Code (`~/.claude/projects/`) et écrit son rapport dans `mesures-couts/`. Rien n'est envoyé.
@@ -107,6 +107,8 @@ Autre étape optionnelle et expérimentale, pour une story qui change un écran 
 
 Autre règle expérimentale, avant dev-story : une petite story bien décrite dans `epics.md` (au plus 3 fichiers source, au moins deux critères Given/When/Then, noms à créer), ni à risque ni transverse, part directement en développement, sans cadrage BMAD ; cadrage sinon ou dans le doute ([aiguillage](docs/aiguillage-stories.md)).
 
+Niveaux retouche et doc (expérimental) : un correctif d'au plus ~30 lignes et 3 fichiers, sans module créé ni contrat partagé changé, dont la décision est déjà consignée, passe par dev-story puis second-avis seulement, avec un reviewer sur constat medium ou high ; une modification de documentation seule se passe de revue ; la suite complète n'est pas relancée après chaque retouche ([aiguillage](docs/aiguillage-stories.md#niveaux-retouche-et-doc-expérimental-0400)).
+
 ## Les cinq règles qui comptent
 
 1. **Pas d'agent qui relance des agents.** L'agent intermédiaire pèse 36 à 47 % d'une story ([n = 3 projets](docs/mesures.md?plain=1#L85)).
@@ -145,7 +147,7 @@ Dans `vibe/`, seul `skills/` est généré : `plugin.json`, `hooks/`, `OUTILS.md
 - [Re-tester le kit à la sortie d'un modèle](bancs/README.md) : corpus, bancs et références datées ; le skill `/agent-cost-kit:new-model` vérifie s'il existe un modèle à évaluer, ou déroule l'évaluation pour un identifiant donné.
 
 - [Prise en charge de Mistral Vibe](docs/installation.md#mistral-vibe) : installation (alias `cost-kit-*`, consignes, plugin natif, hooks), cinq agents et huit skills ; [banc léger de calibration Vibe](docs/banc-vibe.md) (sept cellules jouées, indications et non preuves).
-- [Historique des versions](CHANGELOG.md) (version 0.39.0).
+- [Historique des versions](CHANGELOG.md) (version 0.40.0).
 
 **Contribuer** : la CI lance les tests sur Linux et Windows et valide le plugin (`claude plugin validate . --strict`) à chaque PR ; `master` est protégé, une PR ne fusionne que si la CI est verte.
 

@@ -20,6 +20,7 @@ Puis, dans votre projet : `/cost-kit-install`. Le skill :
 - explique l'enchaînement des agents ;
 - pour un projet à interface web, propose en option (expérimental) le sous-agent `verif-front`, un modèle copié dans `.claude/agents/` : après dev-story, il vérifie les critères dans un vrai navigateur (`docs/verif-front.md`) ;
 - explique la règle expérimentale d'aiguillage : une petite story bien décrite dans `epics.md` (au plus 3 fichiers source, au moins deux critères Given/When/Then, noms à créer), ni à risque ni transverse, part directement en dev-story, sans cadrage BMAD ; cadrage sinon ou dans le doute (`docs/aiguillage-stories.md`) ;
+- explique les niveaux expérimentaux retouche et doc : un correctif court dont la décision est consignée passe par dev-story puis second-avis, le reviewer seulement sur constat medium ou high ; la documentation seule se passe de revue (`docs/aiguillage-stories.md`) ;
 - vous rappelle de redémarrer Claude Code.
 
 ## Mistral Vibe

@@ -57,3 +57,25 @@ Dans le journal d'un run autonome, marquer la story aiguillée par le résultat 
 Après au moins 10 stories aiguillées, comparer avec les stories cadrées : constats Important du reviewer par story, passes de revue, reprises (`dev-story` relancé), coût par story (`mesurer-couts`).
 
 **Stable** si les stories aiguillées n'ont pas plus de constats Important ni de reprises que les stories cadrées comparables. **Sinon**, retirer la règle ou la restreindre.
+
+## Niveaux retouche et doc (expérimental, 0.40.0)
+
+Les règles ci-dessus classent des *stories*. Beaucoup de changements n'en sont pas : correctif après revue, décision déjà prise à appliquer, constante, liste, réalignement de tests, réécriture de documentation. Avant de lancer quoi que ce soit, l'orchestrateur classe donc chaque *changement* :
+
+| Niveau | Conditions (toutes réunies) | Chaîne | Tests |
+|---|---|---|---|
+| **Doc** | aucun fichier de code ni de test modifié | l'orchestrateur ou un sous-agent Sonnet écrit ; ni second avis ni revue | seulement les tests qui lisent ces documents (grep dans `tests/`) |
+| **Retouche** | au plus ~30 lignes de code et 3 fichiers ; aucun module créé ; aucun contrat partagé changé (schéma, commande, format, événement) ; décision de fond déjà consignée (spec, revue ou arbitrage humain daté) | `dev-story` (Sonnet) → `second-avis` ; `reviewer` seulement si le second avis relève un constat medium ou high | tests ciblés et grep des textes modifiés |
+| **Petite story** | règle de la section « La règle » | `dev-story` direct → `second-avis` → `reviewer` | tests ciblés |
+| **Story moyenne ou à risque** | tous les autres cas | fiche, spec relue si à risque, chaîne complète | tests ciblés |
+
+Garde-fous :
+- un changement qui **relâche une garde** (sécurité, licence, publication) n'est une retouche que si la décision humaine est consignée avec sa date ; sinon, chaîne complète ;
+- un changement dans un module importé partout (chargeur de configuration, registre, `conftest`) n'est jamais une retouche ;
+- dans le doute, le niveau au-dessus.
+
+**Suite complète** : une fois par intégration dans la branche principale (ou par la CI de branche) et à mi-parcours d'un run, pas après chaque retouche quand la dernière suite complète de la branche est verte.
+
+**Pourquoi** : sur LibrarianBench (2026-12-21), une licence ajoutée à une liste blanche après un arbitrage d'Anaël (une ligne de code, un drapeau de configuration, de la documentation) partait en chaîne complète : revue Opus et deux suites complètes de 15 minutes, pour un risque porté par la décision et non par le code. Gain estimé, non mesuré : une revue Opus par retouche (environ 0,30 à 0,80 $ selon le contexte) et 15 minutes de poste par suite évitée.
+
+**Suivi** : journaliser l'étape `dev` avec la mention `retouche` (`- 2026-12-21 21:10 · 11.2 · dev · fini, retouche · abc1234`) ou `doc`. Après 10 retouches, compter les CI rouges à l'intégration et les reprises qui leur sont imputables. **Stable** si elles n'en ont pas plus que les petites stories ; **sinon**, restreindre les conditions ou retirer le niveau.

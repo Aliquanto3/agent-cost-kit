@@ -125,6 +125,16 @@ Commits et licences relevés le 2026-10-25. Un nouveau commit n'est pas essayé 
 - **Sortie** : garder à côté du kit s'il révèle au moins une dérive chiffrée que le kit ne voit pas ; écarter sinon.
 - **Veille** : comparaison du 2026-12-20 (spec du lot 0.35.0), pas encore passé par la veille.
 
+## niveaux retouche et doc
+
+- **Dépôt** : règle du kit (`docs/aiguillage-stories.md`), pas d'outil tiers · **Commit** : n/a · **Licence** : MIT (celle du kit)
+- **Problème visé** : un correctif court (décision déjà prise, constante, liste, réalignement) ou une modification de documentation passe en chaîne complète, avec une revue Opus et une suite complète, pour un risque porté par la décision et non par le code.
+- **Quand** : retouche = au plus ~30 lignes de code et 3 fichiers, aucun module créé, aucun contrat partagé changé, décision de fond consignée (datée si elle relâche une garde de sécurité, de licence ou de publication) ; doc = aucun fichier de code ni de test modifié. Jamais pour un module importé partout.
+- **Protocole** : 1. l'orchestrateur classe le changement avant de lancer quoi que ce soit ; 2. retouche : `dev-story` puis `second-avis`, `reviewer` seulement sur constat medium ou high ; doc : ni second avis ni revue ; 3. tests ciblés, suite complète à l'intégration seulement ; 4. journaliser l'étape `dev` avec la mention `retouche` ou `doc`.
+- **Observer** : CI rouges à l'intégration et reprises imputables aux retouches, comparées aux petites stories ; coût par changement (`mesurer-couts`).
+- **Sortie** : après 10 retouches, stable si elles n'ont pas plus de CI rouges ni de reprises que les petites stories ; sinon conditions restreintes ou niveau retiré.
+- **Origine** : LibrarianBench, 2026-12-21 (licence ajoutée à une liste blanche après arbitrage d'Anaël, partie en chaîne complète).
+
 ## Écartés après essai
 
 Retirés du catalogue quand la veille a tranché contre eux. Ils ne s'essaient plus sans nouveau motif.
