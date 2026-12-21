@@ -1,8 +1,8 @@
 ---
 title: "0.39.0 — quotas en direct, rétention, cache principal, Copilot et Kilo Code, export OTLP"
-status: draft
+status: validated
 date: 2026-12-21
-source: "Veille du 2026-12-21 sur les moniteurs d'usage (dépôt veille-agents-code, synthese/complement-2026-12-21-moniteurs-usage.md, PR #14), fonctions n° 1 à 9 ; arbitrages d'Anaël à recueillir (fin de document)"
+source: "Veille du 2026-12-21 sur les moniteurs d'usage (dépôt veille-agents-code, synthese/complement-2026-12-21-moniteurs-usage.md, PR #14), fonctions n° 1 à 9 ; arbitrages d'Anaël du 2026-12-21 : tout comme recommandé"
 ---
 
 # 0.39.0 — quotas en direct, rétention, cache principal, Copilot et Kilo Code, export OTLP
@@ -312,7 +312,7 @@ Critères :
 - Étant donné un dossier avec deux mois et sans `--mois`, alors code 2, avec les mois trouvés.
 - `--fusionner a.json b.json` reste identique (tests existants).
 
-## Story 3.9 — Survie du code jusqu'à la PR (optionnelle, arbitrage 3)
+## Story 3.9 — Survie du code jusqu'à la PR (reportée, arbitrage 3B : spec gardée pour mémoire, hors du run)
 
 Fiche courte (taille L). Après 3.7 (`docs/mesurer-couts.md`). Fichiers : `scripts/cout_par_pr.py` (option `--survie`), `tests/test_cout_par_pr.py`, `docs/mesurer-couts.md`.
 
@@ -340,12 +340,11 @@ Base : `master` (543439f ou plus récent). Une branche et une PR par story ; cet
 | V1 | 3.2 · 3.5 | 3.2 ← 3.1 ; 3.5 ← 3.3 |
 | V2 | 3.4 · 3.6 | 3.4 ← 3.1 ; 3.6 ← 3.5 |
 | V3 | 3.7 · 3.8 | 3.7 ← 3.3 ; 3.8 ← 3.6 |
-| V4 | 3.9 (si gardée) | 3.9 ← 3.7 |
 
 Fichiers partagés, d'où l'ordre des vagues :
 - mods : 3.1 → 3.2 (`suivi-run`), 3.1 → 3.4 (`couts-session`) ;
 - `bilan_tokens.py` et `SKILL.md` : 3.3 → 3.5 → 3.6 → 3.8 ;
-- `docs/mesurer-couts.md` : 3.3 → 3.7 → 3.9 ;
+- `docs/mesurer-couts.md` : 3.3 → 3.7 ;
 - README : 3.5 → 3.6 ;
 - `pyproject.toml` : 3.3 seulement ;
 - `REVIEW.md` : 3.2 → 3.7.
@@ -360,9 +359,11 @@ Chaîne : `dev-story` (Sonnet) → `second-avis` (Haiku) → `reviewer` (Opus).
 
 Version 0.39.0, portée par la dernière story fusionnée : `.claude-plugin/plugin.json`, `pyproject.toml`, manifestes Vibe et Antigravity, `CHANGELOG.md`, README en français et en anglais, dont la commande `uvx` épinglée (`REVIEW.md` §2). Tag annoté `v0.39.0` et release GitHub à la fin du lot.
 
-Devis : 1,2 à 2,4 $ par story, mesurés avec le kit, soit 11 à 22 $ pour les 9 stories, et 10 à 19 $ sans 3.9. Relectures de spec comprises.
+Devis : 1,2 à 2,4 $ par story, mesurés avec le kit, soit 10 à 19 $ pour les 8 stories du run (3.9 reportée). Relectures de spec comprises.
 
-## Arbitrages à recueillir auprès d'Anaël
+## Arbitrages d'Anaël (2026-12-21)
+
+Tranchés le 2026-12-21 : **tout comme recommandé**, soit 1 B (180 jours), 2 A (`quota.json` lu par l'orchestrateur), 3 B (3.9 reportée), 4 A (export OTLP dans le lot), 5 A (tokens, équivalent API et crédits AIU à part). Le détail des options reste ci-dessous pour mémoire.
 
 1. **Durée de conservation proposée par `/cost-kit-install`** (3.3). Claude Code efface les transcriptions après 30 jours. Or ce sont elles que le kit relit pour mesurer.
    - A : 90 jours. Couvre une comparaison avant / après sur deux mois, mais pas un bilan semestriel.
@@ -423,3 +424,4 @@ Devis : 1,2 à 2,4 $ par story, mesurés avec le kit, soit 11 à 22 $ pour les 9
 - `mesurer_couts.py --copilot` et `--kilo` (mesure par projet), l'impact environnemental de Copilot et de Kilo Code, et le modèle de Kilo déduit de `api_conversation_history.json`.
 - L'avertissement de rétention dans la page HTML du bilan.
 - Les classements publics, les clouds d'éditeur et les prix tirés de LiteLLM.
+- La story 3.9 (survie du code jusqu'à la PR), reportée par l'arbitrage 3B ; sa spec reste ci-dessus pour un lot futur.
