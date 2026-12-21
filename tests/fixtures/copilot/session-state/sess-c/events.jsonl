@@ -1,0 +1,2 @@
+not json
+{"type":"session.usage_record","id":"c1","timestamp":"2026-12-03T08:00:00.000Z","data":{"model":"mystery-model","inputTokens":700,"outputTokens":70,"cacheReadTokens":0,"cacheWriteTokens":0}}
