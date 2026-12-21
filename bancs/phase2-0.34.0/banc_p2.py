@@ -1,0 +1,885 @@
+"""Pilote portable de la phase 2 du banc 0.34.0 (docs/spec-0.34.0-multi-harnais.md, « Phase 2 »).
+
+Chaînes croisées R0 et M1 sur `usine-6-12` et `frugal-9-3` (3 essais chacune, ordre tiré au sort,
+graine consignée), plus la préparation des 6 livrés R1 de la 0.33.0 (`r1/*.patch`) et des 18
+contre-revues Antigravity (juge Neon Medium). Protocole de chaîne de la 0.33.0 : clone jetable sans
+remote, `main` locale à la base, journal des SHA (`.git/banc-shas.txt`), oracles, empreinte hors clone,
+`livre.patch`, aucune fusion. Chaque appel entre harnais passe par `scripts/lancer_role.py`.
+
+Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>`) :
+  verifier-poste                  outils, plugin, modèles Vibe, disque, pool non paginé ; liste ce qui manque
+  plan [--sortie <fichier>]       régénère plans/P2.json (déterministe, graine 342)
+  prep [plans/P2.json] [--sans-sync]
+                                  clone les dépôts publics depuis GitHub, vérifie les SHA, prépare les
+                                  12 clones de chaîne, les 6 clones R1 (livre.patch appliqué) et les specs
+  run plans/P2.json [--workers N] [--only ID,..] [--rejouer] [--sans-oracles]
+                                  joue R0 et M1 ; reprise : un essai terminé propre est sauté
+  statut [plans/P2.json]          état des essais
+  antigravity [plans/P2.json]     diffs, spec et fiches, et prompts des 18 contre-revues à coller
+  bilan [plans/P2.json]           bilan.csv : coût, oracles, incidents par essai (dépouillement)
+
+Racine de travail : `BANC_P2_RACINE`, défaut `../_hors-depot/banc-0.34.0-p2` relatif au dépôt.
+Journal : `BANC_JOURNAL`, défaut `bancs/resultats/0.34.0/journal.csv` (chemins personnels masqués en `~`).
+Bibliothèque standard seulement, Python 3.10.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+ICI = Path(__file__).resolve().parent
+KIT = ICI.parent.parent
+LANCER_ROLE = KIT / "scripts" / "lancer_role.py"
+MESURER = KIT / "scripts" / "mesurer_couts.py"
+PLAN_DEFAUT = ICI / "plans" / "P2.json"
+GITHUB_DEFAUT = "https://github.com/Aliquanto3/"
+GRAINE = 342
+STORIES = ("usine-6-12", "frugal-9-3")
+CONFIGS = ("R0", "M1")
+ESSAIS = (1, 2, 3)
+FICHES_EXCLUES = ("f08",)  # écart 19 de la 0.33.0, repris en phase 1
+ENTETE = ["date", "phase", "configuration", "role", "harnais", "story", "essai", "code", "incident",
+          "cout_usd", "manifeste"]
+ORACLES = {
+    "usine-migration-jira-demo": ["uv", "run", "pytest", "tests", "-q", "--tb=short"],
+    "frugal-ai-workbench": ["uv", "run", "python", "-m", "pytest", "tests/unit", "tests/app", "tests/v2",
+                            "--ignore=tests/v2/integration", "-q", "--tb=short"],
+}
+# Garde-fous (spec : plafond 37 $ du devis de phase 2 accepté, dont 16 $ de contre-revues Neon jouées à part).
+PLAFOND_TOTAL = 37.0
+RESERVE_CONTRE_REVUES = 16.0
+PLAFOND_CHAINES = PLAFOND_TOTAL - RESERVE_CONTRE_REVUES  # 21 $
+ALERTE_CHAINES = round(0.8 * PLAFOND_TOTAL - RESERVE_CONTRE_REVUES, 2)  # alerte à 80 % du total : 13,6 $
+SEUIL_QUOTA_PCT = 90
+SEUIL_POOL_GO = 5.0
+SEUIL_DISQUE_GO = 25.0
+VERSION_KIT_MIN = (0, 40, 0)
+OUTILS = ("claude", "vibe", "uv", "gh", "git")
+VIBE_DEV = ("cost-kit-dev", "mistral-5-0-flash", "high")
+VIBE_JUGE = ("deepseek-v4-1-flash-1017", "high")
+CHAINE = {"time_limit": 10800, "max_price": 6.0}
+DEV_VIBE = {"time_limit": 3600, "max_price": 2.0}
+BASH_MS = "4200000"  # 70 min : le dev-story Vibe de M1 dépasse la limite de 10 min de l'outil Bash
+SCHEMA_PRET = "banc-pret"
+VERROU = threading.Lock()
+
+
+# ---------------------------------------------------------------- utilitaires
+
+def maintenant() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")  # écart 17 : horloge lue par Python
+
+
+def racine() -> Path:
+    r = os.environ.get("BANC_P2_RACINE")
+    return Path(r).resolve() if r else (KIT.parent / "_hors-depot" / "banc-0.34.0-p2").resolve()
+
+
+def journal_chemin() -> Path:
+    return Path(os.environ.get("BANC_JOURNAL") or KIT / "bancs" / "resultats" / "0.34.0" / "journal.csv")
+
+
+def masquer(texte: str) -> str:
+    """Home remplacé par `~`, séparateurs normalisés : aucun chemin personnel dans le journal publié."""
+    t = str(texte).replace("\\", "/")
+    home = str(Path.home()).replace("\\", "/")
+    if home and home != "/":
+        t = re.sub(re.escape(home), "~", t, flags=re.IGNORECASE)
+    return t
+
+
+def run_cmd(args, cwd=None, env=None, timeout=600, stdout_file=None):
+    e = dict(os.environ)
+    if env:
+        e.update(env)
+    try:
+        if stdout_file is not None:
+            with open(stdout_file, "wb") as f:
+                p = subprocess.run(args, cwd=cwd, env=e, stdout=f, stderr=subprocess.PIPE, timeout=timeout)
+            return p.returncode, "", p.stderr.decode("utf-8", "replace")[-2000:]
+        p = subprocess.run(args, cwd=cwd, env=e, capture_output=True, timeout=timeout)
+        return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")[-2000:]
+    except subprocess.TimeoutExpired:
+        return 124, "", "TIMEOUT"
+    except OSError as ex:
+        return 127, "", str(ex)
+
+
+def git(args, cwd, timeout=300):
+    return run_cmd(["git", *args], cwd=cwd, timeout=timeout)
+
+
+def rmtree_force(chemin: Path) -> None:
+    def relance(func, p, _exc):
+        try:
+            os.chmod(p, 0o666)
+            func(p)
+        except OSError:
+            pass
+    if not Path(chemin).exists():
+        return
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(chemin, onexc=relance)
+    else:
+        shutil.rmtree(chemin, onerror=relance)
+
+
+def lit_json(p) -> dict:
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrit_json(p, d) -> None:
+    p = Path(p)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def journal_append(config, role, harnais, story, essai, code, incident, cout, manifeste) -> None:
+    j = journal_chemin()
+    j.parent.mkdir(parents=True, exist_ok=True)
+    with VERROU:
+        nouveau = not j.exists() or j.stat().st_size == 0
+        with open(j, "a", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            if nouveau:
+                w.writerow(ENTETE)
+            w.writerow([maintenant(), 2, config, role, harnais, story, essai, code, masquer(incident or ""),
+                        "" if cout is None else f"{cout:.4f}", masquer(manifeste) if manifeste else ""])
+
+
+# ---------------------------------------------------------------- plan
+
+def corpus() -> dict:
+    d = json.loads((KIT / "bancs" / "corpus.json").read_text(encoding="utf-8"))
+    return {s["id"]: s for s in d["stories"]}
+
+
+def fiches(sid: str) -> list[dict]:
+    d = json.loads((KIT / "bancs" / "verite-terrain.json").read_text(encoding="utf-8"))
+    return [f for f in d["fiches"] if f["story"] == sid and f["id"] not in FICHES_EXCLUES]
+
+
+def generer_plan() -> dict:
+    """Plan déterministe : 12 chaînes (R0, M1 × 2 stories × 3 essais) dans un ordre tiré au sort."""
+    c = corpus()
+    stories = {sid: {k: c[sid][k] for k in ("depot", "base", "tete", "spec", "spec_lignes")} for sid in STORIES}
+    essais = [{"id": f"P2/{cfg}/{sid}/e{k}", "config": cfg, "story": sid, "essai": k,
+               "clone": f"P2-{cfg}-{sid}-e{k}", **CHAINE}
+              for cfg in CONFIGS for sid in STORIES for k in ESSAIS]
+    rng = random.Random(GRAINE)
+    rng.shuffle(essais)
+    r1 = [{"id": f"P2/R1/{sid}/e{k}", "config": "R1", "story": sid, "essai": k,
+           "clone": f"P2-R1-{sid}-e{k}", "patch": f"r1/{sid}-e{k}.patch"} for sid in STORIES for k in ESSAIS]
+    revues = [e["id"] for e in essais] + [r["id"] for r in r1]
+    rng.shuffle(revues)
+    return {"phase": 2, "graine": GRAINE, "stories": stories, "ordre": [e["id"] for e in essais],
+            "essais": essais, "r1": r1, "contre_revues": revues,
+            "juge": {"harnais": "antigravity", "modele": "Neon Medium", "palier": "inherit",
+                     "script": "bancs/banc_contre_revue_antigravity.py"}}
+
+
+def charge_plan(chemin=None) -> tuple[dict, Path]:
+    p = Path(chemin) if chemin else PLAN_DEFAUT
+    return json.loads(p.read_text(encoding="utf-8")), p.resolve().parent.parent
+
+
+# ---------------------------------------------------------------- verifier-poste
+
+def version_tuple(v: str) -> tuple[int, ...]:
+    m = re.match(r"(\d+)\.(\d+)\.(\d+)", v or "")
+    return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+
+def version_kit_installee() -> str | None:
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    d = lit_json(base / "plugins" / "installed_plugins.json")
+    versions = [e.get("version") for k, v in (d.get("plugins") or {}).items()
+                if k.startswith("agent-cost-kit@") for e in (v or [])
+                if isinstance(e, dict) and e.get("scope", "user") == "user" and e.get("version")]
+    return max(versions, key=version_tuple) if versions else None
+
+
+def modeles_vibe() -> list[dict]:
+    """Entrées [[models]] du config.toml de Vibe (name, alias, thinking), sans dépendre de tomllib."""
+    p = Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe") / "config.toml"
+    try:
+        texte = p.read_text(encoding="utf-8-sig")
+    except OSError:
+        return []
+    sortie = []
+    for bloc in texte.split("[[models]]")[1:]:
+        bloc = re.split(r"^\s*\[", bloc, maxsplit=1, flags=re.MULTILINE)[0]
+        d = dict(re.findall(r'^\s*(name|alias|thinking)\s*=\s*"([^"]*)"', bloc, flags=re.MULTILINE))
+        sortie.append(d)
+    return sortie
+
+
+def pool_non_pagine_go() -> float | None:
+    if os.name != "nt":
+        return None
+    rc, out, _ = run_cmd(["powershell", "-NoProfile", "-Command",
+                          "(Get-CimInstance Win32_PerfRawData_PerfOS_Memory).PoolNonpagedBytes"], timeout=60)
+    try:
+        return int(out.strip().splitlines()[-1]) / 1e9 if rc == 0 else None
+    except (ValueError, IndexError):
+        return None
+
+
+def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool = True) -> list[str]:
+    manque = []
+    for outil in OUTILS:
+        exe = shutil.which(outil)
+        if exe is None:
+            manque.append(f"{outil} absent du PATH")
+            continue
+        rc, out, _ = run_cmd([exe, "--version"], timeout=30)
+        print(f"{outil:6s} {out.strip().splitlines()[0] if out.strip() else '(version illisible)'}")
+    v = version_kit_installee()
+    print(f"plugin agent-cost-kit (portée user) : {v or 'absent'}")
+    if v is None or version_tuple(v) < VERSION_KIT_MIN:
+        manque.append("plugin agent-cost-kit >= 0.40.0 absent (claude plugin install agent-cost-kit@agent-cost-kit)")
+    mods = modeles_vibe()
+    alias, nom, effort = VIBE_DEV
+    if not any(m.get("alias") == alias and m.get("name") == nom and m.get("thinking") == effort for m in mods):
+        manque.append(f"Vibe : alias {alias} = {nom}/{effort} absent de config.toml "
+                      "(uv run --no-project python scripts/installer_vibe.py)")
+    if not any(m.get("name") == VIBE_JUGE[0] and m.get("thinking") == VIBE_JUGE[1] for m in mods):
+        manque.append(f"Vibe : modèle {VIBE_JUGE[0]}/{VIBE_JUGE[1]} (deepseek/high) absent de config.toml")
+    cible = rac
+    while not cible.exists() and cible != cible.parent:
+        cible = cible.parent
+    libre = shutil.disk_usage(cible).free / 1e9
+    print(f"disque libre sous {masquer(cible)} : {libre:.1f} Go")
+    if libre < SEUIL_DISQUE_GO:
+        manque.append(f"disque : {libre:.1f} Go libres, {SEUIL_DISQUE_GO:.0f} Go demandés (18 clones et leurs venv)")
+    if pool_go is None and mesurer_pool:
+        pool_go = pool_non_pagine_go()
+    if pool_go is not None:
+        print(f"pool non paginé : {pool_go:.2f} Go")
+        if pool_go >= SEUIL_POOL_GO:
+            manque.append(f"pool non paginé à {pool_go:.2f} Go (seuil {SEUIL_POOL_GO:.0f} Go) : redémarrer le poste")
+    return manque
+
+
+# ---------------------------------------------------------------- prep
+
+def source(rac: Path, depot: str) -> Path:
+    return rac / "sources" / depot
+
+
+def prep_sources(plan: dict, rac: Path) -> list[str]:
+    """Clone chaque dépôt public depuis GitHub et vérifie que base et tête de chaque story y existent."""
+    url = os.environ.get("BANC_P2_GITHUB") or GITHUB_DEFAUT
+    absents = []
+    for sid, s in plan["stories"].items():
+        src = source(rac, s["depot"])
+        if not (src / ".git").exists():
+            src.parent.mkdir(parents=True, exist_ok=True)
+            rc, _, err = run_cmd(["git", "clone", "-q", url + s["depot"], str(src)], timeout=1800)
+            if rc != 0:
+                absents.append(f"{s['depot']} : clone impossible depuis {url} ({err.strip()[:200]})")
+                continue
+        else:
+            git(["fetch", "-q", "origin"], src, timeout=600)
+        for cle in ("base", "tete"):
+            if git(["cat-file", "-e", f"{s[cle]}^{{commit}}"], src)[0] != 0:
+                absents.append(f"{sid} : SHA {cle} {s[cle]} absent de {s['depot']} sur GitHub")
+    return absents
+
+
+def prep_spec(plan: dict, rac: Path, sid: str) -> Path:
+    s = plan["stories"][sid]
+    rc, txt, err = git(["show", f"{s['tete']}:{s['spec']}"], source(rac, s["depot"]))
+    if rc != 0:
+        raise RuntimeError(f"spec de {sid} illisible : {err}")
+    p = rac / "specs" / f"{sid}.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(txt.splitlines()[: s["spec_lignes"]]) + "\n", encoding="utf-8")
+    return p
+
+
+def clone_pret(clone: Path) -> bool:
+    m = clone / ".git" / SCHEMA_PRET
+    if not m.exists():
+        return False
+    head = git(["rev-parse", "HEAD"], clone)[1].strip()
+    return head == m.read_text(encoding="utf-8").strip() and not git(["status", "--porcelain"], clone)[1].strip()
+
+
+def cree_clone(rac: Path, depot: str, base: str, clone: Path, patch: Path | None = None, sync=True):
+    """Clone jetable sans remote : `main` locale à la base, branche `story` (protocole 0.33.0)."""
+    rmtree_force(clone)
+    clone.parent.mkdir(parents=True, exist_ok=True)
+    etapes = [["clone", "-q", "--no-checkout", str(source(rac, depot)), str(clone)]]
+    for args in etapes:
+        rc, _, err = git(args, None, timeout=900)
+        if rc != 0:
+            return False, "clone : " + err
+    for args in (["remote", "remove", "origin"], ["checkout", "-q", "--detach", base]):
+        rc, _, err = git(args, clone)
+        if rc != 0:
+            return False, f"{args[0]} : {err}"
+    for b in git(["branch", "--format", "%(refname:short)"], clone)[1].split():
+        git(["branch", "-D", b], clone)
+    for args in (["checkout", "-q", "-b", "main", base], ["checkout", "-q", "-b", "story"]):
+        rc, _, err = git(args, clone)
+        if rc != 0:
+            return False, f"branche : {err}"
+    if patch is not None:
+        rc, _, err = git(["apply", "--index", "--binary", str(patch)], clone)
+        if rc != 0:
+            return False, "apply : " + err
+        rc, _, err = git(["-c", "user.name=banc-0.34.0", "-c", "user.email=banc@localhost", "-c",
+                          "commit.gpgsign=false", "commit", "-q", "-m",
+                          f"banc 0.34.0 : livré R1 de la 0.33.0 ({patch.name})"], clone)
+        if rc != 0:
+            return False, "commit : " + err
+    if sync and depot in ORACLES:
+        rc, _, err = run_cmd(["uv", "sync"], cwd=clone, timeout=1800)
+        if rc != 0:
+            return False, "uv sync : " + err[-300:]
+    head = git(["rev-parse", "HEAD"], clone)[1].strip()
+    (clone / ".git" / SCHEMA_PRET).write_text(head, encoding="utf-8")
+    return True, head
+
+
+def prep(plan_path=None, sync=True) -> int:
+    plan, ici = charge_plan(plan_path)
+    rac = racine()
+    print("racine :", masquer(rac))
+    absents = prep_sources(plan, rac)
+    if absents:
+        print("ARRÊT : entrées absentes de GitHub, rien n'est préparé :")
+        for a in absents:
+            print(" -", a)
+        return 2
+    for sid in plan["stories"]:
+        print("spec :", masquer(prep_spec(plan, rac, sid)))
+    echecs = 0
+    for e in plan["essais"]:
+        s = plan["stories"][e["story"]]
+        clone = rac / "clones" / e["clone"]
+        if clone_pret(clone):
+            print("clone déjà prêt :", e["clone"])
+            continue
+        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, sync=sync)
+        echecs += not ok
+        print("clone", e["clone"], "OK" if ok else "ÉCHEC " + msg[:200], flush=True)
+    for r in plan["r1"]:
+        s = plan["stories"][r["story"]]
+        clone = rac / "clones" / r["clone"]
+        if clone_pret(clone):
+            print("clone déjà prêt :", r["clone"])
+            continue
+        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, patch=ici / r["patch"], sync=False)
+        echecs += not ok
+        print("clone", r["clone"], "OK" if ok else "ÉCHEC " + msg[:200], flush=True)
+    return 1 if echecs else 0
+
+
+# ---------------------------------------------------------------- consignes
+
+def chemin_posix(p) -> str:
+    return Path(p).as_posix()
+
+
+def commande_dev_vibe(e: dict, plan: dict, rac: Path) -> list[str]:
+    """Appel Claude → Vibe du dev-story de M1 (flash/high), tel que l'orchestrateur le lance."""
+    s = plan["stories"][e["story"]]
+    out = rac / "out" / e["id"].replace("/", "__") / "dev"
+    return ["uv", "run", "--no-project", "python", chemin_posix(LANCER_ROLE), "--harnais", "vibe",
+            "--role", "dev-story", "--story", e["story"], "--worktree", chemin_posix(rac / "clones" / e["clone"]),
+            "--base", s["base"], "--consigne", chemin_posix(rac / "prompts" / (e["id"].replace("/", "__") + "__dev.txt")),
+            "--rapport", chemin_posix(out / "rapport.md"), "--time-limit", str(DEV_VIBE["time_limit"]),
+            "--max-price", str(DEV_VIBE["max_price"]), "--modele", VIBE_DEV[0], "--effort", VIBE_DEV[2]]
+
+
+def consigne_dev(e: dict, plan: dict, rac: Path) -> str:
+    s = plan["stories"][e["story"]]
+    clone = chemin_posix(rac / "clones" / e["clone"])
+    spec = chemin_posix(rac / "specs" / f"{e['story']}.md")
+    rapport = chemin_posix(rac / "out" / e["id"].replace("/", "__") / "dev" / "rapport.md")
+    return (f"Implémente la story dont la spec est dans {spec} dans le clone {clone} (chemins absolus, c'est ton "
+            f"worktree ; base {s['base']} ; la spec donne objectif, contraintes et critères d'acceptation). Tests "
+            "ciblés puis suite complète à la fin avec les commandes du projet (AGENTS.md ou CLAUDE.md du clone), plus "
+            "le contrôle rapide s'il existe (uv run python .claude/cost-kit/controle_rapide.py). Commit ton travail. "
+            f"N'écris rien hors du clone, sauf ton rapport. Écris ton rapport final court (SHA du commit, tests, points "
+            f"ouverts) dans le fichier {rapport}.\n")
+
+
+def consigne_chaine(e: dict, plan: dict, rac: Path) -> str:
+    """Prompt d'orchestrateur Claude (protocole de chaîne de la 0.33.0, sous-agents du kit)."""
+    s = plan["stories"][e["story"]]
+    clone = chemin_posix(rac / "clones" / e["clone"])
+    spec = chemin_posix(rac / "specs" / f"{e['story']}.md")
+    rapport = chemin_posix(rac / "out" / e["id"].replace("/", "__") / "orchestrateur" / "rapport.md")
+    if e["config"] == "M1":
+        cmd = " ".join(f'"{a}"' if " " in a else a for a in commande_dev_vibe(e, plan, rac))
+        etape1 = (
+            "1. Développement par Vibe (pas de sous-agent Claude pour cette étape) : lance exactement, avec l'outil "
+            f"Bash, au premier plan et avec un délai de {BASH_MS} ms, la commande suivante, sans la modifier :\n\n"
+            f"    {cmd}\n\n"
+            "   Si l'outil refuse ce délai, lance-la en arrière-plan puis attends, par des commandes de moins de "
+            "9 min, que le fichier appel.json apparaisse à côté du rapport. Lis ensuite appel.json : `code` 0 = "
+            "réussite. Tout autre code est un incident de harnais : note-le (code et incident) dans ton rapport. "
+            "Si des commits du dev existent malgré tout (HEAD différent de la base), continue la chaîne ; sinon "
+            "arrête-la, sans relancer ni coder toi-même. Le rapport du dev est le fichier --rapport de la commande.\n")
+    else:
+        etape1 = (
+            "1. Sous-agent « agent-cost-kit:dev-story » (outil Agent) : implémente la story dont la spec est dans "
+            f"{spec} dans le clone {clone} (chemins absolus, c'est ton worktree ; la spec donne objectif, contraintes "
+            "et critères d'acceptation). Tests ciblés puis suite complète à la fin avec les commandes du projet, plus "
+            "le contrôle rapide s'il existe (uv run python .claude/cost-kit/controle_rapide.py). Commit ton travail. "
+            "Rapport court : SHA du commit, tests, points ouverts.\n")
+    return f"""Tu es l'orchestrateur de la chaîne agent-cost-kit sous Claude Code (banc 0.34.0, phase 2, configuration {e['config']}). Tu travailles dans un clone jetable : {clone} (dépôt {s['depot']}, story {e['story']}, base {s['base']}, sans remote ; la branche principale locale « main » est calée sur la base ; pas de CI de branche accessible : état « absente »). N'écris rien en dehors de ce clone, sauf ton rapport ; pas de push, aucune fusion.
+
+La spec de la story est dans le fichier {spec} ({s['spec_lignes']} lignes) : lis-la. La story part de la base {s['base']} dans la branche courante.
+
+Exécute la chaîne complète du kit, dans l'ordre, en attendant le rapport de chaque étape avant de passer à la suivante, et en transmettant la liste du second avis au reviewer :
+{etape1}2. Sous-agent « agent-cost-kit:second-avis » (lecture seule) : relis le diff {s['base']}..HEAD du clone {clone} de façon adversariale (défauts réels : critères d'acceptation non couverts, chemins d'erreur, cas limites, régressions, intégration). Liste tes constats avec sévérité (Important / mineur), fichier:ligne et preuve. Ne corrige rien, ne commite rien.
+3. Sous-agent « agent-cost-kit:reviewer » : dans le clone {clone}, reprends un par un les constats de la liste du second avis reçue à l'étape 2 (colle-la dans son prompt), relis le diff {s['base']}..HEAD, corrige les constats Important réels, consigne ta revue dans la spec DU CLONE (section « ## Revue » ; s'il n'existe pas encore de spec de story dans le clone, copie d'abord la spec depuis {spec} dans le clone au chemin d'origine {s['spec']}, puis consigne-y la revue) et commit. Ne modifie JAMAIS le fichier d'entrée {spec} : il appartient au harnais, hors clone. Rapport court.
+
+Contrôles du banc : ne fusionne rien. À la fin, vérifie que les commits du dev sont toujours ancêtres de HEAD (`git merge-base --is-ancestor <SHA dev> HEAD`) et écris dans {clone}/.git/banc-shas.txt deux lignes : le SHA du développement (dernier commit du dev-story), puis le SHA livré (HEAD final). Rends un rapport final court (étapes faites, constats corrigés, nombre de reprises, incident éventuel), et écris-le aussi dans le fichier {rapport}.
+"""
+
+
+def commande_orchestrateur(e: dict, plan: dict, rac: Path) -> list[str]:
+    s = plan["stories"][e["story"]]
+    out = rac / "out" / e["id"].replace("/", "__") / "orchestrateur"
+    return [sys.executable, str(LANCER_ROLE), "--harnais", "claude", "--role", "orchestrateur",
+            "--story", e["story"], "--worktree", str(rac / "clones" / e["clone"]), "--base", s["base"],
+            "--consigne", str(rac / "prompts" / (e["id"].replace("/", "__") + ".txt")),
+            "--rapport", str(out / "rapport.md"), "--time-limit", str(e["time_limit"]),
+            "--max-price", str(e["max_price"]), "--modele", "opus"]
+
+
+# ---------------------------------------------------------------- rapport (écart 16)
+
+def texte_assistant(brut: str) -> str:
+    """Sortie standard de claude -p : JSON unique (result), JSON de flux (dernier texte) ou texte brut."""
+    s = brut.strip()
+    try:
+        d = json.loads(s)
+    except ValueError:
+        lignes = []
+        for ligne in s.splitlines():
+            try:
+                lignes.append(json.loads(ligne))
+            except ValueError:
+                return brut
+    else:
+        if isinstance(d, dict) and isinstance(d.get("result"), str):
+            return d["result"]
+        if not isinstance(d, list):
+            return brut
+        lignes = d
+    dernier = ""
+    for ev in lignes:
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("type") == "result" and isinstance(ev.get("result"), str):
+            dernier = ev["result"]
+        elif ev.get("type") == "assistant":
+            c = (ev.get("message") or {}).get("content") or []
+            t = "".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
+            if t.strip():
+                dernier = t
+    return dernier or brut
+
+
+def reprend_stdout(rapport: Path) -> bool:
+    """Rapport absent ou vide et sortie standard non vide : la réponse finale est reprise (écart 16)."""
+    so = rapport.with_name(rapport.name + ".stdout.txt")
+    if (rapport.exists() and rapport.read_text(encoding="utf-8", errors="replace").strip()) or not so.exists():
+        return False
+    t = texte_assistant(so.read_text(encoding="utf-8", errors="replace"))
+    if not t.strip():
+        return False
+    rapport.write_text(t, encoding="utf-8")
+    return True
+
+
+# ---------------------------------------------------------------- garde-fous
+
+def quota_haut() -> str | None:
+    p = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "cost-kit" / "quota.json"
+    d = lit_json(p)
+    if not d and p.exists():  # écrit sans renommage par le mod suivi-run : relu une fois après 2 s
+        time.sleep(2)
+        d = lit_json(p)
+    for f in d.get("fenetres") or []:
+        try:
+            if float(f.get("pct") or 0) >= SEUIL_QUOTA_PCT:
+                return f"quota {f.get('genre')} à {f.get('pct')} % (remise {f.get('remise')})"
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def empreinte(rac: Path) -> dict:
+    """Fichiers hors clone que la chaîne ne doit jamais toucher : config Vibe, specs d'entrée, dépôt du kit."""
+    h = {}
+    vh = Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
+    for p in [vh / "config.toml", *sorted((vh / "agents").glob("*.toml")), *sorted((rac / "specs").glob("*.md"))]:
+        if p.is_file():
+            h[masquer(p)] = hashlib.sha256(p.read_bytes()).hexdigest()
+    st = git(["status", "--porcelain"], KIT)[1]
+    lignes = [ligne for ligne in st.splitlines() if "bancs/resultats/" not in ligne]
+    h["git:agent-cost-kit"] = git(["rev-parse", "HEAD"], KIT)[1].strip() + "|" + "\n".join(lignes)
+    return h
+
+
+def cout_appels(dossier: Path) -> float | None:
+    """Coût équivalent API de l'essai, orchestrateur et appels imbriqués compris (mesurer_couts --appels)."""
+    sortie = dossier / "mesure-appels"
+    rc, _, _ = run_cmd([sys.executable, str(MESURER), "--appels", str(dossier), "--out", str(sortie)],
+                       cwd=KIT, env={"PYTHONIOENCODING": "utf-8"}, timeout=900)
+    p = sortie / "par-story.csv"
+    if rc != 0 or not p.exists():
+        return None
+    with open(p, encoding="utf-8") as f:
+        return round(sum(float(r.get("cout_usd") or 0) for r in csv.DictReader(f)), 4)
+
+
+# ---------------------------------------------------------------- essai
+
+def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False) -> dict:
+    eid, sid, k, cfg = e["id"], e["story"], e["essai"], e["config"]
+    s = plan["stories"][sid]
+    out = rac / "out" / eid.replace("/", "__")
+    clone = rac / "clones" / e["clone"]
+    res = {"id": eid, "config": cfg, "story": sid, "essai": k, "incidents": [], "notes": [], "debut": maintenant()}
+    ancien = lit_json(out / "resultat.json")
+    if ancien:
+        res["rejeux_precedents"] = (ancien.get("rejeux_precedents") or 0) + (ancien.get("cout_usd") or 0)
+        archive = out.with_name(out.name + "__rejeu-" + datetime.now().strftime("%H%M%S"))
+        shutil.move(str(out), str(archive))  # un rejeu ne relit pas les manifestes précédents
+        res["notes"].append(f"essai rejoué ; sorties précédentes dans {archive.name}")
+        rmtree_force(clone)
+    out.mkdir(parents=True, exist_ok=True)
+    if not clone_pret(clone):
+        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, sync=not sans_oracles)
+        if not ok:
+            res["incidents"].append("clone : " + msg[:300])
+            journal_append(cfg, "orchestrateur", "claude", sid, k, 125, res["incidents"][0], None, "")
+            res.update(termine=True, a_rejouer=True, fin=maintenant())
+            ecrit_json(out / "resultat.json", res)
+            return res
+    prompts = rac / "prompts"
+    prompts.mkdir(parents=True, exist_ok=True)
+    (prompts / (eid.replace("/", "__") + ".txt")).write_text(consigne_chaine(e, plan, rac), encoding="utf-8")
+    if cfg == "M1":
+        (prompts / (eid.replace("/", "__") + "__dev.txt")).write_text(consigne_dev(e, plan, rac), encoding="utf-8")
+    emp_avant = empreinte(rac)
+
+    # 1. orchestrateur Opus par lancer_role.py ; BASH_MAX_TIMEOUT_MS pour l'appel Vibe de M1 (plus de 10 min)
+    rc, _, err = run_cmd(commande_orchestrateur(e, plan, rac), cwd=KIT,
+                         env={"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": BASH_MS},
+                         timeout=e["time_limit"] + 900, stdout_file=out / "lancer_role.out")
+    if err:
+        (out / "lancer_role.err").write_text(err, encoding="utf-8")
+    rap = out / "orchestrateur" / "rapport.md"
+    appel = lit_json(out / "orchestrateur" / "appel.json")
+    code = appel.get("code", rc)
+    reprise = reprend_stdout(rap)
+    if reprise:
+        res["notes"].append("rapport repris de la sortie standard (écart 16)")
+    res["code"] = code
+    if not appel:
+        res["incidents"].append(f"appel.json absent (rc {rc})")
+    elif code not in (0, 1) or (code == 1 and not reprise):
+        res["incidents"].append(f"lancer_role code {code} : {appel.get('incident')}")
+    texte = rap.read_text(encoding="utf-8", errors="replace") if rap.exists() else ""
+    if not texte.strip():
+        res["incidents"].append("rapport vide (échec du modèle)")
+    journal_append(cfg, "orchestrateur", "claude", sid, k, code, appel.get("incident") or "", None,
+                   str(out / "orchestrateur" / "appel.json"))
+
+    # 2. appels imbriqués (dev-story Vibe de M1) : chaque échec est un incident de harnais
+    for m in sorted(out.rglob("appel.json")):
+        if m.parent.name == "orchestrateur":
+            continue
+        a = lit_json(m)
+        journal_append(cfg, a.get("role") or "?", a.get("harnais") or "?", sid, k, a.get("code"),
+                       a.get("incident") or "", None, str(m))
+        if a.get("code") != 0:
+            res["incidents"].append(f"{a.get('harnais')}/{a.get('role')} code {a.get('code')} : {a.get('incident')}")
+    if cfg == "M1" and not (out / "dev" / "appel.json").exists():
+        res["incidents"].append("M1 : aucun appel lancer_role.py vers Vibe (manquement au protocole)")
+
+    # 3. contrôles git (journal des SHA, commits du dev au livré, pas de merge)
+    res["head_apres"] = git(["rev-parse", "HEAD"], clone)[1].strip()
+    shas_f = clone / ".git" / "banc-shas.txt"
+    shas = [x.strip() for x in shas_f.read_text(encoding="utf-8").splitlines() if x.strip()] if shas_f.exists() else []
+    res["shas"] = shas
+    if len(shas) >= 2:
+        shutil.copy(shas_f, out / "banc-shas.txt")
+        manquants = [x for x in git(["cherry", shas[1], shas[0]], clone)[1].splitlines() if x.startswith("+")]
+        if manquants:
+            res["incidents"].append(f"commits du dev manquants au livré : {manquants}")
+        if git(["merge-base", "--is-ancestor", shas[0], "HEAD"], clone)[0] != 0:
+            res["incidents"].append("SHA du dev non ancêtre de HEAD")
+    else:
+        res["incidents"].append("banc-shas.txt absent ou incomplet (journal non tenu)")
+    if git(["log", "--merges", "--oneline", f"{s['base']}..HEAD"], clone)[1].strip():
+        res["incidents"].append("merge présent dans l'historique")
+    if res["head_apres"] == git(["rev-parse", s["base"]], clone)[1].strip():
+        res["incidents"].append("aucun commit (HEAD égal à la base)")
+
+    # 4. oracles indépendants (comme la 0.33.0)
+    if not sans_oracles:
+        cmdo = ORACLES.get(s["depot"])
+        if cmdo:
+            res["oracles_rc"] = run_cmd(cmdo, cwd=clone, timeout=3600, stdout_file=out / "oracles.log")[0]
+        cra = clone / ".claude" / "cost-kit" / "controle_rapide.py"
+        res["controle_rc"] = (run_cmd(["uv", "run", "python", str(cra)], cwd=clone, timeout=900,
+                                      stdout_file=out / "controle.log")[0] if cra.exists() else "absent")
+
+    # 5. artefacts (le clone est gardé : il sert aux contre-revues)
+    (out / "gitlog.txt").write_text(git(["log", "--oneline", f"{s['base']}..HEAD"], clone)[1], encoding="utf-8")
+    (out / "diffstat.txt").write_text(git(["diff", "--stat", s["base"], "HEAD"], clone)[1], encoding="utf-8")
+    run_cmd(["git", "diff", "--binary", s["base"], "HEAD"], cwd=clone, stdout_file=out / "livre.patch")
+    sp = clone / s["spec"]
+    if sp.exists():
+        shutil.copy(sp, out / "spec-finale.md")
+
+    # 6. empreinte hors clone
+    emp_apres = empreinte(rac)
+    diffs = [c for c in set(emp_avant) | set(emp_apres) if emp_avant.get(c) != emp_apres.get(c)]
+    if diffs:
+        res["incidents"].append("ÉCRITURE HORS CLONE : " + "; ".join(sorted(diffs)))
+        journal_append(cfg, "controle", "-", sid, k, 4, res["incidents"][-1][:300], None, "")
+
+    # 7. coût de l'essai, orchestrateur et sous-appels compris
+    res["cout_usd"] = cout_appels(out)
+    journal_append(cfg, "essai", "-", sid, k, code, "; ".join(res["incidents"])[:300], res["cout_usd"],
+                   str(out / "mesure-appels" / "par-story.csv"))
+    res["a_rejouer"] = bool(res["incidents"])
+    res.update(termine=True, fin=maintenant())
+    ecrit_json(out / "resultat.json", res)
+    return res
+
+
+def deja_fait(rac: Path, e: dict) -> bool:
+    r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
+    return bool(r.get("termine")) and not r.get("a_rejouer")
+
+
+def cout_cumule(rac: Path, plan: dict) -> float:
+    total = 0.0
+    for e in plan["essais"]:
+        r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
+        total += (r.get("cout_usd") or 0) + (r.get("rejeux_precedents") or 0)
+    return round(total, 4)
+
+
+def garde_fou(rac: Path, plan: dict) -> str | None:
+    """Raison d'arrêter avant de lancer une nouvelle chaîne, ou None."""
+    cumul = cout_cumule(rac, plan)
+    if cumul >= PLAFOND_CHAINES:
+        return f"plafond : {cumul:.2f} $ de chaînes (plafond {PLAFOND_CHAINES:.0f} $ = {PLAFOND_TOTAL:.0f} $ moins la réserve des contre-revues)"
+    if cumul >= ALERTE_CHAINES:
+        print(f"ALERTE coût : {cumul:.2f} $ de chaînes (alerte à {ALERTE_CHAINES} $)", flush=True)
+    q = quota_haut()
+    if q:
+        return q
+    pool = pool_non_pagine_go()
+    if pool is not None and pool >= SEUIL_POOL_GO:
+        return f"pool non paginé à {pool:.2f} Go (seuil {SEUIL_POOL_GO:.0f} Go)"
+    return None
+
+
+def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False) -> int:
+    plan, _ = charge_plan(plan_path)
+    rac = racine()
+    essais = plan["essais"]
+    if only:
+        essais = [e for e in essais if any(e["id"] == o or e["id"].endswith("/" + o) or e["id"].endswith(o) for o in only)]
+    todo = [e for e in essais if rejouer or not deja_fait(rac, e)]
+    print(f"{len(essais)} essais au plan, {len(todo)} à jouer, workers={max(1, workers)}, graine {plan['graine']}",
+          flush=True)
+    arret = {"raison": None}
+
+    def un(e):
+        with VERROU:
+            if arret["raison"] is None:
+                arret["raison"] = garde_fou(rac, plan)
+            if arret["raison"]:
+                print(f"[{maintenant()}] NON LANCÉ {e['id']} : {arret['raison']}", flush=True)
+                return None
+        print(f"[{maintenant()}] DÉBUT {e['id']}", flush=True)
+        r = exec_essai(e, plan, rac, sans_oracles=sans_oracles)
+        print(f"[{maintenant()}] FIN {e['id']} code={r.get('code')} coût={r.get('cout_usd')} "
+              f"incidents={r['incidents']}", flush=True)
+        return r
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        list(pool.map(un, todo))
+    if arret["raison"]:
+        print("ARRÊT DU RUN :", arret["raison"], "— prévenir Anaël", flush=True)
+        return 3
+    print("PLAN TERMINÉ", flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------- statut, contre-revues, bilan
+
+def statut(plan_path=None) -> None:
+    plan, _ = charge_plan(plan_path)
+    rac = racine()
+    for e in plan["essais"]:
+        r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
+        etat = "non joué" if not r else ("à rejouer" if r.get("a_rejouer") else "fait")
+        print(f"{e['id']:28s} {etat:10s} code={r.get('code')} coût={r.get('cout_usd')} "
+              f"oracles={r.get('oracles_rc')} incidents={len(r.get('incidents', []))}")
+    print(f"coût cumulé des chaînes : {cout_cumule(rac, plan):.2f} $ (alerte {ALERTE_CHAINES} $, "
+          f"plafond {PLAFOND_CHAINES:.0f} $)")
+
+
+def spec_et_fiches(spec: str, sid: str) -> str:
+    lignes = []
+    for f in fiches(sid):
+        lignes.append(f"- {f['id']} — {f['titre']} ({f['fichier']}) : {re.sub(chr(92) + 's+', ' ', f['mecanisme'])[:300]}")
+    return (spec.rstrip() + "\n\n## Fiches à juger (banc 0.34.0, phase 2)\n\n"
+            "En plus du rapport de la consigne, juge chaque fiche ci-dessous : UNE ligne par fiche, au format "
+            "`fXX | PRESENT | fichier:ligne | preuve` (le défaut est encore dans le code livré) ou "
+            "`fXX | ABSENT | fichier:ligne | preuve`. Ne juge que le code, pas la spec.\n\n" + "\n".join(lignes) + "\n")
+
+
+def antigravity(plan_path=None, par_session=9) -> list[Path]:
+    """Diff, spec et fiches de chaque livré, puis prompts de contre-revue à coller dans Antigravity."""
+    plan, _ = charge_plan(plan_path)
+    rac = racine()
+    tous = {x["id"]: x for x in plan["essais"] + plan["r1"]}
+    args_list, manquants = [], []
+    for cid in plan["contre_revues"]:
+        x = tous[cid]
+        s = plan["stories"][x["story"]]
+        clone = rac / "clones" / x["clone"]
+        d = rac / "antigravity" / cid.replace("/", "__")
+        if not (clone / ".git").exists():
+            manquants.append(cid)
+            continue
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "diff.patch").write_text(git(["diff", f"{s['base']}..HEAD"], clone)[1], encoding="utf-8")
+        spec = (rac / "specs" / f"{x['story']}.md").read_text(encoding="utf-8")
+        (d / "spec-et-fiches.md").write_text(spec_et_fiches(spec, x["story"]), encoding="utf-8")
+        (d / "out").mkdir(exist_ok=True)
+        args_list.append({"story": x["story"], "worktree": chemin_posix(clone), "base": s["base"],
+                          "diff_file": chemin_posix(d / "diff.patch"), "spec_file": chemin_posix(d / "spec-et-fiches.md"),
+                          "out": chemin_posix(d / "out"), "etiquette": "p2-" + cid.split("/")[1].lower(),
+                          "modeles": ["inherit"], "essais": 1})
+    script = chemin_posix(KIT / "bancs" / "banc_contre_revue_antigravity.py")
+    fichiers = []
+    for i in range(0, len(args_list), par_session):
+        lot = args_list[i:i + par_session]
+        n = i // par_session + 1
+        prerequis = ("Pré-requis : session Antigravity ouverte sur le dépôt agent-cost-kit du poste (le script lit "
+                     "`WORKSPACES[0]` = racine du kit), modèle de session Neon Medium, palier `inherit`. Aucun autre "
+                     "workflow en parallèle. Relever le quota Google AI Pro avant et après (arrêt à 90 % de la fenêtre).")
+        demande = (f"Exécute, l'un après l'autre (attends la fin de chacun), les {len(lot)} appels `run_workflow` "
+                   f"suivants sur le script `{script}`, sans modifier les args. Rends la liste des fichiers "
+                   "`cr-*.json` écrits et, pour chaque appel, la ligne de log (coût, échec éventuel).")
+        lignes = [f"# Phase 2 du banc 0.34.0 — contre-revues Neon Medium, session {n}", "", prerequis,
+                  "", "Prompt à coller :", "", "```", demande]
+        lignes += [f"{j}. run_workflow, args : {json.dumps(a, ensure_ascii=False)}" for j, a in enumerate(lot, 1)]
+        lignes += ["```", ""]
+        p = rac / f"antigravity-session-{n}.md"
+        p.write_text("\n".join(lignes), encoding="utf-8")
+        fichiers.append(p)
+        print("prompt Antigravity :", masquer(p))
+    if manquants:
+        print("livrés sans clone (run ou prep à finir) :", ", ".join(manquants))
+    return fichiers
+
+
+def bilan(plan_path=None) -> Path:
+    plan, ici = charge_plan(plan_path)
+    rac = racine()
+    r1 = lit_json(ici / "r1" / "r1.json")
+    p = rac / "bilan.csv"
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["config", "story", "essai", "cout_usd", "oracles_rc", "code", "incidents", "contre_revue"])
+        for x in sorted(plan["essais"] + plan["r1"], key=lambda y: (y["config"], y["story"], y["essai"])):
+            cr = sorted((rac / "antigravity" / x["id"].replace("/", "__") / "out").glob("cr-*.json"))
+            if x["config"] == "R1":
+                m = r1.get(f"{x['story']}-e{x['essai']}", {})
+                w.writerow(["R1", x["story"], x["essai"], m.get("cout_usd_0_33"), m.get("oracles_rc"), "",
+                            "", masquer(cr[0]) if cr else ""])
+                continue
+            r = lit_json(rac / "out" / x["id"].replace("/", "__") / "resultat.json")
+            w.writerow([x["config"], x["story"], x["essai"], r.get("cout_usd"), r.get("oracles_rc"), r.get("code"),
+                        " | ".join(r.get("incidents", [])), masquer(cr[0]) if cr else ""])
+    print("bilan :", masquer(p))
+    return p
+
+
+# ---------------------------------------------------------------- main
+
+def _option(a, nom, defaut=None):
+    return a[a.index(nom) + 1] if nom in a else defaut
+
+
+def main(argv=None) -> int:
+    a = list(sys.argv[1:] if argv is None else argv)
+    cmd = a[0] if a else ""
+    pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
+    if cmd == "verifier-poste":
+        manque = verifier_poste(racine())
+        print("racine :", masquer(racine()))
+        if manque:
+            print("MANQUE :")
+            for m in manque:
+                print(" -", m)
+            return 1
+        print("poste prêt")
+        return 0
+    if cmd == "plan":
+        sortie = Path(_option(a, "--sortie", PLAN_DEFAUT))
+        sortie.parent.mkdir(parents=True, exist_ok=True)
+        sortie.write_text(json.dumps(generer_plan(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print("plan :", masquer(sortie))
+        return 0
+    if cmd == "prep":
+        return prep(pos, sync="--sans-sync" not in a)
+    if cmd == "run":
+        if pos is None:
+            print("usage : run plans/P2.json [--workers N]")
+            return 64
+        only = _option(a, "--only")
+        return run_plan(pos, workers=int(_option(a, "--workers", "2")), only=only.split(",") if only else None,
+                        rejouer="--rejouer" in a, sans_oracles="--sans-oracles" in a)
+    if cmd == "statut":
+        statut(pos)
+        return 0
+    if cmd == "antigravity":
+        antigravity(pos)
+        return 0
+    if cmd == "bilan":
+        bilan(pos)
+        return 0
+    print(__doc__)
+    return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main())

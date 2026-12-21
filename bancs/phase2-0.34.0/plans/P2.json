@@ -1,0 +1,220 @@
+{
+ "phase": 2,
+ "graine": 342,
+ "stories": {
+  "usine-6-12": {
+   "depot": "usine-migration-jira-demo",
+   "base": "962ff545",
+   "tete": "007e09f",
+   "spec": "_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md",
+   "spec_lignes": 63
+  },
+  "frugal-9-3": {
+   "depot": "frugal-ai-workbench",
+   "base": "7001b34",
+   "tete": "f016867",
+   "spec": "_bmad-output/implementation-artifacts/story-9-3.md",
+   "spec_lignes": 107
+  }
+ },
+ "ordre": [
+  "P2/M1/usine-6-12/e2",
+  "P2/R0/frugal-9-3/e2",
+  "P2/R0/frugal-9-3/e3",
+  "P2/R0/usine-6-12/e3",
+  "P2/M1/usine-6-12/e1",
+  "P2/M1/frugal-9-3/e2",
+  "P2/R0/usine-6-12/e1",
+  "P2/M1/usine-6-12/e3",
+  "P2/M1/frugal-9-3/e3",
+  "P2/M1/frugal-9-3/e1",
+  "P2/R0/frugal-9-3/e1",
+  "P2/R0/usine-6-12/e2"
+ ],
+ "essais": [
+  {
+   "id": "P2/M1/usine-6-12/e2",
+   "config": "M1",
+   "story": "usine-6-12",
+   "essai": 2,
+   "clone": "P2-M1-usine-6-12-e2",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/R0/frugal-9-3/e2",
+   "config": "R0",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "clone": "P2-R0-frugal-9-3-e2",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/R0/frugal-9-3/e3",
+   "config": "R0",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "clone": "P2-R0-frugal-9-3-e3",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/R0/usine-6-12/e3",
+   "config": "R0",
+   "story": "usine-6-12",
+   "essai": 3,
+   "clone": "P2-R0-usine-6-12-e3",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/M1/usine-6-12/e1",
+   "config": "M1",
+   "story": "usine-6-12",
+   "essai": 1,
+   "clone": "P2-M1-usine-6-12-e1",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/M1/frugal-9-3/e2",
+   "config": "M1",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "clone": "P2-M1-frugal-9-3-e2",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/R0/usine-6-12/e1",
+   "config": "R0",
+   "story": "usine-6-12",
+   "essai": 1,
+   "clone": "P2-R0-usine-6-12-e1",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/M1/usine-6-12/e3",
+   "config": "M1",
+   "story": "usine-6-12",
+   "essai": 3,
+   "clone": "P2-M1-usine-6-12-e3",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/M1/frugal-9-3/e3",
+   "config": "M1",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "clone": "P2-M1-frugal-9-3-e3",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/M1/frugal-9-3/e1",
+   "config": "M1",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "clone": "P2-M1-frugal-9-3-e1",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/R0/frugal-9-3/e1",
+   "config": "R0",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "clone": "P2-R0-frugal-9-3-e1",
+   "time_limit": 10800,
+   "max_price": 6.0
+  },
+  {
+   "id": "P2/R0/usine-6-12/e2",
+   "config": "R0",
+   "story": "usine-6-12",
+   "essai": 2,
+   "clone": "P2-R0-usine-6-12-e2",
+   "time_limit": 10800,
+   "max_price": 6.0
+  }
+ ],
+ "r1": [
+  {
+   "id": "P2/R1/usine-6-12/e1",
+   "config": "R1",
+   "story": "usine-6-12",
+   "essai": 1,
+   "clone": "P2-R1-usine-6-12-e1",
+   "patch": "r1/usine-6-12-e1.patch"
+  },
+  {
+   "id": "P2/R1/usine-6-12/e2",
+   "config": "R1",
+   "story": "usine-6-12",
+   "essai": 2,
+   "clone": "P2-R1-usine-6-12-e2",
+   "patch": "r1/usine-6-12-e2.patch"
+  },
+  {
+   "id": "P2/R1/usine-6-12/e3",
+   "config": "R1",
+   "story": "usine-6-12",
+   "essai": 3,
+   "clone": "P2-R1-usine-6-12-e3",
+   "patch": "r1/usine-6-12-e3.patch"
+  },
+  {
+   "id": "P2/R1/frugal-9-3/e1",
+   "config": "R1",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "clone": "P2-R1-frugal-9-3-e1",
+   "patch": "r1/frugal-9-3-e1.patch"
+  },
+  {
+   "id": "P2/R1/frugal-9-3/e2",
+   "config": "R1",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "clone": "P2-R1-frugal-9-3-e2",
+   "patch": "r1/frugal-9-3-e2.patch"
+  },
+  {
+   "id": "P2/R1/frugal-9-3/e3",
+   "config": "R1",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "clone": "P2-R1-frugal-9-3-e3",
+   "patch": "r1/frugal-9-3-e3.patch"
+  }
+ ],
+ "contre_revues": [
+  "P2/M1/frugal-9-3/e1",
+  "P2/M1/usine-6-12/e1",
+  "P2/M1/usine-6-12/e3",
+  "P2/M1/frugal-9-3/e2",
+  "P2/M1/frugal-9-3/e3",
+  "P2/R0/usine-6-12/e3",
+  "P2/R0/usine-6-12/e1",
+  "P2/R1/usine-6-12/e3",
+  "P2/R1/usine-6-12/e2",
+  "P2/R0/frugal-9-3/e2",
+  "P2/R1/frugal-9-3/e3",
+  "P2/R0/frugal-9-3/e3",
+  "P2/R1/usine-6-12/e1",
+  "P2/R0/usine-6-12/e2",
+  "P2/M1/usine-6-12/e2",
+  "P2/R1/frugal-9-3/e1",
+  "P2/R0/frugal-9-3/e1",
+  "P2/R1/frugal-9-3/e2"
+ ],
+ "juge": {
+  "harnais": "antigravity",
+  "modele": "Neon Medium",
+  "palier": "inherit",
+  "script": "bancs/banc_contre_revue_antigravity.py"
+ }
+}

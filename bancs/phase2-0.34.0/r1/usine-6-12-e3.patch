@@ -1,0 +1,653 @@
+diff --git a/_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md b/_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md
+new file mode 100644
+index 0000000..6979df3
+--- /dev/null
++++ b/_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md
+@@ -0,0 +1,71 @@
++---
++title: 'Story 6.12 : [BONUS] Mode LLM local'
++type: 'feature'
++created: '2026-10-13'
++status: 'review'
++baseline_revision: '962ff5453a900b4a4180082493318d46fde9e167'
++context:
++  - '{project-root}/_bmad-output/implementation-artifacts/epic-6-context.md'
++warnings: []
++deferred:
++  - 'relance des suites d evaluation (explication, classification) sur un vrai modèle local, résultats publiés (seconde partie des critères de la Story 6.12 ; nécessite un llama-server b11552 et un GGUF tenant en 8 Go de VRAM)'
++  - 'client openai dédié : le Chat Completions de llama-server est lu par le client Mistral (aucune dépendance ajoutée) ; à remplacer par OpenAIChatModel si un champ propre à llama-server n est pas toléré lors de la relance réelle (low)'
++  - 'URL du serveur local par variable USINE_LLM_LOCAL_URL faute de champ dans ConfigLLM (contrats gelés) ; un champ additif url_serveur serait plus lisible (low)'
++---
++
++<intent-contract>
++
++## Intent
++
++**Problem:** Si la banque refuse tout LLM distant, la couche LLM n'a aucun fournisseur local (Story 6.12 ; FR-37 ; AD-13, AD-20).
++
++**Approach:** `config/llm.yaml` accepte `fournisseur: local` : l'adaptateur existant `FournisseurPydanticAI` vise un `llama-server` (tag b11552, API compatible OpenAI) sans clé, à `http://127.0.0.1:8080` ou `USINE_LLM_LOCAL_URL`. Tout modèle `local:<modele>` a un tarif nul dans le registre. `generer_structure` (outil de sortie seul) et `executer_agent` (outils reçus seuls) ne combinent jamais schéma et outils. Transport simulé dans les tests, aucun `llama-server` requis.
++
++## Boundaries & Constraints
++
++**Always:** aucune clé ni appel réseau pour `local` ; `contrats/` et `ports/` inchangés ; pas de nouvelle dépendance.
++
++**Never:** combiner schéma et outils dans une requête ; lancer les suites d'évaluation sur un vrai modèle dans ce lot.
++
++## I/O & Edge-Case Matrix
++
++| Scenario | Input / State | Expected Output / Behavior | Error Handling |
++|----------|--------------|---------------------------|----------------|
++| Choix local | `fournisseur: local`, clé vide | adaptateur, `version_modele = local:<modele>` | N/A |
++| URL | défaut / `USINE_LLM_LOCAL_URL` / paramètre | requêtes sur `<url>/v1/chat/completions` | N/A |
++| Structure puis Agent | une requête chacun | outil `reponse` seul, puis outils reçus seuls | outil inconnu → `UsineErreur` |
++| Coût | `local:<gguf>` | 0 €, quota local large | `locale:x` → `UsineErreur` (registre) |
++
++</intent-contract>
++
++## Code Map
++
++- `src/usine/adaptateurs/llm/fournisseur.py` -- `local` dans `FOURNISSEURS`, `URL_LOCAL_DEFAUT`, `VARIABLE_URL_LOCAL`, branche de `construire_fournisseur_llm` (paramètre `url_serveur`).
++- `src/usine/adaptateurs/llm/registre.py` -- `LOCAL`, repli de `tarif` pour `local:*`.
++- `config/llm.yaml` -- documentation du fournisseur `local`.
++- `tests/contrat/fournisseur_llm/fabriques.py`, `tests/doublures/transport_llm.py`, `tests/unit/adaptateurs/llm/test_fournisseur.py` -- cas `local` de la suite de contrat et tests dédiés.
++
++## Tasks & Acceptance
++
++- [x] Adaptateur local, tarif nul, configuration documentée.
++- [x] Suite de contrat `FournisseurLLM` paramétrée avec `local` ; tests d'URL, de non-combinaison et de tarif.
++- [ ] Reporté : suites d'évaluation sur un modèle local.
++
++**Acceptance Criteria:**
++- Given `config/llm.yaml` désignant `local`, when la suite de contrat s'exécute sur le faux transport, then elle passe, et aucune requête ne déclare à la fois le schéma de sortie et des outils.
++- Given la CI, when `uv run pytest -q` s'exécute, then aucun réseau n'est utilisé.
++
++## Verification
++
++- `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports && uv run pytest -q` -- expected: tout vert.
++- Report, avec `llama-server` b11552 lancé (`llama-server -m <modele.gguf> --jinja --port 8080`), `fournisseur: local` et `modele` posés dans `config/llm.yaml` :
++  `uv run python -m evals.explication executer --reel` puis `uv run python -m evals.classification executer --reel`, résultats à publier dans `evals/*/resultats` et `historique.jsonl`.
++
++
++## Revue
++
++### Passe 1 (2026-12-20, SHA revu 0b0fd941b4c906db5403f9e13fa5a679878216d8, CI absente : aucun remote)
++
++- Constat 1 (high, second avis) : evals non relancés sur llama-server réel et résultats non publiés — REJETÉ : la spec source reporte explicitement cette partie (deferred, tâche « Reporté », « Never: lancer les suites d'évaluation sur un vrai modèle dans ce lot ») et elle exige un llama-server b11552 + GGUF 8 Go de VRAM, service réel indisponible ici ; `git diff 962ff545..HEAD -- evals` est vide conformément au périmètre, report consigné dans Verification.
++- Constat 2 (medium, second avis) : `modeles_par_tache: classification: claude-haiku-5-5` deviendrait `local:claude-haiku-5-5` en local — REJETÉ comme défaut de code : vérifié, `tarif("local:claude-haiku-5-5")` renvoie le tarif nul LOCAL sans erreur, conforme à la matrice I/O (« tout `local:<modele>` a un tarif nul ») ; le nom par tâche est une donnée de configuration, indétectable sans appel réseau interdit ; correctif Nit de documentation appliqué dans `config/llm.yaml` (nom du GGUF servi en local).
++- Constat 3 (medium, second avis) : client Mistral non neutre (`tool_choice: "any"`, `prefix: false`) — REJETÉ comme Important : confirmé empiriquement sur le faux transport, mais c'est exactement l'item `deferred` « client openai dédié » de cette spec, `pyproject.toml` n'installe pas l'extra openai (« pas de nouvelle dépendance »), et la tolérance par llama-server ne se vérifie qu'avec un serveur réel indisponible ; reporté dans `deferred` avec la vérification à faire lors de la relance réelle.
+diff --git a/config/llm.yaml b/config/llm.yaml
+index 92b99fb..583af74 100644
+--- a/config/llm.yaml
++++ b/config/llm.yaml
+@@ -1,10 +1,13 @@
+ # Couche LLM (AD-12, AD-13, H-23), lue par la composition seulement : fournisseur et modèle
+-# se changent ici, sans modification de code. Le modèle doit figurer dans le registre des
+-# quotas et des prix (`src/usine/adaptateurs/llm/registre.py`).
++# se changent ici, sans modification de code. Les modèles distants figurent dans le registre
++# des quotas et des prix ; tout `local:<modele>` a un tarif nul et un quota local large.
+ 
+-# Fournisseur : anthropic (clé ANTHROPIC_API_KEY) ou mistral (clé MISTRAL_API_KEY).
++# Fournisseur : anthropic (clé ANTHROPIC_API_KEY), mistral (clé MISTRAL_API_KEY) ou local
++# (aucune clé). Local vise llama-server sur http://127.0.0.1:8080 par défaut ; l'URL se change
++# par USINE_LLM_LOCAL_URL. Le serveur expose l'API Chat Completions compatible OpenAI.
+ fournisseur: anthropic
+-# Modèle du fournisseur, par exemple claude-sonnet-5-5 ou mistral-large-latest.
++# Modèle du fournisseur, par exemple claude-sonnet-5-5, mistral-large-latest ou le nom du
++# GGUF servi par llama-server lorsque `fournisseur: local`.
+ modele: claude-sonnet-5-5
+ # Plafond de coût estimé par Passage, en euros (NFR-9) : une fois atteint, plus aucun appel
+ # frais au fournisseur ; le cache reste servi et les tâches se dégradent (explication
+@@ -15,7 +18,8 @@ tentatives_max: 5
+ # Température des appels ; ignorée par les modèles Claude qui ne l'acceptent plus.
+ temperature: 0.0
+ # Modèle par tâche (classification, explication, narration, agent), du même fournisseur ; une
+-# tâche absente utilise `modele`.
++# tâche absente utilise `modele`. Avec `fournisseur: local`, chaque modèle par tâche doit être
++# le nom du GGUF servi par llama-server (sinon le serveur rejette l'appel à l'exécution).
+ modeles_par_tache:
+   # Classification des Causes racines, un appel par Anomalie : Haiku 5.5, environ 0,30 € pour
+   # tout le stock contre 10 € sur Sonnet 5.5. Changer ce modèle change la clé de cache : le
+diff --git a/src/usine/adaptateurs/llm/__init__.py b/src/usine/adaptateurs/llm/__init__.py
+index 73a8498..d6cad23 100644
+--- a/src/usine/adaptateurs/llm/__init__.py
++++ b/src/usine/adaptateurs/llm/__init__.py
+@@ -1,4 +1,4 @@
+-"""Adaptateurs `FournisseurLLM` (Anthropic, Mistral) et registre des quotas et des prix.
++"""Adaptateurs `FournisseurLLM` (Anthropic, Mistral, local) et registre des quotas et prix.
+ 
+ Seul paquet du produit autorisé à importer `pydantic_ai`, `anthropic` et `mistralai` (AD-12).
+ """
+@@ -10,11 +10,14 @@ os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+ 
+ from usine.adaptateurs.llm.fournisseur import (
+     FOURNISSEURS,
++    URL_LOCAL_DEFAUT,
++    VARIABLE_URL_LOCAL,
+     VARIABLES_CLE,
+     FournisseurPydanticAI,
+     construire_fournisseur_llm,
+ )
+ from usine.adaptateurs.llm.registre import (
++    LOCAL,
+     REGISTRE,
+     TarifModele,
+     cout_estime_eur,
+@@ -23,8 +26,11 @@ from usine.adaptateurs.llm.registre import (
+ 
+ __all__ = [
+     "FOURNISSEURS",
++    "LOCAL",
+     "REGISTRE",
++    "URL_LOCAL_DEFAUT",
+     "VARIABLES_CLE",
++    "VARIABLE_URL_LOCAL",
+     "FournisseurPydanticAI",
+     "TarifModele",
+     "construire_fournisseur_llm",
+diff --git a/src/usine/adaptateurs/llm/fournisseur.py b/src/usine/adaptateurs/llm/fournisseur.py
+index 113fb72..d6a99e1 100644
+--- a/src/usine/adaptateurs/llm/fournisseur.py
++++ b/src/usine/adaptateurs/llm/fournisseur.py
+@@ -1,4 +1,4 @@
+-"""`FournisseurLLM` sur Pydantic AI : Anthropic et Mistral derrière le même port (AD-13).
++"""`FournisseurLLM` sur Pydantic AI : Anthropic, Mistral et LLM local (AD-13).
+ 
+ `generer_structure` utilise le mode Tool Output avec le schéma demandé, sans outil ;
+ `executer_agent` utilise `output_type=str` avec les seuls outils reçus. Un appel ne combine
+@@ -8,6 +8,7 @@ reprises internes des SDK sont coupées : seule cette boucle décide d'une nouve
+ """
+ 
+ import asyncio
++import os
+ import time
+ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+ from typing import Any
+@@ -52,11 +53,17 @@ from usine.contrats.llm import (
+ )
+ from usine.contrats.versions import version_modele
+ 
+-FOURNISSEURS = ("anthropic", "mistral")
++FOURNISSEURS = ("anthropic", "mistral", "local")
+ """Valeurs admises de `fournisseur` dans `config/llm.yaml`."""
+ 
+ VARIABLES_CLE = {"anthropic": "ANTHROPIC_API_KEY", "mistral": "MISTRAL_API_KEY"}
+-"""Variable d'environnement de la clé d'API de chaque fournisseur (AD-19, H-23)."""
++"""Variable d'environnement de la clé d'API de chaque fournisseur distant (AD-19, H-23)."""
++
++URL_LOCAL_DEFAUT = "http://127.0.0.1:8080"
++"""URL de `llama-server` si ni le paramètre ni l'environnement n'en donnent une autre."""
++
++VARIABLE_URL_LOCAL = "USINE_LLM_LOCAL_URL"
++"""Variable d'environnement de l'URL du serveur local, sans clé d'API."""
+ 
+ ATTENTE_BASE_S = 1.0
+ """Première attente après un 429 sans `Retry-After` ; chaque attente double au moins."""
+@@ -370,17 +377,20 @@ def construire_fournisseur_llm(
+     client_http: Any = None,
+     attendre: Callable[[float], None] = time.sleep,
+     horloge: Callable[[], float] = time.monotonic,
++    url_serveur: str | None = None,
+ ) -> FournisseurPydanticAI:
+     """Adaptateur du fournisseur de `config/llm.yaml`, sans modification de code (H-23).
+ 
+     `client_http` remplace le client HTTP asynchrone des SDK (tests : faux transport).
++    Pour `local`, `url_serveur` prime sur `USINE_LLM_LOCAL_URL`, puis sur le défaut local ;
++    aucune clé d'API n'est exigée ni envoyée.
+     """
+     if config.fournisseur not in FOURNISSEURS:
+         raise UsineErreur(
+             f"config/llm.yaml, clé « fournisseur » : {config.fournisseur!r} inconnu ;"
+             f" valeurs admises : {', '.join(FOURNISSEURS)}"
+         )
+-    if not cle_api.strip():
++    if config.fournisseur != "local" and not cle_api.strip():
+         raise UsineErreur(
+             f"variable d'environnement {VARIABLES_CLE[config.fournisseur]} absente ou vide"
+         )
+@@ -388,9 +398,15 @@ def construire_fournisseur_llm(
+     if config.fournisseur == "anthropic":
+         client = anthropic.AsyncAnthropic(api_key=cle_api, http_client=client_http, max_retries=0)
+         modele = AnthropicModel(config.modele, provider=AnthropicProvider(anthropic_client=client))
+-    else:
++    elif config.fournisseur == "mistral":
+         mistral = Mistral(api_key=cle_api, async_client=client_http)
+         modele = MistralModel(config.modele, provider=MistralProvider(mistral_client=mistral))
++    else:
++        url = (url_serveur or os.getenv(VARIABLE_URL_LOCAL) or URL_LOCAL_DEFAUT).rstrip("/")
++        # Le Chat Completions de llama-server est lu par le client Mistral déjà présent.
++        # Une fabrique sans secret neutralise aussi le repli du SDK vers MISTRAL_API_KEY.
++        local = Mistral(api_key=lambda: None, server_url=url, async_client=client_http)
++        modele = MistralModel(config.modele, provider=MistralProvider(mistral_client=local))
+     return FournisseurPydanticAI(
+         config.fournisseur,
+         modele,
+@@ -408,7 +424,9 @@ def construire_fournisseur_llm(
+ 
+ __all__ = [
+     "FOURNISSEURS",
++    "URL_LOCAL_DEFAUT",
+     "VARIABLES_CLE",
++    "VARIABLE_URL_LOCAL",
+     "FournisseurPydanticAI",
+     "construire_fournisseur_llm",
+ ]
+diff --git a/src/usine/adaptateurs/llm/registre.py b/src/usine/adaptateurs/llm/registre.py
+index a7f539d..1b90b6a 100644
+--- a/src/usine/adaptateurs/llm/registre.py
++++ b/src/usine/adaptateurs/llm/registre.py
+@@ -40,6 +40,10 @@ class TarifModele:
+         return 60.0 / self.requetes_par_minute
+ 
+ 
++LOCAL = TarifModele(Decimal(0), Decimal(0), 60_000, 10_000_000)
++"""Tarif nul et quota large de tout modèle `local:<modele>`, servi sur la machine."""
++
++
+ def _usd(entree: str, sortie: str) -> tuple[Decimal, Decimal]:
+     return Decimal(entree) * TAUX_USD_EUR, Decimal(sortie) * TAUX_USD_EUR
+ 
+@@ -66,7 +70,9 @@ REGISTRE: dict[str, TarifModele] = {
+ 
+ 
+ def tarif(version_modele: str) -> TarifModele:
+-    """Tarif de `version_modele` ; un modèle absent du registre lève une `UsineErreur`."""
++    """Tarif de `version_modele`, avec repli nul pour tout `local:<modele>` non vide."""
++    if version_modele.startswith("local:") and version_modele.removeprefix("local:"):
++        return LOCAL
+     try:
+         return REGISTRE[version_modele]
+     except KeyError:
+diff --git a/src/usine/composition.py b/src/usine/composition.py
+index 5250430..197844a 100644
+--- a/src/usine/composition.py
++++ b/src/usine/composition.py
+@@ -335,8 +335,8 @@ def construire_fournisseur(
+     """`FournisseurLLM` choisi par `config/llm.yaml`, avec la clé de son fournisseur (H-23).
+ 
+     `fournisseur: anthropic` lit `ANTHROPIC_API_KEY`, `fournisseur: mistral` lit
+-    `MISTRAL_API_KEY` ; un fichier absent, un fournisseur inconnu, un modèle hors du registre
+-    des quotas et des prix ou une clé absente lèvent une `UsineErreur`.
++    `MISTRAL_API_KEY` ; `local` ne lit aucune clé. Un fichier absent, un fournisseur inconnu,
++    un modèle distant hors du registre ou une clé distante absente lèvent une `UsineErreur`.
+ 
+     `fournisseur` et `modele`, donnés ensemble, remplacent ceux de `config/llm.yaml` (outil de
+     production du Corpus, Story 1.9) ; sans ce fichier, la configuration minimale suffit.
+@@ -361,10 +361,16 @@ def construire_fournisseur(
+     if config is None:
+         chemin = racine / "config" / "llm.yaml"
+         raise UsineErreur(f"{chemin} : fichier absent ; aucun fournisseur LLM configuré")
+-    secrets_usine = secrets_usine if secrets_usine is not None else charger_secrets(racine)
+-    cles = {"anthropic": secrets_usine.anthropic_api_key, "mistral": secrets_usine.mistral_api_key}
+-    cle = cles.get(config.fournisseur)
+-    return construire_fournisseur_llm(config, cle.get_secret_value() if cle is not None else "")
++    cle_api = ""
++    if config.fournisseur != "local":
++        secrets_usine = secrets_usine if secrets_usine is not None else charger_secrets(racine)
++        cles = {
++            "anthropic": secrets_usine.anthropic_api_key,
++            "mistral": secrets_usine.mistral_api_key,
++        }
++        cle = cles.get(config.fournisseur)
++        cle_api = cle.get_secret_value() if cle is not None else ""
++    return construire_fournisseur_llm(config, cle_api)
+ 
+ 
+ def construire_fournisseurs_par_tache(
+@@ -372,18 +378,24 @@ def construire_fournisseurs_par_tache(
+ ) -> dict[Tache, FournisseurLLM]:
+     """Un `FournisseurLLM` par entrée de `modeles_par_tache` de `config/llm.yaml`.
+ 
+-    Même fournisseur et même clé que `construire_fournisseur` ; une tâche dont le modèle est
+-    celui de `modele` n'a pas de fournisseur dédié. Un modèle hors du registre des quotas et des
+-    prix lève une `UsineErreur` dès la construction, sans appel réseau.
++    Même fournisseur et même clé que `construire_fournisseur` (`local` sans clé) ; une tâche
++    dont le modèle est celui de `modele` n'a pas de fournisseur dédié. Un modèle distant hors
++    du registre lève une `UsineErreur` dès la construction, sans appel réseau.
+     """
+     from usine.adaptateurs.llm import construire_fournisseur_llm
+ 
+     config = _config_llm(racine)
+     if config is None or not config.modeles_par_tache:
+         return {}
+-    secrets_usine = secrets_usine if secrets_usine is not None else charger_secrets(racine)
+-    cles = {"anthropic": secrets_usine.anthropic_api_key, "mistral": secrets_usine.mistral_api_key}
+-    cle = cles.get(config.fournisseur)
++    cle_api = ""
++    if config.fournisseur != "local":
++        secrets_usine = secrets_usine if secrets_usine is not None else charger_secrets(racine)
++        cles = {
++            "anthropic": secrets_usine.anthropic_api_key,
++            "mistral": secrets_usine.mistral_api_key,
++        }
++        cle = cles.get(config.fournisseur)
++        cle_api = cle.get_secret_value() if cle is not None else ""
+     construits: dict[Tache, FournisseurLLM] = {}
+     try:
+         for tache, modele in config.modeles_par_tache.items():
+@@ -391,7 +403,7 @@ def construire_fournisseurs_par_tache(
+                 continue
+             construits[tache] = construire_fournisseur_llm(
+                 config.model_copy(update={"modele": modele}),
+-                cle.get_secret_value() if cle is not None else "",
++                cle_api,
+             )
+     except BaseException:
+         _fermer_tous(construits.values())
+diff --git a/tests/contrat/fournisseur_llm/fabriques.py b/tests/contrat/fournisseur_llm/fabriques.py
+index cccdd9b..3a1116f 100644
+--- a/tests/contrat/fournisseur_llm/fabriques.py
++++ b/tests/contrat/fournisseur_llm/fabriques.py
+@@ -94,4 +94,5 @@ FABRIQUES: list[tuple[str, Callable[[], CasFournisseurLLM]]] = [
+     ("factice", fabrique_factice),
+     ("anthropic", _fabrique_enregistree("anthropic")),
+     ("mistral", _fabrique_enregistree("mistral")),
++    ("local", _fabrique_enregistree("local")),
+ ]
+diff --git a/tests/doublures/transport_llm.py b/tests/doublures/transport_llm.py
+index 4747571..cbcdd24 100644
+--- a/tests/doublures/transport_llm.py
++++ b/tests/doublures/transport_llm.py
+@@ -1,8 +1,8 @@
+-"""Faux transport HTTP des API Anthropic et Mistral : réponses enregistrées, jamais de réseau.
++"""Faux transport HTTP des API Anthropic, Mistral et locale : jamais de réseau.
+ 
+-`TransportScripte` rejoue une liste de réponses dans l'ordre et garde le corps JSON de chaque
+-requête. Les fonctions `anthropic_*` et `mistral_*` produisent les réponses au format des API
+-publiques (Messages d'Anthropic, Chat Completions de Mistral).
++`TransportScripte` rejoue une liste de réponses dans l'ordre et garde l'URL, les en-têtes et le
++corps JSON de chaque requête. Les réponses simulent Messages d'Anthropic et Chat Completions,
++y compris ceux de `llama-server` pour le fournisseur `local`.
+ """
+ 
+ import json
+@@ -14,7 +14,11 @@ import httpx2
+ from usine.adaptateurs.llm import FournisseurPydanticAI, construire_fournisseur_llm
+ from usine.contrats.config import ConfigLLM
+ 
+-MODELES = {"anthropic": "claude-sonnet-5-5", "mistral": "mistral-large-latest"}
++MODELES = {
++    "anthropic": "claude-sonnet-5-5",
++    "mistral": "mistral-large-latest",
++    "local": "modele-local.gguf",
++}
+ """Modèle par défaut de chaque fournisseur dans les tests."""
+ 
+ 
+@@ -40,9 +44,11 @@ class TransportScripte:
+         self._structure = list(structure) if structure is not None else None
+         self.requetes: list[dict[str, Any]] = []
+         self.urls: list[str] = []
++        self.entetes: list[dict[str, str]] = []
+ 
+     def __call__(self, requete: httpx2.Request) -> httpx2.Response:
+         self.urls.append(str(requete.url))
++        self.entetes.append(dict(requete.headers))
+         corps = json.loads(requete.content or b"{}")
+         self.requetes.append(corps)
+         file = self._reponses
+@@ -99,35 +105,47 @@ def anthropic_texte(texte: str) -> httpx2.Response:
+     )
+ 
+ 
+-def _mistral(message: dict[str, Any], fin: str) -> httpx2.Response:
++def _chat_completions(fournisseur: str, message: dict[str, Any], fin: str) -> httpx2.Response:
+     return httpx2.Response(
+         200,
+         json={
+             "id": "cmpl-1",
+             "object": "chat.completion",
+             "created": 1760000000,
+-            "model": MODELES["mistral"],
++            "model": MODELES[fournisseur],
+             "choices": [{"index": 0, "message": message, "finish_reason": fin}],
+             "usage": {"prompt_tokens": 12, "completion_tokens": 7, "total_tokens": 19},
+         },
+     )
+ 
+ 
+-def mistral_outil(
+-    nom: str, arguments: Mapping[str, Any], id_appel: str = "abc123def"
++def _chat_outil(
++    fournisseur: str, nom: str, arguments: Mapping[str, Any], id_appel: str = "abc123def"
+ ) -> httpx2.Response:
+-    """Réponse Chat Completions qui demande l'outil `nom`."""
+     appel = {
+         "id": id_appel,
+         "type": "function",
+         "function": {"name": nom, "arguments": json.dumps(dict(arguments))},
+     }
+-    return _mistral({"role": "assistant", "content": "", "tool_calls": [appel]}, "tool_calls")
++    message = {"role": "assistant", "content": "", "tool_calls": [appel]}
++    return _chat_completions(fournisseur, message, "tool_calls")
++
++
++def _chat_texte(fournisseur: str, texte: str) -> httpx2.Response:
++    message = {"role": "assistant", "content": texte, "tool_calls": None}
++    return _chat_completions(fournisseur, message, "stop")
++
++
++def mistral_outil(
++    nom: str, arguments: Mapping[str, Any], id_appel: str = "abc123def"
++) -> httpx2.Response:
++    """Réponse Chat Completions Mistral qui demande l'outil `nom`."""
++    return _chat_outil("mistral", nom, arguments, id_appel)
+ 
+ 
+ def mistral_texte(texte: str) -> httpx2.Response:
+-    """Réponse Chat Completions en texte libre."""
+-    return _mistral({"role": "assistant", "content": texte, "tool_calls": None}, "stop")
++    """Réponse Chat Completions Mistral en texte libre."""
++    return _chat_texte("mistral", texte)
+ 
+ 
+ def trop_de_requetes(fournisseur: str, retry_after: str | None) -> httpx2.Response:
+@@ -144,15 +162,15 @@ def trop_de_requetes(fournisseur: str, retry_after: str | None) -> httpx2.Respon
+ def reponse_outil(
+     fournisseur: str, nom: str, arguments: Mapping[str, Any], id_appel: str
+ ) -> httpx2.Response:
+-    """`anthropic_outil` ou `mistral_outil` selon `fournisseur`."""
++    """Réponse Messages ou Chat Completions selon `fournisseur`."""
+     if fournisseur == "anthropic":
+         return anthropic_outil(nom, arguments, id_appel)
+-    return mistral_outil(nom, arguments, id_appel)
++    return _chat_outil(fournisseur, nom, arguments, id_appel)
+ 
+ 
+ def reponse_texte(fournisseur: str, texte: str) -> httpx2.Response:
+-    """`anthropic_texte` ou `mistral_texte` selon `fournisseur`."""
+-    return anthropic_texte(texte) if fournisseur == "anthropic" else mistral_texte(texte)
++    """Réponse Messages ou Chat Completions selon `fournisseur`."""
++    return anthropic_texte(texte) if fournisseur == "anthropic" else _chat_texte(fournisseur, texte)
+ 
+ 
+ def fournisseur_scripte(
+@@ -160,6 +178,7 @@ def fournisseur_scripte(
+     transport: TransportScripte,
+     tentatives_max: int = 5,
+     attentes: list[float] | None = None,
++    url_serveur: str | None = None,
+ ) -> FournisseurPydanticAI:
+     """Adaptateur réel de `fournisseur`, branché sur `transport` ; attentes notées, sans dormir."""
+     horloge = [0.0]
+@@ -175,6 +194,12 @@ def fournisseur_scripte(
+         plafond_cout_passage_eur=1,
+         tentatives_max=tentatives_max,
+     )
++    cle_api = "" if fournisseur == "local" else "cle-de-test"
+     return construire_fournisseur_llm(
+-        config, "cle-de-test", transport.client(), attendre, lambda: horloge[0]
++        config,
++        cle_api,
++        transport.client(),
++        attendre,
++        lambda: horloge[0],
++        url_serveur=url_serveur,
+     )
+diff --git a/tests/unit/adaptateurs/llm/test_fournisseur.py b/tests/unit/adaptateurs/llm/test_fournisseur.py
+index 3102499..84c3c81 100644
+--- a/tests/unit/adaptateurs/llm/test_fournisseur.py
++++ b/tests/unit/adaptateurs/llm/test_fournisseur.py
+@@ -1,4 +1,4 @@
+-"""Adaptateurs Anthropic et Mistral sur faux transport : AD-13, reprise sur 429, erreurs."""
++"""Adaptateurs distants et local sur faux transport : AD-13, reprise sur 429, erreurs."""
+ 
+ from collections.abc import Mapping
+ from decimal import Decimal
+@@ -16,7 +16,10 @@ from tests.doublures.transport_llm import (
+     trop_de_requetes,
+ )
+ from usine.adaptateurs.llm import (
++    LOCAL,
+     REGISTRE,
++    URL_LOCAL_DEFAUT,
++    VARIABLE_URL_LOCAL,
+     FournisseurPydanticAI,
+     construire_fournisseur_llm,
+     cout_estime_eur,
+@@ -28,7 +31,7 @@ from usine.contrats.erreurs import UsineErreur
+ from usine.contrats.llm import MessageAgent, OutilAgent, ParametresAppel, Tache
+ from usine.ports import FournisseurLLM
+ 
+-FOURNISSEURS = ("anthropic", "mistral")
++FOURNISSEURS = ("anthropic", "mistral", "local")
+ STRUCTURE = ParametresAppel(tache=Tache.classification, max_jetons_sortie=300)
+ AGENT = ParametresAppel(tache=Tache.agent, max_jetons_sortie=300)
+ 
+@@ -66,6 +69,46 @@ def test_construit_l_adaptateur_de_la_configuration(fournisseur: str) -> None:
+     assert adaptateur.version_modele == f"{fournisseur}:{MODELES[fournisseur]}"
+ 
+ 
++@pytest.mark.parametrize(
++    ("url_environnement", "url_parametre", "attendu"),
++    [
++        (None, None, f"{URL_LOCAL_DEFAUT}/v1/chat/completions"),
++        (
++            "http://127.0.0.1:9090",
++            None,
++            "http://127.0.0.1:9090/v1/chat/completions",
++        ),
++        (
++            "http://127.0.0.1:9090",
++            "http://127.0.0.1:7070/",
++            "http://127.0.0.1:7070/v1/chat/completions",
++        ),
++    ],
++)
++def test_url_local_sans_cle_ni_autorisation(
++    monkeypatch: pytest.MonkeyPatch,
++    url_environnement: str | None,
++    url_parametre: str | None,
++    attendu: str,
++) -> None:
++    if url_environnement is None:
++        monkeypatch.delenv(VARIABLE_URL_LOCAL, raising=False)
++    else:
++        monkeypatch.setenv(VARIABLE_URL_LOCAL, url_environnement)
++    monkeypatch.setenv("MISTRAL_API_KEY", "cle-distante-a-ne-pas-envoyer")
++    transport = TransportScripte([_sortie("local")])
++    adaptateur = construire_fournisseur_llm(
++        _config("local", MODELES["local"]),
++        "",
++        transport.client(),
++        url_serveur=url_parametre,
++    )
++    adaptateur.generer_structure("Classe DEMO-1.", Sortie, STRUCTURE)
++    assert transport.urls == [attendu]
++    assert len(transport.entetes) == 1
++    assert "authorization" not in {nom.lower() for nom in transport.entetes[0]}
++
++
+ @pytest.mark.parametrize("fournisseur", FOURNISSEURS)
+ def test_structure_en_mode_tool_output_sans_autre_outil(fournisseur: str) -> None:
+     transport = TransportScripte([_sortie(fournisseur)])
+@@ -105,6 +148,28 @@ def test_agent_en_texte_libre_avec_les_seuls_outils_recus(fournisseur: str) -> N
+     assert (reponse.jetons_entree, reponse.jetons_sortie) == (24, 14)
+ 
+ 
++def test_local_structure_puis_agent_ne_combine_jamais_schema_et_outils() -> None:
++    transport = TransportScripte(
++        [
++            reponse_outil("local", "get_meteo", {"entite": "ENT-A"}, "id0000002"),
++            reponse_texte("local", "ENT-A est rouge."),
++        ],
++        structure=[_sortie("local")],
++    )
++    adaptateur = fournisseur_scripte("local", transport)
++    adaptateur.generer_structure("Classe DEMO-1.", Sortie, STRUCTURE)
++    adaptateur.executer_agent(
++        (MessageAgent(role="utilisateur", contenu="Météo de ENT-A ?"),),
++        (_outil([]),),
++        AGENT,
++    )
++    assert [_noms_outils(corps) for corps in transport.requetes] == [
++        {"reponse"},
++        {"get_meteo"},
++        {"get_meteo"},
++    ]
++
++
+ @pytest.mark.parametrize("fournisseur", FOURNISSEURS)
+ def test_agent_reprend_une_conversation_avec_resultat_d_outil(fournisseur: str) -> None:
+     transport = TransportScripte([reponse_texte(fournisseur, "ENT-A est rouge.")])
+@@ -235,6 +300,18 @@ def test_registre_quotas_et_prix() -> None:
+     assert haiku.requetes_par_minute == 50
+ 
+ 
++def test_tarif_local_nul_pour_tout_modele_et_prefixe_strict() -> None:
++    assert tarif("local:modele-local.gguf") is LOCAL
++    assert tarif("local:un-autre-modele.gguf") is LOCAL
++    assert (LOCAL.prix_entree_eur_mtok, LOCAL.prix_sortie_eur_mtok) == (Decimal(0), Decimal(0))
++    assert (LOCAL.requetes_par_minute, LOCAL.jetons_par_minute) == (60_000, 10_000_000)
++    assert cout_estime_eur("local:modele-local.gguf", 1_000_000, 1_000_000) == Decimal(0)
++    with pytest.raises(UsineErreur, match="locale:x"):
++        tarif("locale:x")
++    with pytest.raises(UsineErreur, match="local:"):
++        tarif("local:")
++
++
+ def test_adaptateur_ferme_sa_boucle() -> None:
+     adaptateur = fournisseur_scripte("mistral", TransportScripte([]))
+     assert isinstance(adaptateur, FournisseurPydanticAI)
+diff --git a/tests/unit/test_composition_llm.py b/tests/unit/test_composition_llm.py
+index 9e5d315..af26d50 100644
+--- a/tests/unit/test_composition_llm.py
++++ b/tests/unit/test_composition_llm.py
+@@ -49,6 +49,17 @@ def test_fournisseur_choisi_par_la_configuration(
+     assert adaptateur.version_modele == f"{fournisseur}:{modele}"
+ 
+ 
++def test_fournisseur_local_sans_cle_distante(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
++    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
++    racine = _racine(tmp_path, "local", "modele-local.gguf")
++    adaptateur = construire_fournisseur(racine)
++    assert adaptateur.version_modele == "local:modele-local.gguf"
++    getattr(adaptateur, "fermer", lambda: None)()
++
++
+ def test_sans_llm_yaml(tmp_path: Path) -> None:
+     with pytest.raises(UsineErreur, match=r"llm\.yaml"):
+         construire_fournisseur(tmp_path)
+@@ -80,6 +91,20 @@ def _avec_modeles_par_tache(racine: Path, lignes: str) -> Path:
+     return racine
+ 
+ 
++def test_modele_local_par_tache_sans_cle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
++    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
++    racine = _avec_modeles_par_tache(
++        _racine(tmp_path, "local", "modele-local.gguf"),
++        "  classification: autre-modele.gguf\n",
++    )
++    par_tache = construire_fournisseurs_par_tache(racine)
++    assert set(par_tache) == {Tache.classification}
++    assert par_tache[Tache.classification].version_modele == "local:autre-modele.gguf"
++    for fournisseur in par_tache.values():
++        getattr(fournisseur, "fermer", lambda: None)()
++
++
+ def test_modele_par_tache_identique_sans_fournisseur_dedie(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:

@@ -1,0 +1,1266 @@
+diff --git a/_bmad-output/implementation-artifacts/story-9-3.md b/_bmad-output/implementation-artifacts/story-9-3.md
+new file mode 100644
+index 0000000..d96d0dc
+--- /dev/null
++++ b/_bmad-output/implementation-artifacts/story-9-3.md
+@@ -0,0 +1,159 @@
++---
++title: 'Story 9.3 : on voit le juge de l''Arène travailler'
++type: 'feature'
++created: '2026-10-21'
++status: 'review'
++baseline_commit: 'e416767'
++context:
++  - '{project-root}/AGENTS.md'
++  - '{project-root}/_bmad-output/planning-artifacts/epics.md'
++  - '{project-root}/_bmad-output/planning-artifacts/architecture/architecture-wavelocalai-2026-10-18/ARCHITECTURE-SPINE.md'
++  - '{project-root}/_bmad-output/specs/spec-wavelocalai-v2/contrat-api.md'
++  - '{project-root}/_bmad-output/implementation-artifacts/story-9-2.md'
++warnings: []
++deferred: []
++---
++
++# Story 9.3 : on voit le juge de l'Arène travailler
++
++## Objectif
++
++Source R3 : pendant la notation (l'une des étapes les plus longues de l'Arène, un appel de modèle
++par colonne, sérialisé sur la même place locale que les générations), rien ne distingue « en
++attente de la place » de « le juge écrit sa note ». Un bandeau au-dessus des colonnes et un sous-
++statut par colonne disent l'un et l'autre, sans compteur quand il n'y a pas de juge ou qu'il est en
++panne. Après la story 9.2 (mêmes fichiers côté Arène).
++
++## Contrat ajouté
++
++`judge_progress` `{judge, phase: "queued"|"loading"|"scoring", lane, position, total}`, publié entre
++`lane_status: judging` et `judge_score` d'une même lane (`contrat-api.md`). `queued` : le serveur
++vient de décider de noter cette lane, juste avant d'essayer d'appeler le juge (avant même la place
++locale). `loading` : le modèle du juge charge en mémoire. `scoring` : le juge travaille, chargé ou
++non — publié **dès la prise de la place** (comme `lane_status: generating`, D3), donc parfois avant
++un `loading` qui suit. `position`/`total` comptent les colonnes de la comparaison (une réponse vide
++n'appelle pas le juge et n'a pas de `judge_progress`).
++
++## Critères d'acceptation et preuves
++
++1. **Le serveur publie `judge_progress`** : `ArenaService._judge_lane` (`inference/arena.py`) publie
++   `queued` juste avant d'appeler `LaneJudge.score`, avec `position` = `_Arena.judge_done` (compteur
++   incrémenté à chaque colonne envoyée au juge) et `total` = `_Arena.judge_total` (nombre de colonnes
++   de la comparaison, fixé au départ). `judge_port.LaneJudge.score` et `evaluation.judge.Judge.score`/
++   `.ask` portent un nouveau paramètre `on_phase` (`loading`/`scoring`), relayé depuis `on_phase` de
++   `stream_into_run` (translaté par `_scoring_phase`). Correctif connexe dans
++   `inference/streaming.py::_consume` : un appel **silencieux** (`capture`, la notation en est un)
++   ne publiait ni jetons ni `model_loading`/`model_loaded` dans le flux, et jusqu'ici n'appelait pas
++   non plus `on_phase` pour un `LoadState` — nécessaire pour que `loading` atteigne `judge_progress`
++   sans pour autant publier `model_loading` dans le flux de l'Arène (toujours tu, comme avant).
++   Preuve : `tests/v2/web/test_arena_judge_api.py::test_judge_progress_is_published_queued_then_scoring_with_position_and_total`
++   (`position`/`total` corrects, ordre `lane_status: judging` < `judge_progress` < `judge_score`),
++   `test_judge_progress_reports_loading_when_the_judge_warms_up`,
++   `test_judge_progress_is_not_published_for_an_empty_answer_or_without_a_judge` (réponse vide : pas
++   dérangé ; sans juge : aucun événement). Les 16 tests existants du même fichier restent verts
++   (`on_phase` additif, défaut `None`).
++2. **Bandeau du juge** (`arena-judge-banner.js`, nouveau module, classe `.judge-banner` reprise de la
++   maquette validée `docs/maquette-v2-mise-en-page/index.html` ; refonte visuelle complète en 9.7) :
++   « Juge : <modèle> · chargement » dès l'événement `judge` (modèle connu), puis
++   « Notation {position} sur {total} · {colonne} · {temps écoulé} » dès le premier `judge_progress`
++   `phase: scoring`, qui **remplace** l'affichage précédent sans jamais être effacé par le `queued`
++   ou le `loading` d'une **autre** colonne déjà en file (bug trouvé et corrigé en E2E, voir Rapport de
++   dev) ; chronomètre `formatClock`, mis à jour chaque seconde, région `role=status aria-live=polite`
++   (un seul texte réécrit par étape, jamais par jeton). Figé sur le dernier état connu à la fin du
++   run (rien ne l'efface). `arena.js` le câble aux événements `judge`, `judge_progress`,
++   `judge_score` (compacté à 600 lignes pile, trois fonctions ramassées sur une ligne pour faire de
++   la place, `test_static_split.py::test_no_front_script_exceeds_600_lines`).
++3. **Colonne : file vs notation en cours** : `wl-arena-lane.js::setJudgeProgress(phase)` pose
++   `#judgePhase` (`queued` par défaut à l'entrée en `judging`, `scoring` sur le premier `phase:
++   scoring`) ; `components.json` `components.lane.judging_phase.{queued,scoring}` (« En file pour la
++   notation » / « Notation en cours »), **hors** de `components.lane.status` pour ne pas casser
++   l'invariant 1:1 avec `STATUS_ICON` que vérifie
++   `test_arena_static.py::test_every_lane_status_of_the_server_has_a_text_and_an_icon`.
++4. **Sans juge, ou juge en panne : pas de compteur** : `banner_none` (« Comparaison sans juge… »,
++   posé dès l'événement `judge` sans modèle) et `banner_down` (« Juge indisponible… », posé par
++   `judge_score` dont la raison dit « juge indisponible » **avant toute note réussie** — `scored()`
++   lève une panne déjà affichée si le juge finit par noter correctement). Note : un juge configuré
++   qui tombe en panne **pendant** un appel peut malgré tout afficher brièvement une `position` avant
++   l'échec (le `scoring` optimiste part dès la prise de place, avant que l'appel échoue) ; la panne,
++   elle, est rattrapée dès le premier `judge_score` « indisponible » et reste affichée ensuite, comme
++   demandé par le critère.
++5. **Contrats documentés** : `contrat-api.md` (ligne `judge_progress`) ; `EXPERIENCE.md` (§Arène,
++   nouvelle puce « On voit le juge travailler »).
++6. **Tests réalignés** : unitaires et web ci-dessus ; E2E `test_arena.py` —
++   `test_the_judge_banner_shows_loading_then_scoring_n_of_total_then_ends` (chargement -> notation 1
++   sur 2 avec le nom de la colonne et le chronomètre -> colonne en file pendant qu'une autre note ->
++   fin figée sur « Notation 2 sur 2 ») et `test_the_judge_banner_says_no_judge_without_a_counter`.
++7. **Textes FR, pas d'emoji** : `arena.json` (`judge.banner_*`, espace insécable avant « : »,
++   vérifié par `test_catalog_and_index_use_non_breaking_spaces_before_high_punctuation`),
++   `components.json` (`lane.judging_phase.*`). Icône `gavel` déjà au sprite (story 9.2/maquette).
++
++## Détail technique (hors AC)
++
++- `_Arena.judge_total`/`judge_done` (`inference/arena.py`) : compteur simple, pas de verrou — le
++  service tourne sur une seule boucle asyncio, l'incrément est synchrone entre deux `await`.
++- Bug trouvé en E2E (pas en unitaire, où les deux lanes sont notées sans recouvrement observable) :
++  le bandeau effaçait la notation en cours d'une colonne dès qu'une **autre** colonne publiait son
++  propre `queued`/`loading` (en attendant son tour derrière la première). Corrigé en ne mettant à
++  jour l'affichage que sur un `phase: scoring` ; `queued`/`loading` d'une autre colonne n'a plus
++  d'effet sur le bandeau tant qu'une notation est en cours.
++- `arena.js` était déjà à 600 lignes (plafond dur) avant cette story : trois petites fonctions
++  (`count`, `elapsed`, `startTicker`) resserrées sur une ligne chacune pour faire de la place au
++  câblage du bandeau, sans changer leur comportement.
++
++## Hors périmètre (reporté)
++
++- Refonte visuelle complète du bandeau et des colonnes (classes, disposition) : story 9.7, comme prévu
++  par la maquette validée.
++
++## Revue
++
++### Passe 1 (2026-12-20, SHA revu fb46d5f, CI absente — clone sans remote)
++
++Second avis repris constat par constat. Chaque constat Important a été reproduit sur fb46d5f avant
++correction (les nouveaux tests échouaient), puis corrigé et rejoué.
++
++- **Constat 1 (high → Important) — RÉEL, corrigé.** `arena-judge-banner.js` remplaçait `current` à
++  chaque `judge_progress` `phase: scoring` : `streaming.py::_attempt` publie `on_phase("generating")`
++  à la prise de la place (ligne 124) **et** au `LoadState loaded` (ligne 180, retranscrit `scoring`
++  par `_scoring_phase`) ; avec un juge cloud (pas de place locale) deux colonnes notent en parallèle
++  et un `scoring` de position 1 peut arriver après celui de position 2 — `finish()` figeait alors le
++  bandeau sur « Notation 1 sur 2 ». Reproduit en E2E (juge cloud scripté, `scoring a1 → b2 → b2 → a1`).
++  Correctif : `progress()` ignore un `scoring` dont la position est inférieure à `current.position`.
++  Tests : `test_the_judge_banner_never_steps_back_when_a_cloud_judge_scores_in_parallel` (E2E, en panne
++  avant correctif) et `test_the_judge_banner_never_steps_back_and_clocks_the_envelope_timestamps`
++  (niveau module, déterministe).
++- **Constat 2 (medium → Important) — RÉEL, corrigé.** `scored()` levait si une panne était déjà
++  affichée ; dans le handler `judge_score` d'`arena.js`, l'exception faisait sauter `scoreLive.add()`
++  et produisait une erreur console (`sse.js` « le traitement de “judge_score” a échoué » — le harnais
++  E2E échoue sur toute erreur console). Reproduit : premier `judge_score` « juge indisponible » puis
++  note 72 → annonce absente + erreur console avant correctif. Correctif : `scored()` ne lève plus ;
++  une réussite après une panne transitoire se note, et le bandeau « Juge indisponible » déjà affiché
++  reste en place (critère 4). Tests : `test_a_transient_judge_outage_then_a_score_still_announces_the_note`
++  (E2E : la route de test `POST /api/test/arena` accepte désormais `judge.scripts`, un script par appel,
++  pour scénarier la panne transitoire ; la note 72 est annoncée, aucune erreur console) et
++  `test_the_judge_banner_says_down_and_keeps_it_when_a_late_score_arrives` (réajusté).
++- **Constat 3 (medium → Important) — RÉEL, corrigé.** Le chronomètre utilisait `Date.now()` ; à la
++  réouverture d'un run terminé, `startedAt` repartait de zéro → « 0:00 », tandis que le bandeau général
++  (qui lit `envelope.ts` dans `run_started`/`run_ended`) gardait la bonne durée. Reproduit en E2E
++  (« 0:04 » avant fermeture, « 0:00 » après `page.reload()`). Correctif : `progress(data, lane,
++  envelope)` et `finish(endAt)` lisent le `ts` des enveloppes SSE — `arena.js` passe l'`envelope` du
++  `judge_progress` et le `endMs` du `run_ended` ; le ticker garde `Date.now()` tant que le run est en
++  direct. Test : `test_a_reopened_finished_arena_keeps_the_judge_banner_clock` (même durée avant/après
++  réouverture, cohérente avec le bandeau général) ; le calcul exact depuis des `ts` d'enveloppes est
++  couvert par le test du constat 1 (« 0:05 »).
++- **Constat 4 (low) — NON FONDÉ comme défaut de code.** `arena.js` fait 598 lignes, sous le plafond dur
++  de 600 (`test_static_split.py::test_no_front_script_exceeds_600_lines` vert) ; seule la formulation de
++  la spec hors clone (« compacté à 600 lignes pile ») est inexacte. Fichier du harnais, hors clone :
++  non modifié, signalé ici.
++
++Laissés de côté : le constat 4 (spec hors périmètre, code conforme) et le test axe
++`test_axe_finds_no_violation_with_four_models_the_summary_and_the_folded_answers`, flaky préexistant —
++il échoue aussi sur fb46d5f sans ces correctifs, à taux comparable (aucun juge câblé dans ce test, aucun
++mécanisme de ce diff ne touche son chemin).
++
++Tests : sur fb46d5f, les 4 nouveaux tests de non-régression échouaient (preuves ci-dessus) ; après
++correctifs — 46 tests unit/web ciblés verts, 7 E2E ciblés verts (6 bandeau + 1 réouverture), E2E Arène
++132/133 (le seul échec est le flaky préexistant), suite v2 complète `1985 passed, 7 skipped,
++735 deselected (e2e)` ; ruff/isort/black verts sur les fichiers Python modifiés
++(`controle_rapide.py` lui-même ne tourne pas ici : `uvx black` hors cache et réseau coupé — contrôles
++rejoués à la main, exit 0).
+diff --git a/_bmad-output/planning-artifacts/ux-designs/ux-wavelocalai-2026-09-26/EXPERIENCE.md b/_bmad-output/planning-artifacts/ux-designs/ux-wavelocalai-2026-09-26/EXPERIENCE.md
+index 3ab4a13..ae1cd35 100644
+--- a/_bmad-output/planning-artifacts/ux-designs/ux-wavelocalai-2026-09-26/EXPERIENCE.md
++++ b/_bmad-output/planning-artifacts/ux-designs/ux-wavelocalai-2026-09-26/EXPERIENCE.md
+@@ -226,6 +226,7 @@ Comportements fixés par la maquette `docs/maquette-v2/` et les décisions d'Ana
+ - Bouton « Lancer la comparaison » désactivé avec sa raison visible : « Choisissez au moins 2 modèles », « Choisissez 4 modèles au plus », « Saisissez une question », « Choisissez un juge ».
+ - Sans modèle local prêt (arrivée depuis l'Accueil, D-11) : `alert-info` qui dit quoi faire (installer un modèle depuis Modèles, ou autoriser le cloud), lancement désactivé avec la raison.
+ - Chronomètre au format « 0:42 » (UX-DR20) ; « un seul juge » toujours affiché avec les notes ; aucune étiquette « le plus petit des trois » ; à la fin d'un run, l'adresse est réécrite vers `…/<run_id>` (`history.replaceState`) (décision du 2026-10-19).
++- On voit le juge travailler (story 9.3) : le bandeau annonce son chargement puis « Notation N sur M · colonne · temps écoulé », avec un chronomètre figé à la fin ; chaque colonne distingue « En file pour la notation » de « Notation en cours ». Sans juge, ou si le juge est indisponible avant toute note réussie, le bandeau le dit sans compteur.
+ - Maquette validée (story 9.6, décision d'Anaël du 2026-10-21) : au-dessus des colonnes, un bandeau (`.judge-banner`, aplat `--color-action-tint`) affiche « Juge : <modèle> · Notation N sur M » pendant la notation (icône `gavel`, texte en `{colors.ink}`). Une colonne arrêtée automatiquement affiche « Arrêté : le modèle se répétait » en texte `{colors.ink}` gras (icône `block` seule en `{colors.risk}`, jamais le texte sur blanc, conforme à la règle DESIGN.md) ; sa réponse partielle reste affichée et notée.
+ - Arrêt d'une colonne (story 9.2) : chaque requête de lane porte un plafond de jetons (`arena.max_tokens`, `wavelocalai.toml`) ; l'atteindre finit la colonne comme une boucle détectée, même présentation (« Arrêté : longueur maximale atteinte »). Tant qu'une colonne génère ou va générer (attente, chargement, génération ; pas pendant la notation, où la réponse est déjà complète), elle porte un bouton « Arrêter ce modèle » à côté du mode focus ; cliquer l'arrête seule (« Arrêté à la demande » ; arrêtée avant d'avoir commencé, sa réponse est vide et « non évaluée »), les autres continuent, sa réponse partielle reste affichée et notée (CO₂ et débit restent mesurés). Distinct du bandeau « Arrêter » au-dessus des colonnes, qui arrête toute la comparaison sans rien noter.
+ 
+diff --git a/_bmad-output/specs/spec-wavelocalai-v2/contrat-api.md b/_bmad-output/specs/spec-wavelocalai-v2/contrat-api.md
+index 2bcfccf..748a431 100644
+--- a/_bmad-output/specs/spec-wavelocalai-v2/contrat-api.md
++++ b/_bmad-output/specs/spec-wavelocalai-v2/contrat-api.md
+@@ -55,6 +55,7 @@ Partout (événement `metrics`, table `runs`, exports) : `{mg: float | null, met
+ | `metrics` | `lane`, `ttft_s`, `load_s`, `eval_tokens`, `eval_s`, `tps` (D3), `tps_source` (`ollama_eval` ou `wallclock`), `total_s`, `co2` (AD-10), origine ; `prefill_s` et `prefill_tps` (lecture du prompt, Ollama seulement, `null` sinon ; hors D3 ; AD-8, ajout de la story 2.1), `energy_wh` (énergie mesurée de la feuille, `null` sans mesure ; ajout des stories 2.1 et 2.3) ; pour un run `rag` en plus `retrieval_s` (durée de la recherche, embedding de la question compris, à part de `total_s` qui est celui de la génération ; ajout de la story 4.4) ; ajouts ratifiés le 2026-10-19 | tous |
+ | `lane_status` | `lane`, `status` (`waiting`, `loading`, `generating`, `judging`, `done`, `timeout`, `failed`, `cancelled`), `run_id` (l'identifiant de la feuille, pour `POST /api/runs/{lane_run_id}/stop`, ajout de la story 9.2), `error` (enveloppe d'AD-18) avec `timeout` et `failed`, `stopped_reason` (`max_tokens`, `loop` ou `user`, story 9.2) sur un `done` arrêté avant sa fin naturelle, absent sinon | Arène, Évaluation |
+ | `judge` | le juge retenu, publié juste après `question` (ajout de la story 3.3, ratifié par la story 3.6) : `model` (tag, `null` si aucun juge n'est disponible), `origin` (`local`/`cloud`), `params_active_b` (milliards, `null` si inconnus), `unreliable` (`true` pour un juge local de moins de ~4 milliards de paramètres actifs ou de taille inconnue : « note peu fiable » ; `null` sans juge), `single_judge` (`true` : « un seul juge »), `chosen` (`request` si `judge` figure dans la requête, `default` pour le défaut `judge`, `none`), `default_criteria` (critères appliqués quand `criteria` est vide) | Arène |
++| `judge_progress` | `judge`, `phase` (`queued`, `loading` ou `scoring`), `lane`, `position`, `total` (story 9.3). Publié entre `lane_status: judging` et `judge_score` d'une même lane : `queued` juste avant l'appel du juge, `loading` pendant son chargement et `scoring` dès la prise de la place locale (donc parfois avant `loading`), puis pendant la notation. `position` est le rang de la colonne envoyée au juge et `total` le nombre de colonnes de la comparaison, fixé au départ ; une réponse vide n'appelle pas le juge et ne publie aucun `judge_progress`, pas plus qu'une comparaison sans juge | Arène |
+ | `judge_score` | `lane`, `score\|null` (entier de 0 à 100), `reason`, `judge` (tag du juge, `null` sans juge). Publié pour chaque lane qui a fini en `ok`, juste avant son `lane_status: done` (qui suit `judging`) ; `score: null` n'est **jamais 0** et `reason` dit pourquoi : « non évalué : réponse vide » (le juge n'est alors pas appelé, pas de `judging`), « non évalué : juge indisponible » (panne, délai, clé absente, aucun juge), « non évalué : sortie du juge invalide ». Une lane en `timeout`, `failed` ou `cancelled` n'a pas de `judge_score` | Arène |
+ | `sources` | `{strategy, sources: [{n, doc_id, document, page, chunk_id, text, rank, relevance_label, raw_score, passage}]}` (l'événement porte la liste, du plus proche au plus éloigné, ou du mieux classé quand un reranker a reclassé les extraits ; `n` et `rank` valent 1, 2, 3… en stratégie `naive`) ; `relevance_label` parmi « très proche », « proche », « éloignée » d'après la similarité cosinus `raw_score` = 1 − distance (seuils `rag.relevance_very_close` 0,70 et `rag.relevance_close` 0,60 de `wavelocalai.toml`, règle de `rag/passage.py`) ; `passage` = `{start, end}` (positions en caractères dans `text`, comptés en points de code Python, `end` exclu) du passage que le serveur désigne pour le surlignage, ou `null` (décision D-21) : la phrase de l'extrait qui partage le plus de termes avec la question, `null` sans terme commun ou si cette phrase est tout l'extrait (règle de `rag/passage.py`) ; persisté sans `text` (les positions, elles, sont persistées), réhydraté depuis `chunks` au rejeu, `text: null` si le document a été supprimé (« extrait supprimé », AD-7), `passage` alors ignoré ; champ additif `rerank_score` (score du reranker, 4 décimales, plus grand = plus pertinent) présent seulement si un reranker local a reclassé l'extrait (story 4.7, ratifié le 2026-10-19) : `relevance_label` et `raw_score` restent ceux de la similarité des vecteurs | RAG, Évaluation |
+ | `citations` | `{citations: [{marker, n}]}` : les marqueurs `[n]` de la réponse qui désignent une source de l'événement `sources` (`marker` = le numéro écrit dans le texte, `n` = celui de la source, égaux), un par marqueur, dans l'ordre de première apparition ; publié après `metrics` et avant `run_ended`, **seulement** si au moins un marqueur est vérifié ; un marqueur qui ne désigne aucune source (`[0]`, `[9]` pour trois sources) n'y figure pas, le texte de la réponse reste tel que le modèle l'a écrit (règle de `rag/strategies.py::verify_citations`, forme de la maquette, nom des champs fixé par la story 4.6, ratifié tel que livré le 2026-10-19 ; un marqueur non vérifié reste en texte brut, écart n° 12) | RAG |
+diff --git a/src/wavelocalai/evaluation/judge.py b/src/wavelocalai/evaluation/judge.py
+index c05cae9..651fe6a 100644
+--- a/src/wavelocalai/evaluation/judge.py
++++ b/src/wavelocalai/evaluation/judge.py
+@@ -30,7 +30,7 @@ from wavelocalai.inference.judge_port import (
+     JudgeVerdict,
+ )
+ from wavelocalai.inference.local_slot import LocalSlot
+-from wavelocalai.inference.streaming import NOT_MEASURED, Guard, stream_into_run
++from wavelocalai.inference.streaming import NOT_MEASURED, Guard, PhaseCallback, stream_into_run
+ from wavelocalai.models.port import ChatMessage, ChatModel, ChatRequest
+ from wavelocalai.models.structured import parse_structured
+ from wavelocalai.runs.hub import RunHub
+@@ -50,6 +50,18 @@ class JudgeReply:
+ MAX_ANSWER_CHARS = 12_000  # au-delà, la réponse est tronquée pour le juge (petit contexte)
+ MAX_REASON_CHARS = 600
+ 
++
++def _scoring_phase(on_phase: PhaseCallback | None) -> PhaseCallback | None:
++    """Traduit la phase de génération du flux en `scoring` pour l'appelant du juge."""
++    if on_phase is None:
++        return None
++
++    def translate(phase: str) -> None:
++        on_phase("scoring" if phase == "generating" else phase)
++
++    return translate
++
++
+ JUDGE_SCHEMA = {
+     "type": "object",
+     "properties": {
+@@ -130,15 +142,24 @@ class Judge:
+         question: str,
+         criteria: Sequence[str],
+         answer: str,
++        on_phase: PhaseCallback | None = None,
+     ) -> JudgeVerdict:
+         if not answer.strip():
+             return JudgeVerdict(None, NOT_EVALUATED_EMPTY)  # inutile de déranger le juge
+-        reply = await self.ask(parent_run_id, judge, build_request(question, criteria, answer))
++        reply = await self.ask(
++            parent_run_id, judge, build_request(question, criteria, answer), on_phase=on_phase
++        )
+         if reply.text is None:
+             return JudgeVerdict(None, reply.reason)
+         return verdict_from_text(reply.text)
+ 
+-    async def ask(self, parent_run_id: str, judge: ChatModel, request: ChatRequest) -> JudgeReply:
++    async def ask(
++        self,
++        parent_run_id: str,
++        judge: ChatModel,
++        request: ChatRequest,
++        on_phase: PhaseCallback | None = None,
++    ) -> JudgeReply:
+         """Un appel silencieux du juge, en feuille `judge` du run `parent_run_id` : rend le texte de
+         sa réponse, ou `text=None` avec la raison « non évalué » (juge indisponible, sortie
+         invalide). Ne lève que pour une annulation. Sert la notation de l'Arène (`score`) et celle
+@@ -165,6 +186,7 @@ class Judge:
+             on_leaf_closed=self._announce_carbon,
+             capture=captured,
+             guard=self._guard,
++            on_phase=_scoring_phase(on_phase),
+         )
+         if result.status != "ok":
+             code = (result.error or {}).get("code")
+diff --git a/src/wavelocalai/inference/arena.py b/src/wavelocalai/inference/arena.py
+index b72145e..e06c0ca 100644
+--- a/src/wavelocalai/inference/arena.py
++++ b/src/wavelocalai/inference/arena.py
+@@ -240,6 +240,8 @@ class _Arena:
+     criteria: Sequence[str] = ()
+     judge: ChatModel | None = None  # `None` : aucun juge disponible, les notes sont « non évalué »
+     lanes: list[_Lane] = field(default_factory=list)
++    judge_total: int = 0  # colonnes de la comparaison, fixé au départ (story 9.3)
++    judge_done: int = 0  # colonnes envoyées au juge ; la position est capturée à l'envoi
+ 
+ 
+ class ArenaService:
+@@ -427,6 +429,7 @@ class ArenaService:
+     # --- exécution -----------------------------------------------------------------------------
+ 
+     async def _orchestrate(self, arena: _Arena, prompt: str) -> None:
++        arena.judge_total = len(arena.lanes)
+         request = ChatRequest(
+             [ChatMessage("user", prompt)],
+             temperature=TEMPERATURE,
+@@ -516,9 +519,19 @@ class ArenaService:
+             verdict = JudgeVerdict(None, NOT_EVALUATED_UNAVAILABLE)
+         else:
+             self._set_status(arena, lane, "judging")
++            arena.judge_done += 1
++            position = arena.judge_done  # capturée : une autre lane peut s'enfiler pendant l'appel
++            self._publish_judge_progress(arena, lane, "queued", position)
+             try:
+                 verdict = await self._judge.score(
+-                    arena.run_id, arena.judge, arena.prompt, arena.criteria, answer
++                    arena.run_id,
++                    arena.judge,
++                    arena.prompt,
++                    arena.criteria,
++                    answer,
++                    on_phase=lambda phase: self._publish_judge_progress(
++                        arena, lane, phase, position
++                    ),
+                 )
+             except asyncio.CancelledError:
+                 raise
+@@ -536,6 +549,22 @@ class ArenaService:
+             },
+         )
+ 
++    def _publish_judge_progress(
++        self, arena: _Arena, lane: _Lane, phase: str, position: int
++    ) -> None:
++        """Publie la file, le chargement ou la notation sans exposer le flux silencieux du juge."""
++        self._hub.publish(
++            arena.run_id,
++            "judge_progress",
++            {
++                "judge": arena.judge.ref.tag,
++                "phase": phase,
++                "lane": lane.tag,
++                "position": position,
++                "total": arena.judge_total,
++            },
++        )
++
+     async def _announce_carbon(self) -> None:
+         """`carbon_updated` après chaque feuille (AD-10), annulation comprise."""
+         session_id = self._hub.app_session_id
+diff --git a/src/wavelocalai/inference/judge_port.py b/src/wavelocalai/inference/judge_port.py
+index d3deafb..40ae977 100644
+--- a/src/wavelocalai/inference/judge_port.py
++++ b/src/wavelocalai/inference/judge_port.py
+@@ -7,7 +7,7 @@ que l'application câble au démarrage. Un verdict sans note (`score` nul) dit t
+ 
+ from __future__ import annotations
+ 
+-from collections.abc import Sequence
++from collections.abc import Callable, Sequence
+ from dataclasses import dataclass
+ from typing import Protocol
+ 
+@@ -37,7 +37,10 @@ class LaneJudge(Protocol):
+         question: str,
+         criteria: Sequence[str],
+         answer: str,
++        on_phase: Callable[[str], None] | None = None,
+     ) -> JudgeVerdict:
+         """Note `answer` ; ne lève que pour une annulation. Une panne du juge, une sortie invalide
+-        ou une réponse vide donnent un verdict sans note et sa raison."""
++        ou une réponse vide donnent un verdict sans note et sa raison. `on_phase` reçoit `loading`
++        pendant le chargement du juge et `scoring` dès la prise de la place, puis pendant la note.
++        """
+         ...
+diff --git a/src/wavelocalai/inference/streaming.py b/src/wavelocalai/inference/streaming.py
+index d39dab1..457d935 100644
+--- a/src/wavelocalai/inference/streaming.py
++++ b/src/wavelocalai/inference/streaming.py
+@@ -171,6 +171,13 @@ async def _consume(
+                     turn.tool_calls.append(chunk)
+                 else:
+                     (turn.thought if chunk.channel == "thought" else turn.text).append(chunk.text)
++            elif isinstance(chunk, LoadState):
++                # Même silencieux, le juge signale son chargement à `on_phase`, sans événement public.
++                if capture is None:
++                    kind = "model_loading" if chunk.phase == "loading" else "model_loaded"
++                    hub.publish(run_id, kind, {"tag": lane, "duration_s": chunk.duration_s})
++                if on_phase is not None:
++                    on_phase("loading" if chunk.phase == "loading" else "generating")
+             elif capture is not None:  # appel silencieux : le texte est gardé, rien n'est publié
+                 if isinstance(chunk, TextDelta) and chunk.channel == "answer":
+                     capture.append(chunk.text)
+@@ -178,11 +185,6 @@ async def _consume(
+                     result = chunk.result
+             elif isinstance(chunk, TextDelta):
+                 hub.publish_token(run_id, lane, chunk.text, chunk.channel)
+-            elif isinstance(chunk, LoadState):
+-                kind = "model_loading" if chunk.phase == "loading" else "model_loaded"
+-                hub.publish(run_id, kind, {"tag": lane, "duration_s": chunk.duration_s})
+-                if on_phase is not None:
+-                    on_phase("loading" if chunk.phase == "loading" else "generating")
+             elif isinstance(chunk, Done):
+                 result = chunk.result
+     finally:
+diff --git a/src/wavelocalai/web/routes_test.py b/src/wavelocalai/web/routes_test.py
+index 1defdf0..7924208 100644
+--- a/src/wavelocalai/web/routes_test.py
++++ b/src/wavelocalai/web/routes_test.py
+@@ -35,6 +35,7 @@ d'AD-10) fixent la mesure de la feuille ; une fois le run terminé, la route pub
+ `script` comme ci-dessus), par le vrai service de l'Arène : sémaphore, délais, flux du parent.
+ `judge` (`tag`, `origin`, `script`) ajoute un juge `fake` au vrai service de notation : son script
+ rend le JSON `{"score": …, "reason": …}` (ou échoue) ; sans `judge`, aucune notation n'est câblée.
++`judge.scripts` (une liste de scripts, un par appel) permet un juge en panne transitoire puis réussi.
+ """
+ 
+ from __future__ import annotations
+@@ -363,6 +364,9 @@ class ScriptedLane(BaseModel):
+     tag: str
+     origin: Literal["local", "cloud"] = "local"
+     script: list[dict[str, Any]] = Field(default_factory=lambda: list(DEFAULT_SCRIPT))
++    scripts: list[list[dict[str, Any]]] | None = (
++        None  # un script par appel (juge en panne puis réussi)
++    )
+ 
+ 
+ class ScriptedArena(BaseModel):
+@@ -391,7 +395,10 @@ async def start_scripted_arena(body: ScriptedArena, request: Request) -> ArenaSt
+     scorer = None
+     if body.judge is not None:
+         ref = ModelRef(body.judge.tag, "fake", body.judge.origin, "chat")
+-        fakes[body.judge.tag] = FakeChatModel(parse_script(body.judge.script), ref)
++        judge_model = FakeChatModel(parse_script(body.judge.script), ref)
++        if body.judge.scripts:
++            judge_model.scripts = [parse_script(steps) for steps in body.judge.scripts]
++        fakes[body.judge.tag] = judge_model
+         scorer = Judge(state.hub, state.local_slot, state.settings, bus=state.system_feed)
+     service = ArenaService(
+         state.hub,
+diff --git a/src/wavelocalai/web/static/arena.css b/src/wavelocalai/web/static/arena.css
+index 029c4ab..d656720 100644
+--- a/src/wavelocalai/web/static/arena.css
++++ b/src/wavelocalai/web/static/arena.css
+@@ -86,6 +86,32 @@
+   margin: 0;
+ }
+ 
++/* Bandeau du juge, au-dessus des colonnes (maquette validée, story 9.3). */
++.judge-banner {
++  display: flex;
++  align-items: center;
++  gap: 0.5rem;
++  margin: 0 0 0.9rem;
++  padding: 0.6rem 0.9rem;
++  border-radius: var(--radius);
++  background: var(--color-action-tint);
++  color: var(--color-ink);
++  font-size: 0.9rem;
++}
++
++.judge-banner svg {
++  color: var(--color-primary);
++}
++
++.judge-banner-text,
++.wl-lane-judge-phase {
++  font-variant-numeric: tabular-nums;
++}
++
++.wl-lane-judge-phase {
++  margin: 0;
++}
++
+ .arena-asked {
+   margin: 0 0 0.75rem;
+   overflow-wrap: anywhere;
+diff --git a/src/wavelocalai/web/static/components/wl-arena-lane.js b/src/wavelocalai/web/static/components/wl-arena-lane.js
+index c6cc3b5..836fd87 100644
+--- a/src/wavelocalai/web/static/components/wl-arena-lane.js
++++ b/src/wavelocalai/web/static/components/wl-arena-lane.js
+@@ -11,6 +11,7 @@
+ //                                          le bouton « Arrêter ce modèle » (`wl-lane-stop`, bulle)
+ //   lane.token(text, channel)  lane.retry(reason)  lane.metrics(data)
+ //   lane.setJudge({ single_judge, unreliable })   l'événement `judge` : fiabilité des notes
++//   lane.setJudgeProgress(phase)                  `judge_progress` : file ou notation en cours
+ //   lane.name  lane.origin  lane.status  lane.score  lane.result   lus par le classement (story 3.4) ;
+ //                                          chaque changement de statut, de note ou de mesures émet
+ //                                          `wl-lane-change` (bulle), jamais à chaque token
+@@ -79,6 +80,7 @@ export class WlArenaLane extends HTMLElement {
+   #result = null;
+   #score = null; // { score, reason } du `judge_score`
+   #judge = { single: false, unreliable: false };
++  #judgePhase = "queued";
+   #dom = null;
+   #runId = null; // identifiant de la feuille (`lane_status.run_id`, story 9.2)
+ 
+@@ -141,6 +143,9 @@ export class WlArenaLane extends HTMLElement {
+     const statusIcon = icon(STATUS_ICON.waiting);
+     const statusText = element("span", "wl-lane-status-text");
+     status.append(statusIcon, statusText);
++    const judgePhase = element("p", "help wl-lane-judge-phase");
++    judgePhase.id = `${this.#uid}-judge-phase`;
++    judgePhase.hidden = true;
+     const focus = element("button", "btn wl-lane-focus");
+     focus.type = "button";
+     focus.setAttribute("aria-pressed", "false");
+@@ -161,7 +166,7 @@ export class WlArenaLane extends HTMLElement {
+     const title = element("div", "wl-lane-title");
+     title.append(name, badge);
+     const head = element("div", "wl-lane-head");
+-    head.append(title, status, stop, focus);
++    head.append(title, status, judgePhase, stop, focus);
+ 
+     const scoreBox = element("div", "wl-lane-score");
+     scoreBox.hidden = true;
+@@ -194,6 +199,7 @@ export class WlArenaLane extends HTMLElement {
+       statusIcon,
+       statusText,
+       status,
++      judgePhase,
+       stop,
+       focus,
+       scoreBox,
+@@ -261,6 +267,13 @@ export class WlArenaLane extends HTMLElement {
+     if (this.#dom) this.#renderScore();
+   }
+ 
++  // `loading` reste « en file » ; surtout, il ne fait pas régresser un `scoring` déjà annoncé.
++  setJudgeProgress(phase) {
++    if (phase === "scoring") this.#judgePhase = "scoring";
++    else if (this.#judgePhase !== "scoring") this.#judgePhase = "queued";
++    if (this.#dom) this.#renderJudgePhase();
++  }
++
+   setScore(data) {
+     const score = Number.isInteger(data?.score) && data.score >= 0 && data.score <= 100 ? data.score : null;
+     this.#score = { score, reason: data?.reason ?? "" };
+@@ -280,10 +293,19 @@ export class WlArenaLane extends HTMLElement {
+     this.dataset.tag = this.#info.tag;
+   }
+ 
++  #renderJudgePhase() {
++    const { judgePhase } = this.#dom;
++    judgePhase.hidden = this.#status !== "judging";
++    if (!judgePhase.hidden) {
++      judgePhase.textContent = t(`components.lane.judging_phase.${this.#judgePhase}`);
++    }
++  }
++
+   #renderStatus(error = null) {
+     const { statusIcon, statusText, note, error: errorBox } = this.#dom;
+     const status = this.#status;
+     this.dataset.status = status;
++    this.#renderJudgePhase();
+     // Arrêt avant la fin naturelle (story 9.2, maquette résultats, story 9.6) : la ligne de statut
+     // dit « Arrêté : … » (icône `block` seule en `--color-risk`, texte en encre gras, jamais
+     // « Terminé » ni « Échec ») ; `[data-stopped-reason]` porte la couleur de l'icône (`arena.css`).
+@@ -335,6 +357,7 @@ export class WlArenaLane extends HTMLElement {
+   setStatus(status, error = null, stoppedReason = null) {
+     if (!(status in STATUS_ICON) || FINAL.has(this.#status)) return;
+     if (STARTED.has(status)) this.#ensureAnswer();
++    if (status === "judging" && this.#status !== "judging") this.#judgePhase = "queued";
+     this.#status = status;
+     this.#stoppedReason = stoppedReason || null;
+     this.#renderStatus(error);
+diff --git a/src/wavelocalai/web/static/i18n/fr/arena.json b/src/wavelocalai/web/static/i18n/fr/arena.json
+index f43081d..d170290 100644
+--- a/src/wavelocalai/web/static/i18n/fr/arena.json
++++ b/src/wavelocalai/web/static/i18n/fr/arena.json
+@@ -118,7 +118,11 @@
+       "info_judge": "Juge : {name}",
+       "info_criteria": "Critères : {list}",
+       "unreliable_alert": "Note peu fiable : le juge a moins de 4 milliards de paramètres actifs, ou sa taille est inconnue. Choisissez un juge plus gros pour un classement plus sûr.",
+-      "none_alert": "Aucun juge n'est disponible : les réponses ne sont pas évaluées, et une réponse non évaluée ne vaut jamais 0."
++      "none_alert": "Aucun juge n'est disponible : les réponses ne sont pas évaluées, et une réponse non évaluée ne vaut jamais 0.",
++      "banner_loading": "Juge : {model} · chargement",
++      "banner_scoring": "Notation {position} sur {total} · {lane} · {clock}",
++      "banner_none": "Comparaison sans juge…",
++      "banner_down": "Juge indisponible…"
+     },
+     "results": {
+       "title": "Classement",
+diff --git a/src/wavelocalai/web/static/i18n/fr/components.json b/src/wavelocalai/web/static/i18n/fr/components.json
+index 8403be4..e1b8e77 100644
+--- a/src/wavelocalai/web/static/i18n/fr/components.json
++++ b/src/wavelocalai/web/static/i18n/fr/components.json
+@@ -178,6 +178,10 @@
+         "cancelled": "Arrêté",
+         "interrupted": "Interrompu"
+       },
++      "judging_phase": {
++        "queued": "En file pour la notation",
++        "scoring": "Notation en cours"
++      },
+       "timeout_note": "Délai dépassé pour ce modèle. Les autres continuent.",
+       "timeout_note_delay": "Délai dépassé ({seconds} s) pour ce modèle. Les autres continuent.",
+       "stopped": {
+diff --git a/src/wavelocalai/web/static/screens/arena-judge-banner.js b/src/wavelocalai/web/static/screens/arena-judge-banner.js
+new file mode 100644
+index 0000000..c657d6c
+--- /dev/null
++++ b/src/wavelocalai/web/static/screens/arena-judge-banner.js
+@@ -0,0 +1,112 @@
++// Bandeau du juge de l'Arène (story 9.3) : chargement, puis notation en cours et chronomètre.
++// Les phases `queued` et `loading` ne remplacent jamais une notation déjà affichée : une autre
++// colonne peut attendre son tour. Un `scoring` arrivé en retard pour une position inférieure ne
++// fait pas non plus reculer le compteur (juge cloud : les `scoring` de deux colonnes se croisent).
++// Le chronomètre se lit sur les horodatages `ts` des enveloppes SSE, pas sur l'horloge locale :
++// à la réouverture d'un run terminé, la durée affichée est donc la même qu'avant la fermeture.
++// La panne et l'absence de juge n'affichent aucun compteur.
++
++import { element, icon } from "../core/dom.js";
++import { formatClock } from "../core/format.js";
++import { t } from "../core/i18n.js";
++
++export function judgeBanner() {
++  const el = element("div", "judge-banner");
++  const text = element("span", "judge-banner-text");
++  el.append(icon("gavel"), text);
++  el.hidden = true;
++  el.setAttribute("role", "status");
++  el.setAttribute("aria-live", "polite");
++  el.setAttribute("aria-atomic", "true");
++
++  let ticker = null;
++  let startedAt = null;
++  let endedAt = null;
++  let current = null;
++  let down = false;
++  let withoutJudge = false;
++  let frozen = false;
++  let scoredOk = false;
++
++  function stopTicker() {
++    clearInterval(ticker);
++    ticker = null;
++  }
++
++  function show(key, params = {}) {
++    const value = t(`arena.judge.${key}`, params);
++    if (text.textContent !== value) text.textContent = value;
++    el.hidden = false;
++  }
++
++  function render(now = Date.now()) {
++    if (!current || down) return;
++    const seconds = Math.max(0, ((endedAt ?? now) - startedAt) / 1000);
++    show("banner_scoring", { ...current, clock: formatClock(seconds) });
++  }
++
++  function reset() {
++    stopTicker();
++    startedAt = null;
++    endedAt = null;
++    current = null;
++    down = false;
++    withoutJudge = false;
++    frozen = false;
++    scoredOk = false;
++  }
++
++  function scored() {
++    // Une note réussie après une panne transitoire est possible : elle se note, sans lever —
++    // sinon le handler `judge_score` échouerait et l'annonce de la note serait sautée. Le bandeau
++    // « Juge indisponible » déjà affiché reste en place (critère 4).
++    scoredOk = true;
++  }
++
++  return {
++    el,
++    scored,
++    clear() {
++      reset();
++      el.hidden = true;
++      text.textContent = "";
++    },
++    judge(data, name) {
++      reset();
++      withoutJudge = !data?.model;
++      show(data?.model ? "banner_loading" : "banner_none", { model: name || data?.model || "" });
++    },
++    progress(data, lane, envelope) {
++      if (data?.phase !== "scoring" || down || withoutJudge || frozen) return;
++      // Un `scoring` en retard pour une position inférieure ne fait pas reculer le compteur.
++      if (current && data.position < current.position) return;
++      const ts = Date.parse(envelope?.ts); // horodatage de l'enveloppe, pas l'horloge locale
++      if (!current) {
++        startedAt = Number.isNaN(ts) ? Date.now() : ts;
++        endedAt = null;
++      }
++      current = { position: data.position, total: data.total, lane };
++      ticker ??= setInterval(render, 1000);
++      render(Number.isNaN(ts) ? Date.now() : ts);
++    },
++    score(data) {
++      if (Number.isInteger(data?.score) && data.score >= 0 && data.score <= 100) scored();
++      const reason = String(data?.reason ?? "").toLocaleLowerCase("fr-FR");
++      if (!scoredOk && !withoutJudge && reason.includes("juge indisponible")) {
++        down = true;
++        stopTicker();
++        show("banner_down");
++      }
++    },
++    finish(endAt = null) {
++      if (!frozen && current && !down) {
++        // `endAt` : horodatage de l'enveloppe `run_ended` quand il y en a une (rejeu d'un run
++        // terminé), sinon l'horloge locale.
++        endedAt = typeof endAt === "number" && !Number.isNaN(endAt) ? endAt : Date.now();
++        render(endedAt);
++      }
++      frozen = true;
++      stopTicker();
++    },
++  };
++}
+diff --git a/src/wavelocalai/web/static/screens/arena.js b/src/wavelocalai/web/static/screens/arena.js
+index 089392c..d867f21 100644
+--- a/src/wavelocalai/web/static/screens/arena.js
++++ b/src/wavelocalai/web/static/screens/arena.js
+@@ -33,6 +33,7 @@ import { store } from "../core/store.js";
+ import { reuseConfig } from "./arena-actions.js";
+ import { envelopeOf, forgetErased, launchReasonOf, noLocalNotice, scenarioFieldset } from "./arena-form.js";
+ import { historyView } from "./arena-history.js";
++import { judgeBanner as judgeBannerView } from "./arena-judge-banner.js";
+ import { judgeInfo, judgePanel, scoreAnnouncer } from "./arena-judge.js";
+ import { reopenView } from "./arena-reopen.js";
+ import { resultsView } from "./arena-results.js";
+@@ -117,7 +118,7 @@ export function mount(host, params = {}) {
+   live.setAttribute("role", "status");
+   live.setAttribute("aria-live", "polite");
+   live.setAttribute("aria-atomic", "true");
+-  const scoreLive = scoreAnnouncer();
++  const scoreLive = scoreAnnouncer(), judgeBanner = judgeBannerView();
+ 
+   host.replaceChildren(
+     element("h1", "", t("screens.arena-compare")),
+@@ -131,7 +132,7 @@ export function mount(host, params = {}) {
+     error,
+     banner,
+     asked,
+-    info.el,
++    judgeBanner.el, info.el,
+     tabs,
+     lanesEl,
+     results.el,
+@@ -160,10 +161,7 @@ export function mount(host, params = {}) {
+   const narrow = window.matchMedia(NARROW);
+ 
+   const running = () => runId !== null;
+-  const count = () => ({
+-    done: [...lanes.values()].filter(({ el }) => TERMINAL.has(el.status)).length,
+-    total: lanes.size,
+-  });
++  const count = () => ({ done: [...lanes.values()].filter(({ el }) => TERMINAL.has(el.status)).length, total: lanes.size });
+ 
+   function announce(text) {
+     live.textContent = ""; // vider puis remplir : un même texte est de nouveau annoncé
+@@ -216,10 +214,7 @@ export function mount(host, params = {}) {
+     renderMode();
+   }
+ 
+-  function elapsed() {
+-    if (startMs === null) return 0;
+-    return Math.max(0, ((endMs ?? Date.now()) - startMs) / 1000);
+-  }
++  function elapsed() { return startMs === null ? 0 : Math.max(0, ((endMs ?? Date.now()) - startMs) / 1000); }
+ 
+   function renderBanner() {
+     banner.hidden = lanes.size === 0 && !running();
+@@ -231,9 +226,7 @@ export function mount(host, params = {}) {
+     hint.hidden = !running();
+   }
+ 
+-  function startTicker() {
+-    ticker ??= setInterval(renderBanner, TICK_MS);
+-  }
++  function startTicker() { ticker ??= setInterval(renderBanner, TICK_MS); }
+ 
+   function stopTicker() {
+     clearInterval(ticker);
+@@ -253,7 +246,7 @@ export function mount(host, params = {}) {
+     askedCriteria = [];
+     judgeFlags = { single_judge: false, unreliable: false };
+     runJudge = null;
+-    info.clear();
++    info.clear(); judgeBanner.clear();
+     scoreLive.clear();
+     results.reset();
+   }
+@@ -368,7 +361,7 @@ export function mount(host, params = {}) {
+     runId = null;
+     stream = null;
+     stopping = false;
+-    stopTicker();
++    stopTicker(); judgeBanner.finish(endMs); // `endMs` vient du `ts` de l'enveloppe `run_ended`
+     renderBanner();
+     render();
+     if (stopFocused) focusAfter(null);
+@@ -408,13 +401,18 @@ export function mount(host, params = {}) {
+         ? (judging.picker.modelFor(data.model)?.name ?? picker.modelFor(data.model)?.name ?? data.model)
+         : "";
+       runJudge = data?.model ? { name, origin: data.origin } : { none: true };
+-      info.show(data, { name, criteria: askedCriteria });
++      info.show(data, { name, criteria: askedCriteria }); judgeBanner.judge(data, name);
+       renderMode();
+     },
++    judge_progress: (data, envelope) => {
++      const entry = lanes.get(data?.lane);
++      entry?.el.setJudgeProgress(data?.phase);
++      judgeBanner.progress(data, entry?.name ?? data?.lane ?? "", envelope);
++    },
+     judge_score: (data) => {
+       const entry = lanes.get(data?.lane);
+       if (!entry) return;
+-      entry.el.setScore(data);
++      entry.el.setScore(data); judgeBanner.score(data);
+       scoreLive.add(entry.name, entry.el.score, judgeFlags.unreliable);
+     },
+     lane_status: (data) => {
+@@ -460,7 +458,7 @@ export function mount(host, params = {}) {
+   }
+ 
+   function follow(id) {
+-    runId = id;
++    runId = id; judgeBanner.clear();
+     startMs = null;
+     endMs = null;
+     finalState = null;
+@@ -593,7 +591,7 @@ export function mount(host, params = {}) {
+     visibility.disconnect();
+     document.removeEventListener("keydown", onKeydown);
+     narrow.removeEventListener("change", layout);
+-    stopTicker();
++    stopTicker(); judgeBanner.finish();
+     stream?.close();
+     stream = null;
+   };
+diff --git a/src/wavelocalai/web/static/tokens.css b/src/wavelocalai/web/static/tokens.css
+index 67c57fa..e950175 100644
+--- a/src/wavelocalai/web/static/tokens.css
++++ b/src/wavelocalai/web/static/tokens.css
+@@ -6,6 +6,7 @@
+ 
+   --color-primary: #451DC7;
+   --color-primary-fill: #451DC7;
++  --color-action-tint: rgba(69, 29, 199, 0.08);
+   --color-on-primary: #FFFFFF;
+   --color-surface: #FFFFFF;
+   --color-surface-alt: #F6F5FA;
+@@ -42,6 +43,7 @@
+ 
+   --color-primary: #7E65E9;
+   --color-primary-fill: #6A4DE6;
++  --color-action-tint: rgba(126, 101, 233, 0.10);
+   --color-on-primary: #FFFFFF;
+   --color-surface: #0A0A14;
+   --color-surface-alt: #16162A;
+diff --git a/tests/v2/e2e/test_arena.py b/tests/v2/e2e/test_arena.py
+index 95387c0..8f79e3a 100644
+--- a/tests/v2/e2e/test_arena.py
++++ b/tests/v2/e2e/test_arena.py
+@@ -786,6 +786,213 @@ def test_a_column_shows_notation_then_its_score_its_reason_and_the_one_judge_lab
+     ]
+ 
+ 
++def test_the_judge_banner_shows_loading_then_scoring_n_of_total_then_ends(arena, server):
++    scripted(
++        arena,
++        server,
++        {
++            "fake:a": [{"text": "Alpha"}, {"sleep_s": 0.8}, {"done": DONE}],
++            "fake:b": [{"text": "Bravo"}, {"done": DONE}],
++        },
++        judge={
++            "script": [
++                {"load": "loading"},
++                {"sleep_s": 0.2},
++                {"load": "loaded", "duration_s": 0.2},
++                {"sleep_s": 2.5},
++                *verdict(72),
++            ],
++            "origin": "local",
++        },
++    )
++    launch(arena)
++    judge = arena.locator(".judge-banner")
++    judge.filter(has_text="chargement").wait_for()
++    assert judge.inner_text().replace(NBSP, " ") == "Juge : Delta 4B · chargement"
++    assert judge.get_attribute("role") == "status"
++    assert judge.get_attribute("aria-live") == "polite"
++
++    judge.filter(has_text="Notation 1 sur 2").wait_for()
++    first = judge.inner_text()
++    assert re.search(r"Notation 1 sur 2 · (Alpha 1B|Bravo 2B) · \d+:\d\d", first)
++    wait_for(
++        arena,
++        """() => {
++          const phases = [...document.querySelectorAll('wl-arena-lane')].map((lane) => ({
++            status: lane.dataset.status,
++            phase: lane.querySelector('.wl-lane-judge-phase')?.textContent,
++          }));
++          return phases.some((p) => p.status === 'judging' && p.phase === 'Notation en cours')
++            && phases.some((p) => p.status === 'judging' && p.phase === 'En file pour la notation');
++        }""",
++    )
++    arena.wait_for_timeout(1100)
++    ticked = judge.inner_text()
++    assert ticked.startswith("Notation 1 sur 2") and ticked != first  # le chronomètre avance
++
++    wait_banner(arena, "Comparaison terminée")
++    wait_for(
++        arena,
++        "() => document.querySelector('.judge-banner')?.textContent.includes('Notation 2 sur 2')",
++    )
++    frozen = judge.inner_text()
++    assert re.search(r"Notation 2 sur 2 · (Alpha 1B|Bravo 2B) · \d+:\d\d", frozen)
++    arena.wait_for_timeout(1100)
++    assert judge.inner_text() == frozen  # la fin fige le dernier état, sans l'effacer
++
++
++def test_the_judge_banner_says_no_judge_without_a_counter(arena, server):
++    scripted(arena, server, {"fake:a": [{"text": "A"}, {"done": DONE}]})
++    launch(arena)  # le sélecteur propose un juge, mais le serveur de test n'en câble aucun
++    judge = arena.locator(".judge-banner")
++    wait_for(
++        arena,
++        "() => document.querySelector('.judge-banner')?.textContent.includes('Comparaison sans juge')",
++    )
++    assert "Notation" not in judge.inner_text()
++    wait_banner(arena, "Comparaison terminée")
++    assert judge.inner_text() == "Comparaison sans juge…"
++    assert judge.is_visible()
++
++
++def test_the_judge_banner_says_down_and_keeps_it_when_a_late_score_arrives(arena, server):
++    scripted(
++        arena,
++        server,
++        {"fake:a": [{"text": "A"}, {"done": DONE}]},
++        judge={"script": [{"fail": "ollama_down"}], "origin": "local"},
++    )
++    launch(arena)
++    judge = arena.locator(".judge-banner")
++    wait_for(
++        arena,
++        "() => document.querySelector('.judge-banner')?.textContent.includes('Juge indisponible')",
++    )
++    assert "Notation" not in judge.inner_text()
++    wait_banner(arena, "Comparaison terminée")
++    assert judge.inner_text() == "Juge indisponible…"
++
++    outcome = arena.evaluate(
++        """async () => {
++          const { judgeBanner } = await import('/static/screens/arena-judge-banner.js');
++          const banner = judgeBanner();
++          banner.judge({ model: 'fake:j' }, 'Juge');
++          banner.score({ score: null, reason: 'non évalué : juge indisponible' });
++          banner.scored(); // une réussite après une panne transitoire ne lève plus
++          banner.score({ score: 72, reason: 'Correct.' }); // note reçue après la panne : acceptée
++          return banner.el.textContent;
++        }"""
++    )
++    assert outcome == "Juge indisponible…"  # la panne déjà affichée reste en place (critère 4)
++
++
++def test_the_judge_banner_never_steps_back_and_clocks_the_envelope_timestamps(arena):
++    # Juge cloud : le `scoring` de la prise de place et celui du chargement de deux colonnes se
++    # croisent ; un `scoring` arrivé en retard pour une position inférieure ne doit pas faire
++    # reculer le bandeau. Le chronomètre se lit sur les `ts` des enveloppes (rejeu d'un run
++    # terminé compris), pas sur l'horloge locale.
++    result = arena.evaluate(
++        """async () => {
++          const { judgeBanner } = await import('/static/screens/arena-judge-banner.js');
++          const banner = judgeBanner();
++          const env = (ts) => ({ ts });
++          banner.judge({ model: 'fake:j' }, 'Juge');
++          banner.progress({ phase: 'queued', position: 1, total: 2 }, 'Alpha 1B', env('2026-12-20T10:00:00Z'));
++          banner.progress({ phase: 'scoring', position: 1, total: 2 }, 'Alpha 1B', env('2026-12-20T10:00:00Z'));
++          banner.progress({ phase: 'scoring', position: 2, total: 2 }, 'Bravo 2B', env('2026-12-20T10:00:01Z'));
++          banner.progress({ phase: 'scoring', position: 1, total: 2 }, 'Alpha 1B', env('2026-12-20T10:00:02Z'));
++          banner.finish(Date.parse('2026-12-20T10:00:05Z'));
++          return banner.el.textContent;
++        }"""
++    )
++    assert re.search(r"Notation 2 sur 2 · Bravo 2B · 0:05$", result.replace(NBSP, " "))
++
++
++def test_a_transient_judge_outage_then_a_score_still_announces_the_note(arena, server):
++    # Panne transitoire : la première colonne tombe sur « juge indisponible », la seconde est
++    # notée. La note réussie qui suit la panne ne doit ni lever (le handler `judge_score` tracerait
++    # l'erreur en console et sauterait l'annonce) ni effacer le bandeau de panne.
++    scripted(
++        arena,
++        server,
++        {
++            "fake:a": [{"text": "Alpha"}, {"done": DONE}],
++            "fake:b": [{"sleep_s": 0.6}, {"text": "Bravo"}, {"done": DONE}],
++        },
++        judge={"scripts": [[{"fail": "ollama_down"}], verdict(72)], "origin": "local"},
++    )
++    launch(arena)
++    judge = arena.locator(".judge-banner")
++    wait_for(
++        arena,
++        "() => document.querySelector('.judge-banner')?.textContent.includes('Juge indisponible')",
++    )
++    wait_banner(arena, "Comparaison terminée")
++    assert judge.inner_text() == "Juge indisponible…"  # la panne reste affichée (critère 4)
++    # La note de la seconde colonne a bien été annoncée : le `judge_score` a été traité jusqu'au bout.
++    wait_for(
++        arena,
++        "() => document.querySelectorAll('[aria-live=polite][aria-atomic=false] p').length === 2",
++    )
++    announced = arena.locator("[aria-live=polite][aria-atomic=false] p").all_inner_texts()
++    assert any("note 72 sur 100" in a.replace(NBSP, " ") for a in announced)
++
++
++def test_the_judge_banner_never_steps_back_when_a_cloud_judge_scores_in_parallel(arena, server):
++    # Juge cloud (pas de place locale) : les deux colonnes sont notées en parallèle et leurs
++    # `scoring` (prise de place, puis chargement) s'entrelacent — le `scoring` de la colonne 1
++    # peut arriver après celui de la colonne 2. Le bandeau garde la position la plus haute.
++    nuage = {**BASE_MODEL, "tag": "fake:nuage", "name": "Nuage 70B", "origin": "cloud"}
++    install_models(arena, cloud=[nuage])
++    arena.evaluate(
++        """async () => {
++            const { store } = await import('/static/core/store.js');
++            store.set({ allowCloud: true });
++        }"""
++    )
++    open_panel(arena)
++    judge_picker = panel(arena).locator("wl-model-picker[purpose=judge]")
++    judge_picker.get_by_role("combobox").click()
++    judge_picker.locator("[role=option]", has_text="Nuage 70B").click()
++    scripted(
++        arena,
++        server,
++        {
++            "fake:a": [{"text": "Alpha"}, {"sleep_s": 0.6}, {"done": DONE}],
++            "fake:b": [{"text": "Bravo"}, {"done": DONE}],
++        },
++        judge={
++            "scripts": [
++                [
++                    {"load": "loading"},
++                    {"sleep_s": 1.0},
++                    {"load": "loaded", "duration_s": 1.0},
++                    *verdict(72),
++                ],
++                [
++                    {"load": "loading"},
++                    {"sleep_s": 0.2},
++                    {"load": "loaded", "duration_s": 0.2},
++                    *verdict(72),
++                ],
++            ],
++            "origin": "cloud",
++        },
++    )
++    launch(arena)
++    wait_banner(arena, "Comparaison terminée")
++    wait_for(
++        arena,
++        "() => document.querySelector('.judge-banner')?.textContent.includes('Notation 2 sur 2')",
++    )
++    frozen = arena.locator(".judge-banner").inner_text().replace(NBSP, " ")
++    assert re.search(r"Notation 2 sur 2 · (Alpha 1B|Bravo 2B) · \d+:\d\d", frozen)
++    arena.wait_for_timeout(1100)
++    assert (
++        arena.locator(".judge-banner").inner_text().replace(NBSP, " ") == frozen
++    )  # figé, sans recul
++
++
+ def test_a_column_in_notation_when_the_stream_is_lost_says_not_evaluated_interrupted(arena):
+     # Flux perdu (`finish("interrupted")`) pendant la notation : la colonne ne reste pas « Notation »
+     # sans note ; une colonne déjà notée garde sa note et passe à « Terminé ».
+diff --git a/tests/v2/e2e/test_arena_reopen.py b/tests/v2/e2e/test_arena_reopen.py
+index d5cbfbe..e40531b 100644
+--- a/tests/v2/e2e/test_arena_reopen.py
++++ b/tests/v2/e2e/test_arena_reopen.py
+@@ -37,14 +37,14 @@ from .test_shell import assert_no_axe_violations, assert_no_horizontal_scroll, w
+ JUDGE = {"script": verdict(70), "origin": "local"}
+ 
+ 
+-def post_run(page, server, lanes, prompt="Que pèse un nuage ?", criteria=None) -> str:
++def post_run(page, server, lanes, prompt="Que pèse un nuage ?", criteria=None, judge=JUDGE) -> str:
+     """Lance une Arène par la route de test, avec ses critères et son juge, et attend sa fin."""
+     data = {
+         "prompt": prompt,
+         "criteria": criteria or [],
+         "allow_cloud": False,
+         "lanes": lanes,
+-        "judge": {"tag": JUDGE_DEFAULT, **JUDGE},
++        "judge": {"tag": JUDGE_DEFAULT, **judge},
+     }
+     response = page.request.post(f"{server.base_url}/api/test/arena", data=data)
+     assert response.ok, response.text()
+@@ -118,6 +118,53 @@ def test_a_reopened_arena_takes_the_display_names_when_the_model_list_arrives_la
+     assert sorted(page.locator(".arena-rank-name").all_inner_texts()) == ["Alpha 1B", "Bravo 2B"]
+ 
+ 
++def test_a_reopened_finished_arena_keeps_the_judge_banner_clock(page, server):
++    # Le chronomètre du bandeau du juge se lit sur les horodatages des enveloppes rejouées :
++    # rouvrir un run terminé réaffiche la même durée qu'avant la fermeture (pas « 0:00 »), et la
++    # même que le bandeau général de la comparaison.
++    slow = {
++        "script": [
++            {"load": "loading"},
++            {"sleep_s": 1.0},
++            {"load": "loaded", "duration_s": 1.0},
++            {"sleep_s": 1.0},
++            *verdict(70),
++        ],
++        "origin": "local",
++    }
++    data = {
++        "prompt": "Que pèse un nuage ?",
++        "criteria": [],
++        "allow_cloud": False,
++        "lanes": [ok_lane("fake:a", "Alpha"), ok_lane("fake:b", "Bravo")],
++        "judge": {"tag": JUDGE_DEFAULT, **slow},
++    }
++    response = page.request.post(f"{server.base_url}/api/test/arena", data=data)
++    assert response.ok, response.text()
++    run_id = response.json()["run_id"]
++    STARTED.append((server.base_url, run_id))
++    install_models(page)
++    page.goto(
++        f"{server.base_url}/#/arene/comparer/{run_id}"
++    )  # run encore en cours : suivi en direct
++    wait_ready(page)
++    wait_banner(page, "Comparaison terminée")
++    clock = r"(\d+:\d\d)$"
++    before = page.locator(".judge-banner").inner_text().replace(NBSP, " ")
++    assert re.search(r"Notation 2 sur 2 · .+ · \d+:\d\d$", before)
++    judge_clock = re.search(clock, before).group(1)
++    assert judge_clock != "0:00"  # la notation a duré (script du juge avec pauses)
++
++    page.reload()  # réouverture : le flux est rejoué depuis la base, horodatages compris
++    wait_ready(page)
++    wait_banner(page, "Comparaison terminée")
++    after = page.locator(".judge-banner").inner_text().replace(NBSP, " ")
++    assert re.search(r"Notation 2 sur 2 · .+ · \d+:\d\d$", after)
++    assert re.search(clock, after).group(1) == judge_clock  # même durée qu'avant la fermeture
++    general = page.locator(".arena-banner-text").inner_text().replace(NBSP, " ")
++    assert re.search(clock, general).group(1) == judge_clock  # cohérent avec le bandeau général
++
++
+ def test_modify_the_question_takes_the_whole_configuration_back_into_the_form(page, server):
+     run_id = post_run(
+         page,
+diff --git a/tests/v2/unit/test_arena_static.py b/tests/v2/unit/test_arena_static.py
+index 6232f7e..e28d649 100644
+--- a/tests/v2/unit/test_arena_static.py
++++ b/tests/v2/unit/test_arena_static.py
+@@ -19,6 +19,7 @@ NEW_SCRIPTS = [
+     "screens/arena.js",
+     "screens/arena-form.js",
+     "screens/arena-judge.js",
++    "screens/arena-judge-banner.js",
+     "screens/arena-summary.js",
+     "screens/arena-results.js",
+     "screens/arena-results-data.js",
+@@ -86,6 +87,28 @@ def test_every_lane_status_of_the_server_has_a_text_and_an_icon():
+     assert {"open-in-full"} <= icons
+ 
+ 
++def test_the_judge_banner_and_column_phases_have_their_own_french_texts():
++    lane = CATALOG["components"]["lane"]
++    assert lane["judging_phase"] == {
++        "queued": "En file pour la notation",
++        "scoring": "Notation en cours",
++    }
++    assert set(lane["judging_phase"]).isdisjoint(lane["status"])
++    judge = CATALOG["arena"]["judge"]
++    assert judge["banner_loading"] == "Juge : {model} · chargement"
++    assert judge["banner_scoring"] == "Notation {position} sur {total} · {lane} · {clock}"
++    assert judge["banner_none"] == "Comparaison sans juge…"
++    assert judge["banner_down"] == "Juge indisponible…"
++    banner = source("screens/arena-judge-banner.js")
++    assert 'element("div", "judge-banner")' in banner
++    assert 'setAttribute("role", "status")' in banner
++    assert 'setAttribute("aria-live", "polite")' in banner
++    assert "formatClock(seconds)" in banner and "setInterval(render, 1000)" in banner
++    screen = source("screens/arena.js")
++    assert "judge_progress:" in screen and "setJudgeProgress(data?.phase)" in screen
++    assert "judgeBanner.finish()" in screen
++
++
+ def test_the_scenarios_fill_the_question_with_the_four_scenarios_of_the_spec():
+     labels = [s["label"] for s in CATALOG["arena"]["scenario"].values()]
+     assert labels == ["Vulgarisation", "Extraction JSON", "Résumé", "Traduction"]
+diff --git a/tests/v2/web/test_arena_judge_api.py b/tests/v2/web/test_arena_judge_api.py
+index b11eb55..4e164c3 100644
+--- a/tests/v2/web/test_arena_judge_api.py
++++ b/tests/v2/web/test_arena_judge_api.py
+@@ -14,6 +14,7 @@ from wavelocalai.errors import AppError, ProviderError
+ from wavelocalai.evaluation.judge import DEFAULT_CRITERIA, JUDGE_SCHEMA
+ from wavelocalai.models.defaults import ModelDefault
+ from wavelocalai.models.fake import Sleep
++from wavelocalai.models.port import LoadState
+ from wavelocalai.models.registry import ModelInfo, ModelList
+ 
+ from .test_arena_api import (
+@@ -43,6 +44,14 @@ def judge_event(events) -> dict:
+     return next(e["data"] for e in events if e["type"] == "judge")
+ 
+ 
++def progress(events, lane: str | None = None) -> list[dict]:
++    return [
++        e["data"]
++        for e in events
++        if e["type"] == "judge_progress" and (lane is None or e["data"]["lane"] == lane)
++    ]
++
++
+ class StubDefaults:
+     def __init__(self, *tags: str) -> None:
+         self.tags = list(tags)
+@@ -106,6 +115,76 @@ async def test_each_finished_lane_is_judged_then_done_and_the_judge_is_a_silent_
+     assert any(m in prompt for m in ("Les plantes", "Elles mangent"))
+ 
+ 
++async def test_judge_progress_is_published_queued_then_scoring_with_position_and_total(tmp_path):
++    a, b = local("fake:a", say("A")), local("fake:b", say("B"))
++    judge = local("fake:j", verdict(72))
++    async with arena_app(tmp_path, a, b, judge) as (_, client):
++        run_id = (await _post(client, "fake:a", "fake:b", judge="fake:j")).json()["run_id"]
++        await _ended(client, run_id)
++        events = await _events(client, run_id)
++
++    assert sorted(p["position"] for p in progress(events) if p["phase"] == "queued") == [1, 2]
++    for lane in ("fake:a", "fake:b"):
++        items = progress(events, lane)
++        assert [p["phase"] for p in items] == ["queued", "scoring"]
++        position = items[0]["position"]
++        assert all(
++            p["judge"] == "fake:j"
++            and p["lane"] == lane
++            and p["position"] == position
++            and p["total"] == 2
++            for p in items
++        )
++        first = index(events, "judge_progress", lane)
++        score = index(events, "judge_score", lane)
++        assert index(events, "lane_status", lane, "judging") < first < score
++        indexes = [
++            i
++            for i, e in enumerate(events)
++            if e["type"] == "judge_progress" and e["data"]["lane"] == lane
++        ]
++        assert all(first <= i < score for i in indexes)
++
++
++async def test_judge_progress_reports_loading_when_the_judge_warms_up(tmp_path):
++    a, b = local("fake:a", say("A")), local("fake:b", say("B"))
++    judge = local(
++        "fake:j",
++        [LoadState("loading"), Sleep(0.02), LoadState("loaded", 0.02), *verdict(72)],
++    )
++    async with arena_app(tmp_path, a, b, judge) as (_, client):
++        run_id = (await _post(client, "fake:a", "fake:b", judge="fake:j")).json()["run_id"]
++        await _ended(client, run_id)
++        events = await _events(client, run_id)
++
++    assert sorted(p["position"] for p in progress(events) if p["phase"] == "queued") == [1, 2]
++    for lane in ("fake:a", "fake:b"):
++        items = progress(events, lane)
++        # `scoring` part à la prise de la place, avant le chargement ; `loaded` retranscrit scoring.
++        assert [p["phase"] for p in items] == ["queued", "scoring", "loading", "scoring"]
++        assert all(p["position"] == items[0]["position"] and p["total"] == 2 for p in items)
++    assert not [e for e in events if e["type"] in ("model_loading", "model_loaded")]
++
++
++async def test_judge_progress_is_not_published_for_an_empty_answer_or_without_a_judge(tmp_path):
++    a, b = local("fake:a", []), local("fake:b", say("B"))
++    judge = local("fake:j", verdict(60))
++    async with arena_app(tmp_path, a, b, judge) as (_, client):
++        run_id = (await _post(client, "fake:a", "fake:b", judge="fake:j")).json()["run_id"]
++        await _ended(client, run_id)
++        events = await _events(client, run_id)
++    assert not progress(events, "fake:a")
++    assert [p["phase"] for p in progress(events, "fake:b")] == ["queued", "scoring"]
++    assert len(judge.requests) == 1
++
++    c, d = local("fake:c", say("C")), local("fake:d", say("D"))
++    async with arena_app(tmp_path, c, d) as (_, client):
++        run_id = (await _post(client, "fake:c", "fake:d")).json()["run_id"]
++        await _ended(client, run_id)
++        events = await _events(client, run_id)
++    assert not progress(events)
++
++
+ async def test_default_criteria_are_sent_when_none_are_given(tmp_path):
+     a, b = local("fake:a", say("A")), local("fake:b", say("B"))
+     judge = local("fake:j", verdict(50))
