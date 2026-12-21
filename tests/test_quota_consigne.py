@@ -13,6 +13,11 @@ def test_run_autonome_porte_la_consigne_de_quota_avec_ses_trois_cas():
     assert "fenêtre rouge dont la `remise` n'est pas passée" in regle
     assert "quel que soit l'âge du fichier" in regle
     assert "blocked · quota <genre> <pct> %, remise <heure>" in regle
+    # rouge sans remise (`remise` null) : bloquant aussi tant que le fichier est frais (revue 3.2)
+    assert "Rouge sans remise" in regle
+    assert "blocked · quota <genre> <pct> %, remise inconnue" in regle
+    # jaune sans épuisement estimé : on lance
+    assert "`epuisement` null (pas d'épuisement estimé avant la remise) : lancer" in regle
     # 2. jaune de moins de 10 min : lancer si l'épuisement laisse 50 min
     assert "fenêtre jaune, fichier de moins de 10 min" in regle
     assert "50 min" in regle

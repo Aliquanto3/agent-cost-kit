@@ -170,7 +170,9 @@ async function envoyer($: EngineInterface, texte: string): Promise<void> {
  */
 async function suivreQuota($: EngineInterface, instant: number): Promise<void> {
   const { limites } = await lireUsage($)
-  if (!limites || limites.length === 0) {
+  // `usage()` en échec (`lireUsage` rend {}) : on garde séries et fenêtres pour la lecture suivante.
+  if (!limites) return
+  if (limites.length === 0) {
     series = new Map()
     fenetres = []
     return

@@ -794,7 +794,7 @@ describe('panneau et bande', () => {
       let minute = 0
       const m = monde($, on, { limites: () => [{ kind: 'seven_day', percentUsed: 50 + minute / 3, resetsAt: REMISE }] })
       await demarrer($, horloge)
-      if (!m.ecrit) return // 2.1.280 : pas de `fs.write`
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
       for (minute = 1; minute <= 30; minute++) await horloge.advance(60_000)
       // dernière écriture : au tick de 10:29:30, où le pourcentage passe à 60 (le tick suivant ne change rien)
       const dernier = m.ecritures.at(-1)!
@@ -810,11 +810,31 @@ describe('panneau et bande', () => {
       expect(m.store['notifiees']).toEqual(['quota:seven_day:jaune:2026-12-22T08:00:00.000Z'])
     })
 
+    test('usage() en échec le temps d’une lecture : les échantillons restent, la projection aussi', async ($, on) => {
+      const horloge = mock.clock(on, { now: DEPART })
+      let minute = 0
+      let panne = false
+      monde($, on, {
+        limites: () => {
+          if (panne) throw new Error('usage indisponible')
+          return [{ kind: 'seven_day', percentUsed: 50 + minute / 3, resetsAt: REMISE }]
+        },
+      })
+      await demarrer($, horloge)
+      for (minute = 1; minute <= 30; minute++) await horloge.advance(60_000)
+      panne = true
+      await horloge.advance(60_000)
+      panne = false
+      await horloge.advance(30_000)
+      // sans les échantillons d'avant la panne, la couverture (30 s) ne permettrait aucune projection
+      expect((await textes(await $.ui.mount(PANE('terminal')))).join('\n')).toMatch(/🟡 7 j 60 % → .+\(épuisement ≈ .+\)/)
+    })
+
     test('fenêtre rouge stable 12 min : une seule notification, quota.json réécrit toutes les 5 min', async ($, on) => {
       const horloge = mock.clock(on, { now: DEPART })
       const m = monde($, on, { limites: [{ kind: 'seven_day', percentUsed: 91, resetsAt: REMISE }] })
       await demarrer($, horloge)
-      if (!m.ecrit) return // 2.1.280 : pas de `fs.write`
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
       expect(m.ecritures).toHaveLength(1)
       await horloge.advance(12 * 60_000)
       expect(m.ecritures.map(e => JSON.parse(e.text).maj)).toEqual(['2026-12-21T09:00:00.000Z', '2026-12-21T09:05:00.000Z', '2026-12-21T09:10:00.000Z'])
@@ -829,7 +849,7 @@ describe('panneau et bande', () => {
       const horloge = mock.clock(on, { now: DEPART })
       const m = monde($, on, { limites: [{ kind: 'five_hour', percentUsed: 12, resetsAt: REMISE }] })
       await demarrer($, horloge)
-      if (!m.ecrit) return // 2.1.280 : pas de `fs.write`
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
       await horloge.advance(20 * 60_000)
       expect(m.ecritures).toHaveLength(1)
       expect(m.notifications).toEqual([])
@@ -881,7 +901,7 @@ describe('panneau et bande', () => {
       const horloge = mock.clock(on, { now: DEPART })
       const m = monde($, on, { env: { HOME: '/h' }, limites: [{ kind: 'seven_day', percentUsed: 91, resetsAt: REMISE }] })
       await demarrer($, horloge)
-      if (!m.ecrit) return // 2.1.280 : pas de `fs.write`
+      expect(m.ecrit).toBe(true) // `fs.write` se double sous 2.1.280 comme sous 2.1.341 : les assertions tournent partout
       expect(m.ecritures.map(e => e.path.replace(/^C:/, ''))).toEqual(['/h/.claude/cost-kit/quota.json'])
     })
 
