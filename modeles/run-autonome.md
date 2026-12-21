@@ -1,6 +1,6 @@
 # Run autonome — plan et état
 
-Fichier d'état de l'orchestrateur, à relire en premier après chaque `/clear`. Lu par `/agent-cost-kit:avancement-run`. À copier dans `_bmad-output/implementation-artifacts/run-autonome.md` (nom exact) avant la première story.
+Fichier d'état de l'orchestrateur, à relire en premier après chaque `/clear`. Lu par `/agent-cost-kit:avancement-run`. À copier dans `_bmad-output/implementation-artifacts/run-autonome.md` (nom exact) avant la première story, puis tenu à jour après chaque étape.
 
 ## Périmètre
 
@@ -10,7 +10,7 @@ Fichier d'état de l'orchestrateur, à relire en premier après chaque `/clear`.
 | Hors run | Epics 4 à 5 | raison |
 
 Au plus 3 stories en développement à la fois, chacune dans son worktree.
-Plafond global : 5 agents actifs à la fois sous Windows (développement, revue et rebase confondus).
+Plafond global : 5 agents actifs à la fois sous Windows (développement, revue et rebase confondus), sauf limites propres au poste citées par le `CLAUDE.md` global (plafonds mesurés, mémoire), qui priment.
 
 ## Règles
 
@@ -21,16 +21,23 @@ Plafond global : 5 agents actifs à la fois sous Windows (développement, revue 
   - **fenêtre rouge dont la `remise` n'est pas passée** : elle reste valable jusqu'à cette remise, quel que soit l'âge du fichier (un quota ne baisse pas avant sa remise). Ne pas lancer. Journaliser `blocked · quota <genre> <pct> %, remise <heure>` et notifier Anaël ; avancer sur ce qui ne consomme pas de quota (fusions déjà vertes, ménage), puis reprendre après la remise. **Rouge sans remise** (`remise` null, un `spend_limit` par exemple), fichier de moins de 10 min : ne pas lancer non plus, journaliser `blocked · quota <genre> <pct> %, remise inconnue`, notifier Anaël et relire le fichier toutes les 10 min (le mod le réécrit au moins toutes les 5 min tant qu'une fenêtre est rouge) ;
   - **fenêtre jaune, fichier de moins de 10 min** (d'après `maj`) : lancer seulement si l'`epuisement` estimé laisse au moins la durée médiane d'une story (50 min) ; `epuisement` null (pas d'épuisement estimé avant la remise) : lancer ;
   - **sinon** (fichier absent, illisible après une relecture 2 s plus tard, vert, ou jaune de plus de 10 min) : quota inconnu ou sain, lancer comme avant. Le fichier n'est pas écrit de façon atomique (`$.fs` n'a pas de renommage) : un JSON illisible se relit une fois après 2 s.
+- Arrêts : le run ne s'arrête que pour une décision qui revient à l'utilisateur ou une ressource qu'il doit activer (Ollama, GPU, annotation humaine). Il le prévient par notification et avance en attendant sur ce qui n'en dépend pas.
+- Réveil : toujours garder un signal de réveil (agent attendu, CI surveillée, ou minuterie `sleep 1200` en fond). Un sous-agent qui rend la main « en attente de sa tâche de fond » se relance tout de suite (3 h perdues le 2026-12-21).
+- Contrats partagés (noms, constantes, formats) : décidés tôt, envoyés par message aux agents en cours et notés dans « Contrats partagés en cours ».
+- Prompts de dev-story et de revue : nommer les tests garde-fous du dépôt et faire chercher (`grep`) dans `tests/` et `tools/` les textes ou fichiers modifiés. Une CI rouge sur un test oublié coûte un aller-retour d'environ 30 min.
+- E2E : un seul à la fois, par une file d'attente ou un verrou réel (la consigne seule n'a pas suffi : jusqu'à 4 simultanés mesurés). Un E2E en échec est rejoué par le relecteur sur la branche principale seule avant d'être attribué à la story (4 échecs sur 4 préexistants au run HarnessLab de 2026-12) ; un échec préexistant devient un petit correctif à part.
+- CHANGELOG commun : fragments par story (un fichier chacun) ou écriture à la release ; sinon il est en conflit à presque chaque rebase.
 - Suite complète : pas en local pendant un run parallèle, la CI de branche la joue et sert de porte de fusion. Attente : `gh run watch <id> --interval 60`.
 - Prompt de dev-story, story qui touche chemins, venv, sous-processus, mmap ou flottants : rappeler la liste de portabilité POSIX de l'agent (lien du venv, `realpath` de macOS, fichier projeté remplacé, déterminisme de BLAS) et, si WSL est disponible, demander les tests ciblés sous WSL avant le push.
-- Revue : ne lancer une passe du reviewer qu'avec l'état de la CI de la branche dans le prompt (`gh run list --branch <branche> --limit 1`). CI en cours : attendre. CI rouge : corriger d'abord (dev-story, ou le reviewer avant de juger), revoir ensuite ; un échec remonté sans revue ne compte pas comme une passe. Toute CI rouge va au journal, même corrigée dans la foulée : `- AAAA-MM-JJ HH:MM · <story> · CI · rouge (<test>, <OS>) · <sha>`.
+- Revue : le reviewer rebase la branche sur la principale avant de juger (sur une base en retard, le second avis signale de faux « high »). Ne lancer une passe du reviewer qu'avec l'état de la CI de la branche dans le prompt (`gh run list --branch <branche> --limit 1`). CI en cours : attendre. CI rouge : corriger d'abord (dev-story, ou le reviewer avant de juger), revoir ensuite ; un échec remonté sans revue ne compte pas comme une passe. Toute CI rouge va au journal, même corrigée dans la foulée : `- AAAA-MM-JJ HH:MM · <story> · CI · rouge (<test>, <OS>) · <sha>`.
 - Levée d'un point d'arrêt par l'utilisateur : elle ne lui retire pas les questions de protocole, de méthode ou de publication. L'orchestrateur ne tranche que les questions techniques ; les autres vont dans `decisions-a-confirmer.md`, à côté de ce fichier (une ligne par question : story, question, réponse proposée, statut), que l'utilisateur valide avant la fusion de la story concernée. Story en attente de cette validation : ligne `attente humaine` au journal, et le run avance sur le reste.
 - Release : seulement après une CI verte de la branche principale sur le commit tagué (`gh run list --branch <principale> --commit <sha>`, puis `gh run watch <id> --interval 60`). CI rouge ou en cours : pas de tag ni de release.
-- Fusion : la file de PR se fusionne par `scripts/file_prs.py`. Journaliser `fusion` seulement après avoir vérifié `MERGED`.
+- Fusion : empiler les branches revues ; la file de PR se fusionne par `scripts/file_prs.py`, dans l'ordre où leur CI passe. Journaliser `fusion` seulement après avoir vérifié `MERGED`. Après chaque fusion, la PR suivante est rebasée par un sous-agent Sonnet (conflits résolus en gardant les deux côtés, E2E rejoués ; environ 8 min).
 - Fusion de la branche principale à conflits de fond (refusée aux sous-agents) : l'orchestrateur la lance, résout les fichiers d'état et le trivial, et confie la fusion en cours au reviewer (« étape 1 »).
 - `git worktree prune` avant chaque lancement. Les worktrees ne sont supprimés qu'en fin de run. Clôture : après la dernière fusion, `scripts/menage_run.py` en simulation, puis `--appliquer` (ligne `ménage` au journal) ; branches distantes seulement avec `--distant`, liste montrée à Anaël.
 - Run lancé par `scripts/relancer_run.py` : s'arrêter seulement en fin de vague, aucun agent en cours, puis Brief + ligne `ETAT:`. Les agents d'une vague partent dans un même message (appels parallèles et bloquants), jamais en arrière-plan : en `claude -p`, une notification d'agent arrivée après la fin du tour est perdue.
-- Heure du journal : toujours prise par `date` au moment d'écrire, jamais devinée. `uv run python` sous Windows.
+- Heure du journal : toujours prise par `date` au moment d'écrire, jamais devinée ; sans heure sûre, la date seule. `uv run python` sous Windows, jamais `python` nu.
+- Récapitulatif demandé par l'utilisateur : partir du résultat attendu à la fin, remonter les epics du dernier au premier (ce que fait chacun, pourquoi il sert le résultat final, son état avec son chiffre clé), puis finir par ce qui reste, dans l'ordre, en gras ce qui revient à l'utilisateur. Langage clair, sans jargon de code.
 
 ## Spécificités Mistral Vibe
 
