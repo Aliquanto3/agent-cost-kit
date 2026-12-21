@@ -67,7 +67,7 @@ Le manifeste est écrit à côté de `--rapport`, même en cas d'échec (en UTF-
   - sous Claude, `(CLAUDE_CONFIG_DIR ou ~/.claude)/projects/<worktree encodé>` ;
   - sous Vibe, `(VIBE_HOME ou ~/.vibe)/logs/session/unified`.
 
-Les sorties du harnais vont dans `<rapport>.stdout.txt` et `<rapport>.stderr.txt`. Pour `second-avis` et `lookup`, si le harnais sorti en 0 n'a pas écrit le rapport, le script y recopie sa sortie standard non vide. Le script n'écrit rien d'autre, et tout reste dans le dossier du rapport, qui est créé s'il manque.
+Les sorties du harnais vont dans `<rapport>.stdout.txt` et `<rapport>.stderr.txt`. Pour `second-avis` et `lookup`, si le harnais sorti en 0 n'a pas écrit le rapport, le script y recopie sa sortie standard non vide. Sous Claude, c'est le dernier message de `claude -p` (sortie texte) ; sous Vibe 3.2.3, la sortie standard de `vibe -p` est le message final de l'agent (constaté le 2026-12-21 sur un second avis réel). Une sortie qui n'est pas le rapport (un résumé qui renvoie à un autre fichier) serait recopiée telle quelle : la consigne d'un rôle en lecture seule demande donc de rendre le rapport en réponse finale. Le script n'écrit rien d'autre, et tout reste dans le dossier du rapport, qui est créé s'il manque.
 
 ## Délai
 

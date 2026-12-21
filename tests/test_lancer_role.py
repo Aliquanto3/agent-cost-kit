@@ -283,6 +283,21 @@ def test_lecture_seule_garde_le_rapport_du_harnais(env, monkeypatch):
     assert (env["sortie"] / "rapport.md").read_text(encoding="utf-8") == "# Rapport\nok\n"
 
 
+def test_lecture_seule_delai_pas_de_recopie(env, monkeypatch):
+    monkeypatch.setenv("FAUX_ACTIONS", "sortie,dort")
+    code, appel = lancer(env, role="second-avis", **{"--time-limit": "2"})
+    assert (code, appel["incidents"]) == (124, ["delai", "rapport_vide"])
+    assert not (env["sortie"] / "rapport.md").exists()
+
+
+def test_lecture_seule_recopie_sous_le_worktree_code_0(env, monkeypatch):
+    rapport = env["wt"] / "_revue" / "rapport.md"
+    monkeypatch.setenv("FAUX_ACTIONS", "sortie")
+    code, appel = lancer(env, role="second-avis", rapport=rapport)
+    assert (code, appel["incidents"]) == (0, [])
+    assert rapport.read_bytes() == b"constat\n"
+
+
 def test_second_avis_rapport_sous_le_worktree_code_0(env, monkeypatch):
     rapport = env["wt"] / "_revue" / "rapport.md"
     monkeypatch.setenv("FAUX_RAPPORT", str(rapport))
