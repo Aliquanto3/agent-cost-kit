@@ -195,6 +195,34 @@ def test_fusion_somme_deux_machines(racine, tmp_path, capsys):
     assert '"machines":["pc1","pc2"]' in html.replace(" ", "")
 
 
+def test_fusion_dossier_ignore_le_consolide(racine, tmp_path):
+    """Un dossier donne ses ``<mois>-*.json`` ; le ``-consolide.json`` d'un run précédent est écarté."""
+    racine_, depot_a, depot_b = racine
+    synchro = tmp_path / "synchro"
+    for machine, depot in (("pc1", depot_a), ("pc2", depot_b)):
+        bt.commande_collecte(Namespace(mois="2026-10", dossier=depot, racine=racine_, machine=machine, out=synchro, mix=mc.MIX_DEFAUT, methode=mc.METHODE_DEFAUT))
+    (synchro / "2026-10-consolide.json").write_text("pas du json", encoding="utf-8")
+    assert [c.name for c in bt.developper_fusion([str(synchro)])] == ["2026-10-pc1.json", "2026-10-pc2.json"]
+    sortie = tmp_path / "fusion"
+    assert bt.commande_fusion(Namespace(fusionner=[str(synchro)], out=sortie, mois=None)) == 0
+    consolide = json.loads((sortie / "2026-10-consolide.json").read_text(encoding="utf-8"))
+    assert consolide["machines"] == ["pc1", "pc2"]
+
+
+def test_fusion_dossier_plusieurs_mois(tmp_path, capsys):
+    """Deux mois sans --mois : code 2 et mois listés ; avec --mois, seul ce mois est retenu."""
+    for nom in ("2026-11-pc1.json", "2026-12-pc1.json", "2026-12-pc2.json", "2026-12-consolide.json", "notes.json"):
+        (tmp_path / nom).write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit) as erreur:
+        bt.developper_fusion([str(tmp_path)])
+    assert erreur.value.code == 2
+    assert "2026-11, 2026-12" in capsys.readouterr().err
+    assert [c.name for c in bt.developper_fusion([str(tmp_path)], "2026-12")] == ["2026-12-pc1.json", "2026-12-pc2.json"]
+    with pytest.raises(SystemExit) as erreur:
+        bt.developper_fusion([str(tmp_path)], "2027-01")
+    assert erreur.value.code == 2
+
+
 def test_fusion_dedoublonne_une_session_commune(racine, tmp_path, capsys):
     """Deux PC ayant collecté le même dossier synchronisé : la session commune n'est comptée qu'une fois."""
     racine_, depot_a, _ = racine

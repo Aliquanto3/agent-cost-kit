@@ -96,3 +96,13 @@ def test_fusionner_refuse_les_options_de_collecte(tmp_path):
         assert res.returncode == 2, (options, res.stderr)
         assert "option(s) de collecte refusée(s)" in res.stderr and options[0] in res.stderr
     assert not list(tmp_path.iterdir())
+
+
+def test_fusionner_dossier_plusieurs_mois_code_2(tmp_path):
+    """Un dossier à deux mois sans --mois : code 2, avec les mois trouvés."""
+    for nom in ("2026-11-pc1.json", "2026-12-pc1.json"):
+        (tmp_path / nom).write_text("{}", encoding="utf-8")
+    script = RACINE / "scripts" / "bilan_tokens.py"
+    res = subprocess.run([sys.executable, str(script), "--fusionner", str(tmp_path), "--out", str(tmp_path / "o")],
+                         capture_output=True, text=True, encoding="utf-8", check=False)
+    assert res.returncode == 2 and "2026-11, 2026-12" in res.stderr
