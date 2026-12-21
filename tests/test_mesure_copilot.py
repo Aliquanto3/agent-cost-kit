@@ -302,3 +302,13 @@ def test_fusion_somme_les_credits_aiu(tmp_path):
 def test_dossier_absent_arrete(tmp_path, capsys):
     assert bt.commande_collecte(options(tmp_path, copilot=str(tmp_path / "rien"))) == 1
     assert "Aucun dossier de sessions Copilot" in capsys.readouterr().err
+
+
+def test_dossier_absent_avec_autre_source_ecarte_copilot(tmp_path, capsys):
+    # Revue 3.6 : Copilot absent n'arrête plus le bilan quand une autre source est demandée (règle d'OpenCode).
+    o = options(tmp_path, copilot=str(tmp_path / "rien"), codex=str(CODEX))
+    assert bt.commande_collecte(o) == 0
+    err = capsys.readouterr().err
+    assert "Aucun dossier de sessions Copilot" in err and "écartée(s)" in err
+    bilan = bilan_json(o.out)
+    assert bilan["sources"] == ["codex"] and "copilot" not in bilan

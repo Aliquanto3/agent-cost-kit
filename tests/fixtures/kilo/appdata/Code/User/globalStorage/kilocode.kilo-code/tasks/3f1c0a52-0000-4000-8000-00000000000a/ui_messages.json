@@ -1,0 +1,32 @@
+[
+ {
+  "ts": 1796115600000,
+  "type": "say",
+  "say": "api_req_started",
+  "text": "{\"tokensIn\": 1000, \"tokensOut\": 200, \"cacheReads\": 600, \"cacheWrites\": 100, \"cost\": 0.0123, \"modelInfo\": {\"modelId\": \"anthropic/claude-sonnet-4.6\"}}"
+ },
+ {
+  "ts": 1796119200000,
+  "type": "say",
+  "say": "api_req_started",
+  "text": "{\"tokensIn\": 2000, \"tokensOut\": 500, \"cacheReads\": 0, \"cacheWrites\": 0, \"cost\": 0, \"modelInfo\": {\"modelId\": \"anthropic/claude-sonnet-4.6\"}}"
+ },
+ {
+  "ts": 1796122800000,
+  "type": "say",
+  "say": "api_req_started",
+  "text": ""
+ },
+ {
+  "ts": 1796126400000,
+  "type": "say",
+  "say": "api_req_started",
+  "text": "{\"tokensIn\": 5, \"tokensOut\": 5, \"cost\": 0, \"modelInfo\": {\"modelId\": \"anthropic/claude-sonnet-4.6\"}}",
+  "partial": true
+ },
+ {
+  "ts": 1796130000000,
+  "type": "say",
+  "say": "completion_result"
+ }
+]

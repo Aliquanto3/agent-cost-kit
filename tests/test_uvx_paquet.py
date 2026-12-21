@@ -26,7 +26,7 @@ UV = shutil.which("uv")
 sans_uv = pytest.mark.skipif(UV is None, reason="uv absent")
 
 DONNEES = ("tarifs.json", "tarifs-openai.json", "impact-opencode.json")  # source unique : plugins/couts-session/donnees/
-MODULES = {"mesurer_couts.py", "mesure_codex.py", "mesure_copilot.py", "mesure_opencode.py", "stats_kit.py", "retention.py", *DONNEES}
+MODULES = {"mesurer_couts.py", "mesure_codex.py", "mesure_copilot.py", "mesure_kilo.py", "mesure_opencode.py", "stats_kit.py", "retention.py", *DONNEES}
 
 
 def _version_pyproject(texte: str) -> str:

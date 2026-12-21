@@ -346,6 +346,34 @@ Critères :
 - Étant donné un `APPDATA` de fixture avec des dossiers `Code` et `Cursor`, alors les deux sont lus, et l'en-tête `kilo` liste les forks trouvés.
 - Étant donné un bilan sans `--kilo`, alors les sorties sont identiques à l'octet.
 
+### Réalisation — story 3.6
+
+- Première étape : aucun dossier `kilocode.kilo-code` sous `%APPDATA%\<fork>\User\globalStorage` (seul `Code` existe, sans l'extension), ni sous `~/.vscode-server*`, ni dans `~/.vscode/extensions`. Le format de `ui_messages.json` reste « lu chez splitrail et ccusage, non observé » (docstring, `docs/bilan-tokens.md`) ; `tokensIn` hors cache est une hypothèse. Les fixtures (`tests/fixtures/kilo/appdata/{Code,Cursor}`) sont écrites à la main.
+- Kilo CLI : `~/.local/share/kilo/kilo.db` existe mais `--opencode` ne la lit pas (table `session_v2` absente, schéma d'une autre version) ; elle ne contient d'ailleurs aucune session ni message (compteurs de `session` et `message` à 0). Hors lot.
+- Anomalies : `texte_vide`, `texte_illisible`, `partiel`, `compteurs_nuls`, `usage_missing`, `modele_absent`, `valeur_invalide`, `horodatage_invalide`, `fichier_illisible`. Préfixe de fournisseur du `modelId` (`anthropic/`) retiré avant normalisation. Un coût rapporté est réparti entre les postes selon les proportions du recalcul API (tout au poste `sortie` sans tarif).
+- Branchement identique à Copilot : module embarqué (`pyproject` x2, `MODULES`, `REVIEW.md` §1, `generer_cibles`, `test_generer_cibles_vibe` : Antigravity 38 fichiers), `SOURCES_BLOCS` et `SOURCES_PAGE` de `mesure_codex.py`, fusion de l'en-tête `kilo` (forks réunis).
+
+## Revue — story 3.6
+
+### Passe 1 (2026-12-21, SHA revu fef62b0, CI absente : branche non poussée, ruff et tests ciblés en local)
+
+La branche a été rebasée sur `origin/master` 3b325e8, qui contient 3.5 et 3.2. Le rebase s'est fait sans conflit et a gardé le commit de la story : a955ff3 devient fef62b0. Entre la base d'origine et `origin/master`, rien n'a changé dans `scripts/` ni dans `skills/bilan-tokens`. Pour vérifier la sortie à l'octet, j'ai lancé le code d'`origin/master` (`git archive`) et celui de la branche sur `tests/fixtures/codex`, sans `--kilo`. Le JSON et les pages fr et en sont identiques une fois `genere_le` retiré, et la console aussi.
+
+Constats :
+- Important · medium · second avis n° 1 · corrigé : `--kilo` sans valeur, sur un poste sans Kilo Code, arrêtait le bilan (code 1) avant toute écriture, même quand Claude Code ou `--codex` étaient demandés. `--copilot` réagissait de la même façon à un dossier absent. Correctif : un Copilot ou un Kilo absent produit un avertissement sur stderr et la source est écartée. Le code 1 ne sort que si aucune autre source n'est demandée, comme pour une base OpenCode illisible. Copilot suit désormais cette règle, ce qui sort un peu du périmètre des fichiers prévus. Une phrase a été ajoutée dans `docs/bilan-tokens.md`, avec les tests `test_kilo_sans_valeur_rien_trouve_n_arrete_pas_les_autres_sources` (HOME, USERPROFILE et APPDATA vides : seul → 1, avec Codex → 0, `sources` `["codex"]`) et `test_dossier_absent_avec_autre_source_ecarte_copilot`. J'ai vérifié sur le poste : `bilan_tokens.py --kilo` produit un bilan Claude Code avec l'avertissement, code 0.
+- Important · medium (le second avis le classait low) · second avis n° 2 · corrigé : un appel avec un coût rapporté mais sans tarif prenait `cout_sans_cache` égal au coût rapporté. Or ce champ se compare au coût de l'input seul (gabarit, paragraphe « Ce que le cache rapporte »). Comme tout le coût va au poste `sortie`, la page présentait la totalité du coût rapporté comme une économie due au cache. Le cas est courant avec Kilo, qui sert souvent des modèles sans tarif public (Gemini, DeepSeek…). Correctif : `cout_sans_cache` vaut 0 dans ce cas, comme `_parts_retenues` d'OpenCode quand le recalcul est nul. Assertion ajoutée (`inconnu` : 0.0).
+- Nit · low · second avis n° 3 · rejeté : Pyright signale un faux positif à la décomposition de `calculs` dans `par_modele`. Les `None` n'y arrivent jamais, puisque la boucle ne s'exécute que si `sans_cout` vaut 0. ruff est vert.
+- Écarts déclarés, jugés acceptables :
+  - le format est donné comme « lu chez splitrail et ccusage, non observé », et la docstring comme la doc le disent ;
+  - `kilo.db` reste hors lot : il manque `session_v2` et la base est vide ;
+  - le branchement suit celui de Copilot (Antigravity 38 fichiers, `--verifier` vert) ;
+  - le préfixe du fournisseur est retiré du nom de modèle ;
+  - le coût rapporté est réparti selon les proportions du recalcul, comme pour OpenCode ;
+  - `forks` vaut `["dossier"]` quand le dossier est donné explicitement ;
+  - le test « à l'octet » compare deux exécutions du nouveau code, mais la preuve contre `origin/master` a été refaite en revue (voir plus haut).
+- Reporté : confronter le format à un vrai `ui_messages.json`, notamment l'hypothèse que `tokensIn` est hors cache, dès qu'un poste aura l'extension.
+- Complexité : 0 constat. Chaque fichier est lu en une passe, les doublons sont écartés par un ensemble et le tri est en O(n log n).
+
 ## Story 3.7 — Export OTLP des mesures (`scripts/export_otlp.py`)
 
 Fiche courte (taille M, **à risque** : des données sortent du poste). Spec relue avant le code, revue Opus. Fichiers : `scripts/export_otlp.py` (nouveau, bibliothèque standard), `tests/test_export_otlp.py`, `docs/mesurer-couts.md` (section), `REVIEW.md` (invariant : aucun envoi sans destination explicite).
