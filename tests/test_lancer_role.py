@@ -403,8 +403,12 @@ def test_commande_vibe(env, monkeypatch):
 
 @pytest.mark.parametrize("toml", ['agent_type = "subagent"\nenabled_tools = ["bash"]\n',  # sans active_model
                                   'active_model = "x\n[[[',  # TOML invalide
-                                  b"active_model = \"\xff\xfe\"\n"])  # pas de l'UTF-8
+                                  b"active_model = \"\xff\xfe\"\n",  # pas de l'UTF-8
+                                  'active_model = "m"\ninstructions = 3\n',  # mal typé (tomllib seulement)
+                                  'active_model = "m"\nenabled_tools = "bash"\n'])
 def test_vibe_toml_de_role_invalide_code_64(env, monkeypatch, toml):
+    if lr.tomllib is None and isinstance(toml, str) and toml.startswith("active_model = \"m\""):
+        pytest.skip("types vérifiés seulement avec tomllib (Python 3.11+)")
     agents = env["tmp"] / "vibe-home" / "agents"
     agents.mkdir(parents=True)
     chemin = agents / "dev-story.toml"
@@ -500,3 +504,21 @@ def test_source_sans_commande_interdite():
                 assert mot not in valeur, f"{mot!r} dans {noeud.value[:60]!r} (ligne {noeud.lineno})"
         if isinstance(noeud, ast.keyword) and noeud.arg == "shell":
             pytest.fail(f"shell= ligne {noeud.value.lineno}")
+
+
+def test_empreinte_par_blocs_sans_suivre_ni_bloquer(tmp_path):
+    import hashlib
+    gros = tmp_path / "gros.bin"
+    gros.write_bytes(b"a" * (3 << 20) + b"fin")  # plus de deux blocs
+    assert lr.empreinte(gros) == hashlib.sha256(gros.read_bytes()).hexdigest()
+    assert lr.empreinte(tmp_path) is None  # dossier : pas de lecture
+    assert lr.empreinte(tmp_path / "absent") is None
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(tmp_path / "tube")
+        assert lr.empreinte(tmp_path / "tube") is None  # pas d'ouverture bloquante
+    lien = tmp_path / "lien"
+    try:
+        lien.symlink_to(gros)
+    except OSError:
+        return  # liens symboliques non permis (Windows sans mode développeur)
+    assert lr.empreinte(lien) == hashlib.sha256(os.fsencode(os.readlink(lien))).hexdigest()

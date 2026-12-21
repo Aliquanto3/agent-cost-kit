@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -99,18 +100,32 @@ def git(args: list[str], cwd: Path) -> tuple[int, str]:
 
 
 def empreinte(chemin: Path) -> str | None:
-    """SHA-256 du contenu d'un fichier, None s'il est absent ou illisible."""
+    """SHA-256 du contenu d'un fichier, lu par blocs ; None s'il est absent, illisible ou non régulier.
+
+    Un lien symbolique est haché sur sa cible (comme Git), sans la suivre : un lien vers /dev/zero
+    ou vers un dossier ne bloque pas le script."""
     try:
-        return hashlib.sha256(chemin.read_bytes()).hexdigest()
+        st = os.lstat(chemin)
+        h = hashlib.sha256()
+        if stat.S_ISLNK(st.st_mode):
+            h.update(os.fsencode(os.readlink(chemin)))
+        elif stat.S_ISREG(st.st_mode):
+            with open(chemin, "rb") as f:
+                for bloc in iter(lambda: f.read(1 << 20), b""):
+                    h.update(bloc)
+        else:
+            return None
+        return h.hexdigest()
     except OSError:
         return None
 
 
-def statut(top: Path, exclus: set[str]) -> list[str]:
+def statut(top: Path, exclus: set[str], contenu: bool = True) -> list[str]:
     """Entrées de `git status --porcelain -z`, fichiers non suivis compris, hors fichiers du script.
 
     Chaque entrée porte l'empreinte du contenu du fichier : réécrire un fichier déjà modifié ou
-    déjà non suivi change donc le statut, même si sa ligne porcelain reste la même."""
+    déjà non suivi change donc le statut, même si sa ligne porcelain reste la même. Sans `contenu`
+    (rôles qui commitent), pas d'empreinte : seule la propreté de l'arbre est notée."""
     _, sortie = git(["status", "--porcelain", "-z", "--untracked-files=all"], top)
     jetons = sortie.split("\0")
     entrees, i = [], 0
@@ -122,7 +137,7 @@ def statut(top: Path, exclus: set[str]) -> list[str]:
         if "R" in j[:2] or "C" in j[:2]:
             i += 1  # chemin d'origine du renommage
         if j[3:] not in exclus:
-            entrees.append(f"{j}\0{empreinte(top / j[3:])}")
+            entrees.append(f"{j}\0{empreinte(top / j[3:])}" if contenu else j)
     return sorted(entrees)
 
 
@@ -307,9 +322,12 @@ def commande_vibe(a, sid: str, consigne: Path, instructions: Path) -> tuple[list
         alias = role.get("active_model")
         if not a.modele and not (isinstance(alias, str) and alias):
             raise ErreurUsage(f"TOML du rôle {a.role} sans active_model ({chemin}) et --modele absent")
-        instructions.write_text(role.get("instructions") or "", encoding="utf-8")
+        consignes, outils = role.get("instructions") or "", role.get("enabled_tools") or []
+        if not isinstance(consignes, str) or not (isinstance(outils, list) and all(isinstance(o, str) for o in outils)):
+            raise ErreurUsage(f"TOML du rôle {a.role} invalide ({chemin}) : instructions ou enabled_tools mal typés")
+        instructions.write_text(consignes, encoding="utf-8")
         args += ["--system-prompt-file", str(instructions)]
-        for outil in role.get("enabled_tools") or []:
+        for outil in outils:
             args += ["--enabled-tools", outil]
         args += ["--model", a.modele or alias]
     if a.effort:
@@ -498,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     exclus = relatifs(top, [rapport, chemin_appel, out, err, instructions,
                             chemin_appel.with_name(chemin_appel.name + ".tmp")])
     _, head_avant = git(["rev-parse", "HEAD"], top)
-    avant = statut(top, exclus)
+    avant = statut(top, exclus, contenu=a.role in ROLES_LECTURE)
     m["arbre_sale"] = bool(avant)
     m["sessions"] = [{"id": sid, "chemin": None}]
 
