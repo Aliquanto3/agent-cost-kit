@@ -31,7 +31,13 @@ export function famille(modele: string): string | undefined {
   return Object.keys(PRIX.familles).find(nom => modele.includes(nom))
 }
 
-type Tarif = { entree: number; sortie: number; lecture: number; ecriture_cache?: { '5m': number; '1h': number } }
+type Tarif = {
+  entree: number
+  sortie: number
+  lecture: number
+  ecriture_cache?: { '5m': number; '1h': number }
+  long_contexte?: { seuil_tokens: number; facteur: number }
+}
 
 /** `cle` préfixe `modele` sans couper un numéro : claude-opus-4-5 couvre claude-opus-4-5[1m], pas claude-opus-4-50. */
 export function prefixe(modele: string, cle: string): boolean {
@@ -179,4 +185,43 @@ export function carbone(f: Fourchette): string {
 /** claude-sonnet-5-5-20261001[1m] -> sonnet-5-5 */
 export function nomCourt(modele: string): string {
   return modele.replace(/^claude-/, '').replace(/\[.*\]$/, '').replace(/-\d{8}$/, '')
+}
+
+/** Durée de vie du cache de la session principale : 5 min (défaut) ou 1 h. */
+export type Ttl = '5m' | '1h'
+
+/** Le cache de la session principale : départ = dernier `turn.complete` principal ; `suppose` : durée non lue. */
+export type CacheEtat = { depart: number; ttl: Ttl; suppose: boolean; modele: string }
+
+export const TTL_MS: Record<Ttl, number> = { '5m': 5 * 60_000, '1h': 60 * 60_000 }
+/** Un cache expiré se montre « froid » pendant ce délai, puis plus rien jusqu'au tour suivant. */
+export const FROID_MS = 30 * 60_000
+/** Au niveau 0, le compte à rebours n'apparaît que sous ce reste. */
+export const SEUIL_CACHE_MS: Record<Ttl, number> = { '5m': 2 * 60_000, '1h': 10 * 60_000 }
+
+/** Où en est le cache à `instant` : reste (ms, > 0 vivant), ou froid ; `undefined` s'il n'y a plus rien à montrer. */
+export function compteCache(c: CacheEtat | undefined, instant: number): { froid: boolean; resteMs: number } | undefined {
+  // Heure antérieure au départ (horloge en repli) : rien à dire plutôt qu'un reste plus long que la durée de vie.
+  if (!c || instant < c.depart) return undefined
+  const reste = c.depart + TTL_MS[c.ttl] - instant
+  if (reste > 0) return { froid: false, resteMs: reste }
+  return -reste < FROID_MS ? { froid: true, resteMs: 0 } : undefined
+}
+
+/** `N min` (minute supérieure) ou `< 1 min` sous 60 s. */
+export function minutesCache(resteMs: number): string {
+  return resteMs < 60_000 ? '< 1 min' : `${Math.ceil(resteMs / 60_000)} min`
+}
+
+/**
+ * Surcoût (dollars) d'une relance après expiration : contexte × (prix d'écriture du TTL − prix de lecture). Hors tarif : `undefined`.
+ * Une seule requête, de prompt connu : le palier long contexte (`long_contexte`, Haiku 5.5 au-delà de 100 000 tokens)
+ * s'applique, comme dans mesurer_couts.py. `inference_geo` reste hors calcul (absent de l'usage du mod, voir `cout`).
+ */
+export function surcoutCache(modele: string, tokensContexte: number | undefined, ttl: Ttl): number | undefined {
+  const f = tarif(modele)
+  if (!f || tokensContexte === undefined || !Number.isFinite(tokensContexte)) return undefined
+  const ecriture = f.ecriture_cache ?? PRIX.ecriture_cache
+  const facteur = f.long_contexte && tokensContexte > f.long_contexte.seuil_tokens ? f.long_contexte.facteur : 1
+  return (tokensContexte * (ecriture[ttl] * f.entree - f.lecture) * facteur) / 1e6
 }

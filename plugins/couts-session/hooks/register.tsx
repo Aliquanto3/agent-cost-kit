@@ -1,10 +1,11 @@
 import type { EngineInterface, Register, Timer, TurnUsage } from 'claude-code'
 
 import type { Compteurs, Cumul, Niveau } from '../types'
-import { additionner, VIDE } from './calcul'
-import { analyser, fusionner, idSousAgent, nombre, nomDossierProjet, retrancher } from './historique'
+import { additionner, compteCache, VIDE } from './calcul'
+import type { CacheEtat, Ttl } from './calcul'
+import { analyser, fusionner, idSousAgent, nombre, nomDossierProjet, retrancher, ttlCache } from './historique'
 import type { Historique, ParModele } from './historique'
-import { colonnes, corps, lireLimites, tete, vigilance } from './rendu'
+import { cacheNiveau0, colonnes, corps, lireLimites, tete, vigilance } from './rendu'
 import type { Contexte } from './rendu'
 
 /**
@@ -253,6 +254,68 @@ function arreter(): void {
   minuteur?.cancel()
   minuteur = undefined
 }
+
+/**
+ * Cache de la session principale (état hors rendu, REVIEW §4) : départ = dernier `turn.complete` sans
+ * `agentId`. `ttlConnu` : dernière durée lue dans la transcription et heure de la dernière lecture
+ * (au plus une lecture par `LECTURE_TTL_MS`), pour la session `sessionId`. Jamais de requête de maintien.
+ */
+let cache: (CacheEtat & { sessionId: string }) | undefined
+let ttlConnu: { sessionId: string; ttl?: Ttl; lecture: number; relue?: boolean } | undefined
+const LECTURE_TTL_MS = 5 * 60_000
+
+/**
+ * Un compte à rebours est à montrer (cache vivant, ou froid depuis moins de 30 min) : le minuteur doit tourner.
+ * Une heure lue avant un tour principal arrivé entre-temps (antérieure au départ) compte comme le départ :
+ * le compte qui vient d'être relancé est vivant, le minuteur ne s'arrête pas sur une valeur périmée.
+ */
+const compteVisible = (instant: number, id?: string) =>
+  !!cache && (id === undefined || cache.sessionId === id) && compteCache(cache, Math.max(instant, cache.depart)) !== undefined
+
+/** Durée de vie lue dans la transcription principale (erreur, fichier absent ou de plus de 4 Mio : `undefined`). */
+async function lireTtl($: EngineInterface, id: string): Promise<Ttl | undefined> {
+  try {
+    const dossier = await dossierTranscriptions($, id)
+    if (!dossier) return undefined
+    const texte = await $.fs.read(`${dossier}/${id}.jsonl`)
+    return typeof texte === 'string' ? ttlCache(texte) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Fin d'un tour de la session principale : nouveau départ, durée relue au plus toutes les 5 min, minuteur lancé. */
+async function suivreCache($: EngineInterface, sessionId: string, modele: string): Promise<void> {
+  const instant = await $.clock.now()
+  if (ttlConnu?.sessionId !== sessionId) ttlConnu = { sessionId, lecture: -Infinity }
+  const connu = ttlConnu
+  if (instant - connu.lecture >= LECTURE_TTL_MS) {
+    connu.lecture = instant
+    connu.relue = false
+    const lu = await lireTtl($, sessionId)
+    if (lu) connu.ttl = lu
+  }
+  // Modèle absent : chaîne vide (pas de tarif, pas de montant), jamais d'erreur au rendu.
+  cache = { sessionId, depart: instant, ttl: connu.ttl ?? '5m', suppose: connu.ttl === undefined, modele: typeof modele === 'string' ? modele : '' }
+  maintenant = instant
+  demarrer($)
+}
+/**
+ * Durée supposée : la dernière réponse n'était peut-être pas encore écrite dans la transcription au
+ * `turn.complete`. Une seule relecture, au battement suivant, par lecture faite après un tour (au plus
+ * deux lectures par 5 min). Un tour principal arrivé pendant la lecture garde son propre état.
+ */
+async function relireTtl($: EngineInterface, id: string): Promise<void> {
+  const c = cache
+  const connu = ttlConnu
+  if (!c || !c.suppose || c.sessionId !== id || connu?.sessionId !== id || connu.relue !== false) return
+  connu.relue = true
+  const lu = await lireTtl($, id)
+  if (!lu || ttlConnu !== connu) return
+  if (connu.ttl === undefined) connu.ttl = lu
+  if (cache === c) cache = { ...c, ttl: lu, suppose: false }
+}
+
 function demarrer($: EngineInterface): void {
   if (!minuteur) minuteur = $.clock.every(PERIODE_MS, () => void battre($))
 }
@@ -266,8 +329,18 @@ async function battre($: EngineInterface): Promise<void> {
   await sansEchec($, async () => {
     const id = await $.session.id()
     const ids = cumul && cumul.sessionId === id ? Object.keys(cumul.enCours ?? {}) : []
-    if (ids.length === 0) return arreter()
-    const [liste, instant] = await Promise.all([$.agent.list(), $.clock.now()])
+    const [liste, instant] = await Promise.all([ids.length > 0 ? $.agent.list() : Promise.resolve([]), $.clock.now()])
+    await relireTtl($, id)
+    if (ids.length === 0 && !compteVisible(instant, id)) {
+      // Fin du compte (froid depuis 30 min) : un dernier rendu l'efface, puis le minuteur s'arrête.
+      if (cache) {
+        cache = undefined
+        await $.ui.invalidate('ui.render')
+      }
+      // Un tour principal pendant l'attente a relancé le compte : le minuteur continue.
+      if (!compteVisible(instant, id)) arreter()
+      return
+    }
     const statuts = new Map(liste.map(a => [a.id, a.status]))
     const finis = ids.filter(i => {
       const statut = statuts.get(i)
@@ -277,7 +350,8 @@ async function battre($: EngineInterface): Promise<void> {
     if (finis.length > 0) retirer(finis)
     maintenant = instant
     await $.ui.invalidate('ui.render')
-    if (Object.keys(cumul?.enCours ?? {}).length === 0) arreter()
+    // Relu après l'attente : un tour principal arrivé pendant `invalidate` a pu relancer le compte.
+    if (Object.keys(cumul?.enCours ?? {}).length === 0 && !compteVisible(instant, id)) arreter()
   })
 }
 
@@ -286,7 +360,7 @@ function retirer(ids: string[]): void {
   const reste = { ...cumul.enCours }
   for (const i of ids) delete reste[i]
   cumul = { ...cumul, enCours: reste }
-  if (Object.keys(reste).length === 0) arreter()
+  if (Object.keys(reste).length === 0 && !compteVisible(maintenant)) arreter()
 }
 
 /** Marque un sous-agent en cours (sans toucher à un début déjà noté) et lance le minuteur. */
@@ -387,6 +461,8 @@ export const register: Register = on => {
       await sansEchec($, async () => {
         const courant = await synchroniser($)
         const { agentId } = e
+        // Seule la session principale relance le compte du cache : un tour de sous-agent n'y touche pas.
+        if (!agentId) await sansEchec($, () => suivreCache($, courant.sessionId, usage.model))
         let agent: { type: string; description: string } | undefined
         if (agentId && !courant.agents[agentId]) {
           const connu = (await $.agent.list()).find(a => a.id === agentId)
@@ -422,6 +498,8 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.reason === 'clear' || e.reason === 'resume') {
       sessionNeeDuMod = true
+      cache = undefined
+      ttlConnu = undefined
       if (cumul && cumul.sessionId === e.sessionId) {
         cumul = null
         await sansEchec($, async () => {
@@ -465,6 +543,7 @@ export const register: Register = on => {
       // repli ci-dessus
     }
     const limites = lireLimites(usage?.rateLimits ?? [])
+    const cacheAffiche = cache && cache.sessionId === id ? cache : undefined
     if (usage && niveau > 0) {
       coutMoteur = usage.cost?.usd
       const b = usage.context.breakdown
@@ -479,8 +558,8 @@ export const register: Register = on => {
         }
       }
     }
-    const ligneTete = tete(cumulAffiche, niveau < 2 ? '▸' : '▾', largeur - place, ctxTokens, niveau === 0 ? vigilance(limites) : '')
-    const lignes = corps({ cumul: cumulAffiche, niveau, largeur, lignesMax: e.props.maxRows, coutMoteur, limites, instant, contexte, maintenant })
+    const ligneTete = tete(cumulAffiche, niveau < 2 ? '▸' : '▾', largeur - place, ctxTokens, niveau === 0 ? [vigilance(limites), cacheNiveau0(cacheAffiche, instant)].filter(Boolean).join(' · ') : '')
+    const lignes = corps({ cumul: cumulAffiche, niveau, largeur, lignesMax: e.props.maxRows, coutMoteur, limites, instant, cache: cacheAffiche, tokensContexte: ctxTokens, contexte, maintenant })
     return (
       <Box flexDirection="column">
         <Box flexDirection="row">

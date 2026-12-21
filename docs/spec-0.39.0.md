@@ -225,6 +225,28 @@ Critères :
 - Étant donné une transcription principale dont la dernière réponse porte `ephemeral_1h_input_tokens > 0` (fixture `tmp_path`), alors la durée de vie lue est 1 h ; sans transcription lisible, 5 min « supposé ».
 - Validation et tests du mod sous 2.1.280 et 2.1.341.
 
+## Revue — story 3.4
+
+### Passe 1 (2026-12-21, SHA revu c38c5e9, CI absente)
+
+La branche `feat/0.39.0-cache-principal` n'a pas été poussée (consigne), donc pas de run de branche. Rebase sur `origin/master` 2959079 (3.5 fusionnée), sans conflit : 7df35ca devient c38c5e9, et le seul commit de la story est conservé. Les étapes de `plugins.yml` ont été rejouées en local sous 2.1.280, 2.1.341 et 2.1.353 : `validate --strict` vert, 96 tests verts avant les correctifs, 100 après. Les trois nouveaux tests du minuteur, du modèle absent et de la durée supposée échouent sans le correctif de `register.tsx`. Correctifs : ec102b8.
+
+- Important · low · second avis n° 1 · corrigé · `battre` lisait `visible` avant `await $.ui.invalidate`. Si un tour principal finissait pendant l'attente, il relançait le compte, puis l'arrêt sur la valeur périmée tuait le minuteur. Ce cas suppose un sous-agent en cours ; sans sous-agent, la branche de fin appelait aussi `arreter()` après son `invalidate`. Désormais, l'arrêt se décide après l'attente (`compteVisible(instant, id)`), et une heure antérieure au départ compte comme le départ. Cela couvre aussi `retirer`, qui juge sur un `maintenant` posé par un battement plus ancien. Un test qui provoquait le tour pendant `invalidate` ne discriminait pas : le banc de test sérialise les événements. Il a été retiré, et la preuve tient à la relecture du code.
+- Important · low · second avis n° 2 · corrigé · si la réponse n'était pas encore écrite dans la transcription au `turn.complete`, la durée restait « 5 min supposé » pendant 5 min. Un cache d'1 h s'affichait alors `❄ cache froid` au niveau 0, sans la mention « supposé ». Une durée supposée est maintenant relue une fois au battement suivant (`relireTtl`), soit au plus deux lectures par 5 min. Un tour principal arrivé pendant la lecture garde son état. Deux tests : la relecture donne 1 h, et une durée introuvable n'est relue qu'une fois. **Reporté** : vérifier sur une vraie session si la ligne de la réponse est écrite avant `turn.complete` (aucune session lancée, appel payant).
+- Nit · low · second avis n° 3 · corrigé en partie · le constat tient pour le palier long contexte, pas pour la raison donnée : `cout()` n'applique ni ce palier ni `inference_geo`, et le dit. Le surcoût porte sur une requête dont le prompt est connu. `surcoutCache` applique donc `long_contexte` (Haiku 5.5, × 5 au-delà de 100 000 tokens, `>` comme `mesurer_couts.py`), avec un test en dur. `inference_geo` reste rejeté : le champ est absent de l'usage du mod.
+- Important · low · second avis n° 4 · corrigé · un `turn.complete` principal sans `usage.model` levait au rendu (`prefixe` → `startsWith`), et toute la bande tombait. Le modèle est maintenant ramené à `''` (pas de tarif, pas de montant). Un test couvre ce cas.
+- Écarts déclarés, acceptés (Nit) :
+  - `ttlCache` dans `historique.ts` : la spec demande « le code de lecture de `historique.ts` » ;
+  - ❄ au rang du ⏱ au niveau 0 ;
+  - « supposé » aux niveaux 1-2 seulement : le niveau 0 reste court ;
+  - libellé « froid · la prochaine requête coûtera » ;
+  - dernier rendu à la fin du compte ;
+  - horloge antérieure au départ → rien au rendu.
+- Écart déclaré « départ fixé seulement par un `turn.complete` principal avec usage » · Nit · accepté et noté · un tour principal interrompu a pu rafraîchir le cache sans relancer le compte. L'affichage reste alors prudent : il annonce l'expiration trop tôt, jamais trop tard.
+- Nit · low · relecteur · noté · la lecture du TTL (jusqu'à 4 Mio) est attendue dans `turn.complete`, avant la mise à jour du cumul. Elle a lieu au plus deux fois par 5 min et reste enveloppée par `sansEchec`. Aucun correctif.
+- Pre-existing · low · relecteur · noté · `ajouter` range un usage sans modèle sous la clé `undefined`.
+- Complexité : 0 constat. `ttlCache` fait une passe linéaire de la transcription, au plus deux fois par 5 min. Aucune structure ne grossit à chaque battement.
+
 ## Story 3.5 — Lecteur Copilot CLI pour le bilan (`bilan_tokens.py --copilot`)
 
 Fiche courte (taille M). Après 3.3 (`bilan_tokens.py`, `SKILL.md`). Fichiers : `scripts/mesure_copilot.py` (nouveau, sur le modèle de `mesure_codex.py`), `scripts/bilan_tokens.py` (option et assemblage), `tests/test_mesure_copilot.py`, `tests/fixtures/copilot/`, `docs/bilan-tokens.md`, `skills/bilan-tokens/SKILL.md` (puis `generer_cibles.py`), `README.md` et `README.fr.md` (liste des harnais).
