@@ -32,7 +32,7 @@ Le résumé donne :
 
 La méthode : faites 3 à 5 stories avec votre méthode actuelle, installez le kit, refaites 3 à 5 stories, comparez.
 
-Les prix (octobre 2026, vérifiés sur la page de prix officielle) sont dans l'en-tête du script : Opus 5.5 à 4 / 20 $, Sonnet 5.5 à 2 / 10 $ avec une lecture du cache à 0,10 $, Haiku 5.5 à 0,10 / 0,50 $, et 5 fois plus au-delà de 100 k tokens de prompt.
+Les prix (vérifiés sur la page de prix officielle, 5.6 relevés le 2026-12-22) sont dans `plugins/couts-session/donnees/tarifs.json` : Opus 5.5 et 5.6 à 4 / 20 $, Sonnet 5.5 et 5.6 à 2 / 10 $ avec une lecture du cache à 0,10 $, Haiku 5.5 à 0,10 / 0,50 $, et 5 fois plus au-delà de 100 k tokens de prompt.
 
 Trois pièges du calcul, que le script corrige :
 - certaines transcriptions ne gardent que l'usage du début d'une réponse ; la sortie est alors réestimée à 2,2 caractères par token, valeur mesurée avec l'endpoint `count_tokens` ;
@@ -216,7 +216,7 @@ uv run --no-project python scripts/export_otlp.py mesures --endpoint https://col
 
 ## Quand de nouveaux modèles sortent
 
-Les choix de modèles du kit valent pour Opus, Sonnet et Haiku 5.5, aux prix d'octobre 2026. À chaque nouvelle génération ou changement de prix :
+Les choix de modèles du kit ont été mesurés sur Opus, Sonnet et Haiku 5.5, aux prix d'octobre 2026. Depuis Claude Code 2.1.354, les alias `opus` et `sonnet` des agents visent la 5.6, au même prix : pas encore rejoué sur les bancs. À chaque nouvelle génération ou changement de prix :
 1. mettez à jour les prix du script ;
 2. vérifiez que les réglages de Claude Code existent toujours ;
 3. rejouez les bancs de `bancs/README.md` sur vos stories : contre-revue par modèle, A contre kit, recherches, effort, caractères par token, cache.

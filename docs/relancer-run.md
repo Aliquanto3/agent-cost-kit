@@ -6,14 +6,14 @@
 
 - La nuit, personne ne tape `/clear` : la session d'orchestration grossit sans fin. Sur usine-migration-jira-demo, les 4 plus longues sont montées à 266, 414, 473 et 803 k sans aucune compaction ; une orchestration d'une traite a coûté 68 $ (866 k).
 - Test T16 (2026-11-04) : relancer à chaque story coûte +95 % à l'orchestrateur quand son contexte reste petit (43 k pour 4 stories) : chaque nouvelle session repaie l'écriture du cache de son préfixe (~20 k à 1 h).
-- Donc : relancer seulement au-delà d'un seuil (défaut 130 k tokens), sinon reprendre la même session (`--resume`, cache chaud). Seuil de rentabilité : une relance coûte environ 0,16 $ d'écriture du cache plus le brief et économise 0,20 $/Mtok (lecture du cache Opus 5.5) × contexte retiré × appels restants ; avec ~10 appels par story, il faut retirer au moins 80 à 100 k. Le socle qui reste après la reprise (contexte fixe, brief) n'est pas mesuré : T16 l'estime à ~50 k (seuil de 130 à 150 k), mais ses sessions reprises culminent à 27 à 29,5 k (seuil de 110 à 130 k). 130 k tient dans les deux fourchettes ; c'est une estimation, non mesurée au-delà de 43 k, pic maximal de T16 (T16, corrigé le 2026-12-20).
+- Donc : relancer seulement au-delà d'un seuil (défaut 130 k tokens), sinon reprendre la même session (`--resume`, cache chaud). Seuil de rentabilité : une relance coûte environ 0,16 $ d'écriture du cache plus le brief et économise 0,20 $/Mtok (lecture du cache Opus 5.5 et 5.6) × contexte retiré × appels restants ; avec ~10 appels par story, il faut retirer au moins 80 à 100 k. Le socle qui reste après la reprise (contexte fixe, brief) n'est pas mesuré : T16 l'estime à ~50 k (seuil de 130 à 150 k), mais ses sessions reprises culminent à 27 à 29,5 k (seuil de 110 à 130 k). 130 k tient dans les deux fourchettes ; c'est une estimation, non mesurée au-delà de 43 k, pic maximal de T16 (T16, corrigé le 2026-12-20).
 - Format de reprise validé par T16 (4 reprises sur 4 sans perte) : un « brief » de 40 lignes au plus (tâche quasi verbatim, intention, plan restant, artefacts utiles, pièges), pas un récit (recommandation de l'article arXiv 2611.05306). Il vit dans la section `## Brief` de `modeles/run-autonome.md`.
 
 ## Lancement type
 
 ```
 uv run --no-project python -I <kit>/scripts/relancer_run.py --projet . [--seuil 130000] [--max-sessions 12] [--max-tours 40] \
-  [--modele claude-opus-5-5] [--effort medium] [--budget-tour 10] [--permission-mode acceptEdits] [--etat CHEMIN] [--a-sec]
+  [--modele claude-opus-5-6] [--effort medium] [--budget-tour 10] [--permission-mode acceptEdits] [--etat CHEMIN] [--a-sec]
 ```
 
 `--a-sec` affiche les commandes et la décision sans rien exécuter. Aucun délai d'expiration sur l'appel à `claude` : un tour peut durer des heures. Le prompt passe sur l'entrée standard. Un `--claude` qui finit par `.py` est lancé par l'interpréteur courant (tests). La racine des transcriptions est `$CLAUDE_CONFIG_DIR/projects` si cette variable est posée, sinon `~/.claude/projects` ; elle se surcharge par `AGENT_COST_KIT_RACINE_TRANSCRIPTIONS` (tests). Transcription introuvable : avertissement sur la sortie d'erreur, pic compté 0 (donc pas de relance).

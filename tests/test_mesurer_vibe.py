@@ -101,6 +101,13 @@ def test_prix_mistral():
     assert mc.prix("claude-opus-5-5")["entree"] == 4.0  # régression : Anthropic inchangé
 
 
+def test_prix_des_modeles_5_6():
+    """Sans entrée dédiée, le préfixe claude-opus-5 donnait 5 / 25 / 0,50 $ à Opus 5.6."""
+    for modele, attendu in (("claude-opus-5-6", (4.0, 20.0, 0.2)), ("claude-sonnet-5-6", (2.0, 10.0, 0.1))):
+        tarif = mc.prix(modele)
+        assert (tarif["entree"], tarif["sortie"], tarif["lecture"]) == attendu
+
+
 def test_prix_glm_5_3():
     t = mc.prix("zai-glm-5-3")
     assert (t["entree"], t["sortie"], t["lecture"]) == (1.40, 4.40, 0.14)  # prix public API relevé le 2026-12-10

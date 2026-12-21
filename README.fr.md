@@ -19,7 +19,7 @@ Une page de présentation en anglais : <https://aliquanto3.github.io/agent-cost-
 > **Essayer en 30 secondes** (sans installer le plugin, avec [`uv`](https://docs.astral.sh/uv/)) :
 >
 > ```
-> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.40.0 agent-cost-kit-mesurer --projet .
+> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.40.1 agent-cost-kit-mesurer --projet .
 > ```
 >
 > Elle lit vos transcriptions locales de Claude Code (`~/.claude/projects/`) et écrit son rapport dans `mesures-couts/`. Rien n'est envoyé.
@@ -99,7 +99,7 @@ L'outil compare l'effort, pas la qualité : pour la qualité, voir les bancs (`b
 orchestrateur (Opus, medium) → dev-story (Sonnet) → second-avis (Haiku) → reviewer (Opus) → fusion
 ```
 
-Chaque appel est bloquant, la revue tient en une passe par défaut (relancée seulement après correction d'un constat Important, medium ou high réel, 3 passes au plus), et un sous-agent ne lance jamais d'autre sous-agent.
+L'orchestrateur attend le rapport de chaque agent avant l'étape suivante, la revue tient en une passe par défaut (relancée seulement après correction d'un constat Important, medium ou high réel, 3 passes au plus), et un sous-agent ne lance jamais d'autre sous-agent.
 
 Étape optionnelle et expérimentale, après dev-story et avant second-avis, pour une story qui crée ou réécrit un fichier source : la [mutation guidée](docs/mutation-guidee.md) (survivants de cosmic-ray montrés à un second appel `dev-story`).
 
@@ -147,7 +147,7 @@ Dans `vibe/`, seul `skills/` est généré : `plugin.json`, `hooks/`, `OUTILS.md
 - [Re-tester le kit à la sortie d'un modèle](bancs/README.md) : corpus, bancs et références datées ; le skill `/agent-cost-kit:new-model` vérifie s'il existe un modèle à évaluer, ou déroule l'évaluation pour un identifiant donné.
 
 - [Prise en charge de Mistral Vibe](docs/installation.md#mistral-vibe) : installation (alias `cost-kit-*`, consignes, plugin natif, hooks), cinq agents et huit skills ; [banc léger de calibration Vibe](docs/banc-vibe.md) (sept cellules jouées, indications et non preuves).
-- [Historique des versions](CHANGELOG.md) (version 0.40.0).
+- [Historique des versions](CHANGELOG.md) (version 0.40.1).
 
 **Contribuer** : la CI lance les tests sur Linux et Windows et valide le plugin (`claude plugin validate . --strict`) à chaque PR ; `master` est protégé, une PR ne fusionne que si la CI est verte.
 
