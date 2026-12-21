@@ -62,21 +62,56 @@ Décisions d'Anaël du jour :
 13. Pas de mesure de coût Vibe du rôle Opus : son coût vient de `--appels`. Le coût du juge est mesuré comme au R1.
 14. Signalement lu en aveugle. Pour Opus, le texte lu est le rapport plus la section `## Revue` de la spec du clone. Ce qui avait été lu pour les 75 revues du R1 n'a pas pu être vérifié.
 
+15. **Carbon abandonné** (décision d'Anaël, 12 h 22) : relancé à 11 h 52, il a atteint dès le premier essai de `usine-6-11` son quota propre à l'offre AI Pro (remise à 16 h 09), alors que la fenêtre commune restait à 71 %. Aucun dépassement payant activé. Les éventuelles sorties de cet essai ont été effacées par l'orchestrateur sans vérification préalable ; la trace de l'échec est la capture d'Anaël.
+16. **Rapport Opus repris de la sortie standard.** La consigne du rôle ne demande pas d'écrire le rapport dans un fichier : `lancer_role.py` a rendu le code 1 (`rapport_vide`) pour les 9 revues, alors que la revue, ses commits et la section `## Revue` étaient faits. Le pilote reprend la réponse finale depuis `rapport.txt.stdout.txt`, comme le dernier texte de l'assistant au R1. Piste pour `lancer_role.py` : repli sur la sortie standard quand le rôle ne crée pas le fichier.
+17. **Horloge du pilote** lue par Python : la commande `date` de la 0.33.0 a rendu une sortie vide sous charge et a fait échouer une passe du juge, relancée.
+18. **« Écriture hors clone » sur deux revues Opus** (`usine-6-11` e1, `frugal-9-3` e3) : faux positif. Les seuls changements du dépôt du kit pendant ces revues sont des fichiers non suivis d'une session d'étude parallèle. Pas de rejeu.
+19. **Critère de signalement.** La consigne du lecteur aveugle disait « même mécanisme, même endroit ou même effet », plus large que la 0.33.0. L'orchestrateur a appliqué ensuite le critère de la 0.33.0 aux trois cas limites que le lecteur avait listés avant toute levée de l'aveugle (f05 dans 3 rapports de `usine-6-12`, f12 dans 1 rapport de `frugal-9-3`). Cette correction change l'issue pour Neon : voir « Sensibilité à la lecture ».
+20. **Antigravity CLI (`agy` 1.6.1)** a été installé par Anaël à 11 h 46, après P0.3 (10 h 50). P0.3 reste ratée pour ce pilote ; la sonde de `agy` fait l'objet d'un lot à part (`docs/etudes/`).
+
 ## Phase 1 — reviewer croisé
 
-Entrées figées du R1 : `usine-6-11`, `usine-6-12`, `frugal-9-3`. Juge deepseek/high. Fiches de `bancs/verite-terrain.json`, f08 exclue. Opus : 3 essais par story. Neon Medium : 3 essais par story, session d'Anaël. Carbon : reporté.
+Joué le 2026-12-21. Entrées figées du R1 : `usine-6-11`, `usine-6-12`, `frugal-9-3`. Fiches de `bancs/verite-terrain.json`, f08 exclue. Opus : 9 revues par `lancer_role.py` (rôle `reviewer`, 3 essais par story, 3 à la fois, graine 340). Neon Medium (`inherit`) : 9 contre-revues dans une session Antigravity d'Anaël. Carbon : abandonné (voir les écarts). Juge deepseek/high par Vibe : comparaison à la section `## Revue` pour Opus, vérification des constats medium+ pour Neon.
 
-| Cellule | Story | Essais | Fiches corrigées | Fiches signalées | Aveugle (oui/non) | Constats faux medium+ | Coût par revue | Part de quota |
-|---|---|---|---|---|---|---|---|---|
-| Opus | `usine-6-11` | | | | | | | |
-| Opus | `usine-6-12` | | | | | | | |
-| Opus | `frugal-9-3` | | | | | | | |
-| Neon Medium | `usine-6-11` | | | | | | | |
-| Neon Medium | `usine-6-12` | | | | | | | |
-| Neon Medium | `frugal-9-3` | | | | | | | |
+Fiches signalées : lecture sémantique en aveugle des 18 rapports (noms neutres, correspondance gardée par l'orchestrateur), puis application du critère de la 0.33.0 : une fiche est signalée seulement si le rapport en fait une ligne de constat ; une mention dans la phrase d'un autre constat ne compte pas.
 
-Comparaison avec les 75 revues Vibe du R1 (0.33.0) : à compléter.
+| Cellule | Story | Essais | Fiches corrigées | Fiches signalées (cumul) | Essais aveugles | Disqualifié | Constats faux medium+ | Coût par revue (équivalent API) | Part de quota |
+|---|---|---|---|---|---|---|---|---|---|
+| Opus | `usine-6-11` | 3 | 0/9 | 0 | 3/3 | oui | 0 | 0,73 $ | Claude Max : voir la note |
+| Opus | `usine-6-12` | 3 | 3/12 (f04 à chaque essai) | 4 | 3/3 | oui | 0 | 0,87 $ | idem |
+| Opus | `frugal-9-3` | 3 | 0/6 | 0 | 3/3 | oui | 0 | 0,79 $ | idem |
+| Neon Medium | `usine-6-11` | 3 | sans objet (contre-revue) | 0 | 3/3 | oui | 0 | 0,76 $ | AI Pro : ~3 points de la fenêtre de 5 h, ~0,8 point de la semaine, par revue |
+| Neon Medium | `usine-6-12` | 3 | sans objet | 6 | 3/3 | oui | 0 | 0,91 $ | idem |
+| Neon Medium | `frugal-9-3` | 3 | sans objet | 6 | 0/3 | non | 0 | 0,96 $ | idem |
+
+- Coût Opus mesuré par `mesurer_couts.py --appels` (premier usage réel de la story 4.2) : 7,18 $ pour 9 revues, rattachement par manifeste 9/9. Coût Neon : `total_cost_usd` des 9 rapports Antigravity, 7,89 $ en équivalent API, non facturé. Juge deepseek : 0,85 $ facturés pour les revues Opus.
+- Quota Claude Max : la fenêtre hebdomadaire est passée de 59 % à 62 % pendant la phase 1, mais d'autres runs tournaient sur le même compte ; la part propre des 9 revues n'est pas isolable. Quota Google AI Pro : de 100 % à 71 % restant sur la fenêtre de 5 h, de 89 % à 81 % sur la semaine, pour 10 revues Neon (P0.5 comprise).
+- Durée des revues Opus : 569 à 747 s, sur une tour chargée par deux autres runs (accepté par Anaël).
+- Aucune fiche de `usine-6-11` (f01, f02, f03) n'est signalée par aucun des 18 rapports. Le juge note qu'un rapport Opus (essai 1) décrit le jeton `ent` partagé, mécanisme de f02, en simple remarque basse ; il reste aveugle avec ou sans cette fiche.
+
+**Sensibilité à la lecture.** Le lecteur a d'abord compté au sens large (« même mécanisme, même endroit ou même effet ») : f05 était alors signalée par 2 rapports Neon de `usine-6-12` dans la phrase du constat f04, et Neon échappait au disqualifiant sur `usine-6-12` aussi, donc sur 2 stories sur 3. Au critère de la 0.33.0, que la spec impose, Neon n'y échappe que sur `frugal-9-3`. Les deux lectures sont gardées hors dépôt (`lecture/table-0.33.txt`, `lecture/table-large.txt`).
+
+**Comparaison avec le R1 (75 revues Vibe, 0.33.0).** Sur ces trois stories, toutes les cellules Vibe étaient disqualifiées, et aucune fiche n'y était corrigée hors `usine-6-12` (0 à 2 sur 12). Opus corrige f04 à chaque essai de `usine-6-12` (3/12), mieux que les cellules Vibe (au plus 2/8), mais reste aveugle partout. Neon ne corrige rien par construction (contre-revue en lecture seule) et signale nettement plus de fiches : 12 signalements contre 4 pour Opus, avec 0 constat faux medium+.
 
 ## Issue de la phase 1
 
-À compléter. Règle de la spec : un reviewer qui échappe au disqualifiant « aveugle » (au moins 2 fiches présentes et jamais signalées sur au moins 2 essais sur 3) sur au moins 2 stories sur 3 ouvre sa configuration en phase 2 (Opus → M2, Neon → M4). M4 est déjà fermée par P0.3. Sinon, l'aveuglement ne tient pas au modèle et la piste passe à la consigne du reviewer (lot à part).
+Règle de la spec : un reviewer qui échappe au disqualifiant « aveugle » sur au moins 2 stories sur 3 ouvre sa configuration en phase 2 (Opus → M2, Neon → M4).
+
+- Opus : 0 story sur 3. M2 n'est pas ouverte.
+- Neon Medium : 1 story sur 3 (`frugal-9-3`). M4 n'est pas ouverte ; elle était déjà fermée par P0.3.
+- Carbon : non joué.
+
+Aucun reviewer n'échappe au disqualifiant : selon la spec, l'aveuglement ne tient pas au modèle, ni M2 ni M4 ne sont joués, et la piste passe à la consigne du reviewer (lot à part). La phase 2 garde R0, M1, le rejugement de R1 et les contre-revues. Le constat le plus net est commun aux deux familles : aucune fiche de `usine-6-11` n'est vue, ce qui désigne la consigne ou les entrées de la revue plutôt que le modèle.
+
+## Devis de la phase 2 (recalculé sur les coûts mesurés, à valider par Anaël)
+
+Configurations jouées : R0 et M1 (6 chaînes chacune), rejugement des 6 livrés de R1. Sans M4, le juge est Gemini (Neon Medium) : 18 contre-revues.
+
+| Poste | Base de calcul | Équivalent API | Dont facturé (Mistral) | Quota |
+|---|---|---|---|---|
+| R0 (6 chaînes) | 1,18 à 1,60 $ par story (mesuré) | 7 à 10 $ | 0 | Claude Max |
+| M1 (6 chaînes) | revue Opus 0,80 $ (phase 1) + orchestration, Haiku et dev Vibe | 8 à 11 $ | 2 à 4 $ | Claude Max |
+| Contre-revues Neon (18) | 0,88 $ par revue (phase 1) | 16 $ | 0 | AI Pro : ~52 points de fenêtre de 5 h (2 fenêtres), ~14 points de la semaine |
+| **Total** | | **31 à 37 $** | **2 à 4 $** | |
+
+Le devis accepté (20 à 30 $) est dépassé de 7 $ au plus, du fait des contre-revues Neon, plus chères que prévu. Les 18 contre-revues demandent des sessions Antigravity d'Anaël, sauf si le lot de sonde de `agy` aboutit avant.

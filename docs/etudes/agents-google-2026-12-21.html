@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les agents de code de Google, expliqués simplement</title>
+<meta name="claude:search" content="Rapport pédagogique en français qui compare les outils de code de Google : Antigravity, Antigravity CLI, Gemini CLI, Gemini Code Assist et Jules. Cartes illustrées par outil, frise chronologique, tableau des accès par abonnement et tableau des prix. Sorte de guide comparatif ou de fiche explicative sur les agents de code.">
+<style>
+  :root {
+    --fond: #f7f6f2; --carte: #ffffff; --texte: #1f2328; --doux: #5b6168; --trait: #e3e1da;
+    --bleu: #1a73e8; --vert: #188038; --orange: #b06000; --rouge: #c5221f; --violet: #7b4fd6;
+    --fond-vert: #e6f4ea; --fond-orange: #fef0d9; --fond-rouge: #fce8e6; --fond-bleu: #e8f0fe;
+  }
+  :root[data-theme=dark] {
+      --fond: #161718; --carte: #202124; --texte: #e8eaed; --doux: #a7abb1; --trait: #3a3c40;
+      --bleu: #8ab4f8; --vert: #81c995; --orange: #fcc96b; --rouge: #f28b82; --violet: #c3a6ff;
+      --fond-vert: #1e3a28; --fond-orange: #3d2e12; --fond-rouge: #43201e; --fond-bleu: #1c2b45;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme=light]) {
+      --fond: #161718; --carte: #202124; --texte: #e8eaed; --doux: #a7abb1; --trait: #3a3c40;
+      --bleu: #8ab4f8; --vert: #81c995; --orange: #fcc96b; --rouge: #f28b82; --violet: #c3a6ff;
+      --fond-vert: #1e3a28; --fond-orange: #3d2e12; --fond-rouge: #43201e; --fond-bleu: #1c2b45;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.4rem; margin: 56px 0 6px; }
+  h2 + p.chapeau { margin-top: 0; }
+  p.chapeau { color: var(--doux); margin: 0 0 20px; }
+  .date { color: var(--doux); font-size: .95rem; }
+  a { color: var(--bleu); }
+  .encadre { background: var(--fond-bleu); border-left: 4px solid var(--bleu); padding: 16px 20px;
+             border-radius: 10px; margin: 24px 0; }
+  .encadre strong { display: block; margin-bottom: 4px; }
+
+  /* cartes des agents */
+  .agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+  .agent { background: var(--carte); border: 1px solid var(--trait); border-radius: 14px; padding: 20px;
+           display: flex; flex-direction: column; gap: 10px; }
+  .tete { display: flex; align-items: center; gap: 14px; }
+  .logo { position: relative; width: 56px; height: 56px; flex: none; border-radius: 14px;
+          background: #fff; border: 1px solid var(--trait); display: grid; place-items: center; overflow: hidden; }
+  .logo img { width: 40px; height: 40px; }
+  .logo .repli { display: none; font-weight: 700; font-size: 1.2rem; color: #fff; width: 100%; height: 100%;
+                 place-items: center; }
+  .logo.sans-image img { display: none; }
+  .logo.sans-image .repli { display: grid; }
+  .logo .pastille { position: absolute; right: -2px; bottom: -2px; background: #202124; color: #fff;
+                    font: 700 11px/1 ui-monospace, Consolas, monospace; padding: 3px 4px; border-radius: 6px; }
+  .agent h3 { margin: 0; font-size: 1.15rem; }
+  .agent .qui { color: var(--doux); font-size: .9rem; margin: 0; }
+  .statut { display: inline-block; font-size: .78rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+  .actif { background: var(--fond-vert); color: var(--vert); }
+  .remplace { background: var(--fond-orange); color: var(--orange); }
+  .fin { background: var(--fond-rouge); color: var(--rouge); }
+  .image { font-style: italic; color: var(--doux); border-left: 3px solid var(--trait); padding-left: 10px; margin: 0; }
+  .agent dl { margin: 0; display: grid; grid-template-columns: 92px 1fr; gap: 4px 10px; font-size: .93rem; }
+  .agent dt { color: var(--doux); }
+  .agent dd { margin: 0; }
+
+  /* frise */
+  .frise { list-style: none; padding: 0; margin: 0; position: relative; }
+  .frise::before { content: ""; position: absolute; left: 118px; top: 6px; bottom: 6px; width: 2px; background: var(--trait); }
+  .frise li { display: grid; grid-template-columns: 110px 1fr; gap: 26px; padding: 8px 0; position: relative; }
+  .frise li::after { content: ""; position: absolute; left: 113px; top: 17px; width: 12px; height: 12px;
+                     border-radius: 50%; background: var(--bleu); border: 2px solid var(--fond); }
+  .frise li.passe::after { background: var(--doux); }
+  .frise time { font-weight: 600; text-align: right; font-size: .92rem; padding-top: 2px; }
+
+  /* tableaux */
+  .tableau { overflow-x: auto; background: var(--carte); border: 1px solid var(--trait); border-radius: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--trait); vertical-align: top; }
+  th { background: color-mix(in srgb, var(--trait) 45%, transparent); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.oui { color: var(--vert); font-weight: 600; }
+  td.non { color: var(--rouge); }
+  td.toi, tr.toi td { background: var(--fond-bleu); }
+
+  /* modèles */
+  .modeles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .modele { background: var(--carte); border: 1px solid var(--trait); border-radius: 12px; padding: 14px 16px; }
+  .modele b { font-size: 1.05rem; }
+  .modele .barre { height: 6px; border-radius: 3px; margin: 8px 0; }
+  .modele p { margin: 4px 0 0; font-size: .9rem; color: var(--doux); }
+
+  .deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+  .bloc { background: var(--carte); border: 1px solid var(--trait); border-radius: 14px; padding: 18px 20px; }
+  .bloc h3 { margin: 0 0 8px; font-size: 1.05rem; }
+  .bloc ul { margin: 0; padding-left: 20px; }
+  dl.glossaire { display: grid; grid-template-columns: 170px 1fr; gap: 8px 16px; }
+  dl.glossaire dt { font-weight: 600; }
+  dl.glossaire dd { margin: 0; color: var(--doux); }
+  .sources { font-size: .88rem; color: var(--doux); }
+  .sources li { margin: 3px 0; }
+  .note { font-size: .85rem; color: var(--doux); }
+  @media (max-width: 600px) {
+    .frise::before { left: 8px; } .frise li { grid-template-columns: 1fr; gap: 2px; padding-left: 28px; }
+    .frise li::after { left: 3px; } .frise time { text-align: left; }
+    dl.glossaire { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Les agents de code de Google, expliqués simplement</h1>
+<p class="date">Point au 21 décembre 2026 · d'après la documentation officielle de Google, lue ce jour-là</p>
+
+<div class="encadre">
+  <strong>En une phrase</strong>
+  En 2026, Google a regroupé presque tous ses outils de code sous un seul nom, <b>Antigravity</b>. Gemini CLI et Gemini Code Assist, les anciens outils, sont remplacés pour les particuliers ou en fin de vie pour les entreprises.
+</div>
+
+<h2>Les cinq outils, un par un</h2>
+<p class="chapeau">Chaque carte dit ce qu'est l'outil, à quoi il ressemble au quotidien, et s'il est encore d'actualité.</p>
+
+<div class="agents">
+
+  <article class="agent">
+    <div class="tete">
+      <div class="logo"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAABX1BMVEVHcEw3ivU5iuQ3ivg2ifg8ifc1iPpji87uZTqvZ4o4if00h/40iPs2ivY+ifgziPrmmSzQtzFAjek4jOzzU0DEvjvtX0PqVExqvHw3n77jVFa3wUPzhSimbKPwUERwvnepwE6AwWtKrZ+lbqXYVWJYlLrBenmlxU0wh/s0h/84iP89if4vjO0vifYwj+YvivJFi/0ykd00ldQwiPU4mshNhOw8nb5OjPvwVkBBo7Nhh+tagd5WivU6h/l6fMxHiPdmfs89hvFvg95htYS9YnraWVhHqabnU0ygbJpyvHKWcKqIwGDNXGrcZ0yhvlCIdr1VsJFRq5p1e7ZIhtxOoaVqmJRUlLCwdHFEksbHaGJOicvcqC3piC/FdliaeIZghbvbd0Kpm1m6rETudjOEiYpwiKKHdK+crVqMmXPMiUaziV16pXlxsXZipouIepudiHLLmkCGsma6vT8AFeJHcEwef4LUAAAAdXRSTlMAGPwhjavBC/7+1fZMc2Dk+/8xPJZdPR7Vx3LKZb/jgjgdZmLGlymb///////////////////////////////////////////////////////////////////////////////////////////////////+/wBR2IE4AAAGoUlEQVR4nO2Y6VfaWhTFCwSCjIq11Wdbh9cBAqI4oHWogiJFBBwAhyoKYgEtivz/H965Q0JQ1AA3dL21sv0K7t/Z55x7E9680aRJkyZNmjRp0qTp/yz+3QfQu/d/x/3rh/7+s7Ozq6srs/ntu57bvx/q/yUCAIH57dfe+o+P/gJ/KQHz0tKnf3rpPzQw8KuZABDe8j32JwBXl9QfCHroP4ARarWzChBc9phgvE78a7Vaf+Xs8vLyKkEBlnoyBxOj9Xp9oFAoIIJKpQIElwlzghD0Yh2/gX8d/As1CSCRSJgjGOCT+v7j9bpEkEcAlXOMYE4sReFP9Sbwo0lQoVAq5Av5fO2mclM5Pz+HCBKRpWgUIlC7CUPJZD2ZLCULpVIe6ebmXCRIRJHU3gQcQLIEypeQPQj8z08ggUgEIohG1b2aIIB48iH5gAnyZYJwhAhOEpFERP0IRsE/Hn8Alcqlcjl/f39/c4QIThAByiD6Sc0IhuJIyP/h9va2jAQIRyAg2D0hBGpG8E30v30g/vdYiAAi2I1gAhUjmMD+sT+gW6RyplwsFu9zuaMmBPU2cSwej8Vif2LIv3qbyYB/pljMFXOA0Le1tXWyiwiin1UDGI7HgAAFUAUhAvAH5XI4BEyAENTqwTiu/88mtq8i+8x15vq6eFe8A4K+PiDYwgRqncdjMaTNzc3qXrWarqYzWSBAuru7+4kI+ijBZ3WejSaGRfv96n46nUlnM9msCAAIP3+KBLvqjOE48d/bq+6DfzqdJbq4Prg+wAQ5iUCdHowhe/Dfl/lfZC+QDg4AYQdngBHU2YPhGPXfRv7BYPAYdHoqEvz+jRAIwZYaezAh+W+nv38PZoNZ5J89RQgHhGBnRxwENXowJtX/HfyDwfljkgDSxsUGJvgttuGjCgDDYv2S/ezxaQDZr1xsgCgBbQP7HkwMS/4AMD8/Pzt7HAgcBg6xNghCSmrDv8wBJpH/Nql/fh6qnw1gfz3yXzldAYAfPw5SKSBAITDvAT8m94fykX8goAfhCFYQASCkUilM8JH1YcgPP/XX6/16TLAAAIcNAhwC69d1115T+1H1fr/fp/fpQ6CFBYhghbSBhsB6CCYb9ZPy/X4w9/nAXR86DB0SBIkgtcN6CEak+kV/v8837QtNT0+HQiSEBRRCGBHgENgOAS/vP/b3gcA+NCf5iwRkEFJsezDZVD+2h9qn50Bra2sNBkQQDuMQvjAF+NLs78f+c1MYgCLgDJYbBEwXcWKkhf8U+Lvn3O41otC6iBAOYwYXQwDXc/5YBGA9tI4QlkEYIOxgCDD5xB+lT+3dbg9FAK1iBExgZAgw8mj+5qB8tyiPxyMIyB8RLKw3QmAI8KR+mT8CAAJBymAVEwDCIDP/wUf7NzUlmltBIoB3bd1LCFYxwDLHDODLY39cv9XE2W0gB2d0IgLB613DBBQhbGK1iPxIi/qtdlfj/xscFgzg9c6A/+IqJWC1iIOP+j+F7B9/yGahBDOUABCefKhD2Z/4O1vMl85IAABhkRIY2fSAH3k8/yZdy89xNIKZ9UWCsGxgAmBo8of2PztcEsEMJWBzGDrE+5fmb3m2Lt4oJwAENofhCK3fR/J3vjDbvEkEoAQte9WmDFL9pAEvxmqwCk0ELHpgb5p/9yupOoSmDBj0gDc1HUDOVwabjoFXjKD7PXA1LcDLDUAyeJsy6L4HnPQAgDfw9S/YBTmBpWuAgPwCtiq4YXUW0gS6jd32wCYuIO6AogvWZpVn0O2dbBQHEE+gsrU2CrIMXpvaV+TSyzbQrfB2MwgygsXurkRO3gAFE0i/JSewdHMl6vSyBrhtSr9msMgJFH+thTi5fxunmkMQGghdbKLOKfO3tnOxmBoA3i4i4OgAuNuYQKJBq+CREDp+OHXpG0fg808hrcXhR3WK0Ol5bJQ3oM23DN5CADCBszP/Qfk7UNvb7BJkGXR0HOpMpP5OGoDEeSgBMLSbH/kHpP/Y/6XHsOfEmzwSQidzaCP5kw3oaJF0VikCQWi7CTon8ccAHd5oDhwBobC2WYPOMi0tYDtHYAsCT0cEJpl/6/cgReI8HomhnXuZN8r6b+nm2Z5rAAgW5ZNsxOtH6+/qgYJvZODxKC7Fzqp+JKOMQOEw2WD2pfnr/gXbbm0QKDpPeeOcGL+bY/GC72gQKDqPDE5avdvJ6KdGl0kEULQJOif9Ca678WsSZ21nDO1k+hwsf2wexLPoVHgY6Rx2G7vqqXiXjeWv15o0adKkSZMmTZo0sdN/rC6X3zAjqM0AAAAASUVORK5CYII=" alt="Logo Antigravity"><span class="repli" style="background:#1a73e8">A</span></div>
+      <div><h3>Antigravity</h3><p class="qui">application de bureau</p></div>
+    </div>
+    <span class="statut actif">Actif · l'outil phare</span>
+    <p class="image">Un atelier complet : un éditeur de code avec un agent qui lit, écrit et teste le code à ta place, sous ton contrôle.</p>
+    <dl>
+      <dt>Pour qui</dt><dd>Particuliers (gratuit, AI Pro, AI Ultra) et entreprises (Gemini Team, Enterprise)</dd>
+      <dt>Comment</dt><dd>Fenêtres, clics, conversations. C'est celui que tu utilises pour les revues Neon.</dd>
+      <dt>Limite</dt><dd>Il faut ouvrir une session à la main : un script ne peut pas le lancer.</dd>
+    </dl>
+  </article>
+
+  <article class="agent">
+    <div class="tete">
+      <div class="logo"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAABX1BMVEVHcEw3ivU5iuQ3ivg2ifg8ifc1iPpji87uZTqvZ4o4if00h/40iPs2ivY+ifgziPrmmSzQtzFAjek4jOzzU0DEvjvtX0PqVExqvHw3n77jVFa3wUPzhSimbKPwUERwvnepwE6AwWtKrZ+lbqXYVWJYlLrBenmlxU0wh/s0h/84iP89if4vjO0vifYwj+YvivJFi/0ykd00ldQwiPU4mshNhOw8nb5OjPvwVkBBo7Nhh+tagd5WivU6h/l6fMxHiPdmfs89hvFvg95htYS9YnraWVhHqabnU0ygbJpyvHKWcKqIwGDNXGrcZ0yhvlCIdr1VsJFRq5p1e7ZIhtxOoaVqmJRUlLCwdHFEksbHaGJOicvcqC3piC/FdliaeIZghbvbd0Kpm1m6rETudjOEiYpwiKKHdK+crVqMmXPMiUaziV16pXlxsXZipouIepudiHLLmkCGsma6vT8AFeJHcEwef4LUAAAAdXRSTlMAGPwhjavBC/7+1fZMc2Dk+/8xPJZdPR7Vx3LKZb/jgjgdZmLGlymb///////////////////////////////////////////////////////////////////////////////////////////////////+/wBR2IE4AAAGoUlEQVR4nO2Y6VfaWhTFCwSCjIq11Wdbh9cBAqI4oHWogiJFBBwAhyoKYgEtivz/H965Q0JQ1AA3dL21sv0K7t/Z55x7E9680aRJkyZNmjRp0qTp/yz+3QfQu/d/x/3rh/7+s7Ozq6srs/ntu57bvx/q/yUCAIH57dfe+o+P/gJ/KQHz0tKnf3rpPzQw8KuZABDe8j32JwBXl9QfCHroP4ARarWzChBc9phgvE78a7Vaf+Xs8vLyKkEBlnoyBxOj9Xp9oFAoIIJKpQIElwlzghD0Yh2/gX8d/As1CSCRSJgjGOCT+v7j9bpEkEcAlXOMYE4sReFP9Sbwo0lQoVAq5Av5fO2mclM5Pz+HCBKRpWgUIlC7CUPJZD2ZLCULpVIe6ebmXCRIRJHU3gQcQLIEypeQPQj8z08ggUgEIohG1b2aIIB48iH5gAnyZYJwhAhOEpFERP0IRsE/Hn8Alcqlcjl/f39/c4QIThAByiD6Sc0IhuJIyP/h9va2jAQIRyAg2D0hBGpG8E30v30g/vdYiAAi2I1gAhUjmMD+sT+gW6RyplwsFu9zuaMmBPU2cSwej8Vif2LIv3qbyYB/pljMFXOA0Le1tXWyiwiin1UDGI7HgAAFUAUhAvAH5XI4BEyAENTqwTiu/88mtq8i+8x15vq6eFe8A4K+PiDYwgRqncdjMaTNzc3qXrWarqYzWSBAuru7+4kI+ijBZ3WejSaGRfv96n46nUlnM9msCAAIP3+KBLvqjOE48d/bq+6DfzqdJbq4Prg+wAQ5iUCdHowhe/Dfl/lfZC+QDg4AYQdngBHU2YPhGPXfRv7BYPAYdHoqEvz+jRAIwZYaezAh+W+nv38PZoNZ5J89RQgHhGBnRxwENXowJtX/HfyDwfljkgDSxsUGJvgttuGjCgDDYv2S/ezxaQDZr1xsgCgBbQP7HkwMS/4AMD8/Pzt7HAgcBg6xNghCSmrDv8wBJpH/Nql/fh6qnw1gfz3yXzldAYAfPw5SKSBAITDvAT8m94fykX8goAfhCFYQASCkUilM8JH1YcgPP/XX6/16TLAAAIcNAhwC69d1115T+1H1fr/fp/fpQ6CFBYhghbSBhsB6CCYb9ZPy/X4w9/nAXR86DB0SBIkgtcN6CEak+kV/v8837QtNT0+HQiSEBRRCGBHgENgOAS/vP/b3gcA+NCf5iwRkEFJsezDZVD+2h9qn50Bra2sNBkQQDuMQvjAF+NLs78f+c1MYgCLgDJYbBEwXcWKkhf8U+Lvn3O41otC6iBAOYwYXQwDXc/5YBGA9tI4QlkEYIOxgCDD5xB+lT+3dbg9FAK1iBExgZAgw8mj+5qB8tyiPxyMIyB8RLKw3QmAI8KR+mT8CAAJBymAVEwDCIDP/wUf7NzUlmltBIoB3bd1LCFYxwDLHDODLY39cv9XE2W0gB2d0IgLB613DBBQhbGK1iPxIi/qtdlfj/xscFgzg9c6A/+IqJWC1iIOP+j+F7B9/yGahBDOUABCefKhD2Z/4O1vMl85IAABhkRIY2fSAH3k8/yZdy89xNIKZ9UWCsGxgAmBo8of2PztcEsEMJWBzGDrE+5fmb3m2Lt4oJwAENofhCK3fR/J3vjDbvEkEoAQte9WmDFL9pAEvxmqwCk0ELHpgb5p/9yupOoSmDBj0gDc1HUDOVwabjoFXjKD7PXA1LcDLDUAyeJsy6L4HnPQAgDfw9S/YBTmBpWuAgPwCtiq4YXUW0gS6jd32wCYuIO6AogvWZpVn0O2dbBQHEE+gsrU2CrIMXpvaV+TSyzbQrfB2MwgygsXurkRO3gAFE0i/JSewdHMl6vSyBrhtSr9msMgJFH+thTi5fxunmkMQGghdbKLOKfO3tnOxmBoA3i4i4OgAuNuYQKJBq+CREDp+OHXpG0fg808hrcXhR3WK0Ol5bJQ3oM23DN5CADCBszP/Qfk7UNvb7BJkGXR0HOpMpP5OGoDEeSgBMLSbH/kHpP/Y/6XHsOfEmzwSQidzaCP5kw3oaJF0VikCQWi7CTon8ccAHd5oDhwBobC2WYPOMi0tYDtHYAsCT0cEJpl/6/cgReI8HomhnXuZN8r6b+nm2Z5rAAgW5ZNsxOtH6+/qgYJvZODxKC7Fzqp+JKOMQOEw2WD2pfnr/gXbbm0QKDpPeeOcGL+bY/GC72gQKDqPDE5avdvJ6KdGl0kEULQJOif9Ca678WsSZ21nDO1k+hwsf2wexLPoVHgY6Rx2G7vqqXiXjeWv15o0adKkSZMmTZo0sdN/rC6X3zAjqM0AAAAASUVORK5CYII=" alt="Logo Antigravity"><span class="repli" style="background:#1a73e8">A</span><span class="pastille">&gt;_</span></div>
+      <div><h3>Antigravity CLI <code>agy</code></h3><p class="qui">le même agent, en ligne de commande</p></div>
+    </div>
+    <span class="statut actif">Actif · successeur de Gemini CLI</span>
+    <p class="image">Le même atelier, piloté au clavier ou par un script, sans fenêtre : on lui écrit une consigne, il travaille, il rend un rapport.</p>
+    <dl>
+      <dt>Pour qui</dt><dd>Les mêmes abonnements, avec la même connexion Google que l'application</dd>
+      <dt>Comment</dt><dd>Commande <code>agy</code> ; mode sans interaction pour les scripts ; quota lisible par <code>agy usage</code></dd>
+      <dt>Pour le kit</dt><dd><b>C'est lui qui pourrait rouvrir M4 et M5.</b> Il n'est pas encore installé sur ton poste.</dd>
+    </dl>
+  </article>
+
+  <article class="agent">
+    <div class="tete">
+      <div class="logo"><img src="data:image/png;base64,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" alt="Logo Gemini CLI"><span class="repli" style="background:#7b4fd6">G</span></div>
+      <div><h3>Gemini CLI <code>gemini</code></h3><p class="qui">l'ancienne ligne de commande, open source</p></div>
+    </div>
+    <span class="statut remplace">Remplacé pour les particuliers depuis le 18 juin 2026</span>
+    <p class="image">Le prédécesseur d'<code>agy</code>. Il existe toujours et reçoit des mises à jour, mais ton abonnement ne l'alimente plus.</p>
+    <dl>
+      <dt>Pour qui</dt><dd>Clé API payante, Google Cloud (Vertex AI), licences Code Assist d'entreprise</dd>
+      <dt>Coût</dt><dd>Facturé au token, hors abonnement</dd>
+      <dt>Limite</dt><dd>« Pas optimisé pour Gemini 4 Neon », selon Google lui-même</dd>
+    </dl>
+  </article>
+
+  <article class="agent">
+    <div class="tete">
+      <div class="logo"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAABiVBMVEVHcEy20EXyqR9VlOPHwznrX1czobuNxV3ctS2QlaLqcE33gjPrlDDfwSrubEg2hv43iP2XzVE3kOfZl0U7k+LwUFAyhv84iP7jxSjpvCYxu3M4wGVCjuj3SUcbtXz1SktdktE6wGfwfzSsc6sxhv8yh/81iP46h/45jfU2ivo8leZBiPs6ke/3RkY7mN1LiffxTFASuWfrUlk6nNH2vRhVifFHqqtfiepKr55hwHdTtJF3yGpeuYVqhuN4g9nuxB9vw3A8o77jV2Q5pbbUYnn0tBuGzWLcXG69a5TKZoXeyyymd6w3oMeW0Fkks4SxcaJEn8gdtnYwq6Eqr5Sl0lFJkO7J0Do9tIqDhM2Jf8mberinwk03unREm9jUdXJUpbcxqK0lu2tKwG1Ou36TfcDGh3XjfE7iaWJzjdTsnSpzuHjPmk7XqDdYnM6Zh7KIkrm9tUXYilPshzaXo4Rzmr+9fI6mkpS2mXGjr2Jwo6quhZvDcox1rI9frZuOu2KMnJ+6plhnldSHsXeJchLEAAAAJHRSTlMA/vz+/v4f/v0D/SD7+USmbERMCQlx2/Klbm2lO6ba2a7krWAk+QPzAAAIgklEQVR4nO2a6V9SWxSGj2MgQnnJ0rimdUFBzAEzp0wzqTDFEbUAjYxEQQXNNMfwL79rrX2GzWSonHN+9/568UPfnme/a+8NHBKEP/mT/3ZMTU0mXfnPIHoaNKFAk44CyH/WrR+fJqDnDOqZQL1uAs1sBM168a2M391t1UmgXhLQawbNIl+vGeAZ6AYBj8ejzzloEgvweMb1mYHM94yP68GvFzcA8t/pUUE3bQDGfzehPd/CDQAELJoLNGfwJ3xa8y3cBkC+T+sKmjPX73v/Xlu+RV4/CvhQ4B9NBRgeBN5JBczMaMmvz1n/zMwHDSswdmdvgBkQ+GTUTKCJW7/C/9SiFd8izl/mvyf+169/ayQg1p/D//hRE7yxKc/6PxB/pUULAUue9WMBHz++evXqL/X5Vg/P93F8FBi5r7pAs8dTNV6VZ/0ryB8ZUZvf5KnyVCn3Xw5/5K66/Hrgj1/B7+/vv6cm31KF2Xi3gfyTvPy+PhVvAxPUX0XLn/Cd+Arw+/qq1eJb2fo3NiZWcf0nuXzE93V1qXQUjAw/seFb9Z2cnMzkX38XRp23JbZ6Wv8JCnwosH7IQxUMYP01iF9dXSU88b9m8wnvdqtgYK2p2ahhfBA4ODgA/k4hPuRhifeBqQbC4WH9O7j+lRy+W0pJz4KF+N++ocAqLv/4+NPO1x2JL28/N75Y2tpKeB/UI5/ho4A/OD7+sLPzifFj0vq7mACDU0p2Jz5FOvC/IT+K/OMdyArwY8r1o+DxRSnN+4KV6MBPRSEH0WPGh+WvxGIjMe7486tneXD7rWi0fNuDFyQVXUWDY2n9u8CPjeTw5eVDWtsct/6E8nSP+KlUKooNHP+AF+B3Cc/z3Tnrb4U4HLcbg2WPJYUB/o/oDwjgd1d2kR/j979bWjyARbrDDrn5aTA+Veip6GH08FDC7yI+Fqvor+gP9AWU0690j/Q2O8vdG16LjXt7tXu1mHgqHo8fAh8MLn6QwPdYLN2f7gd+X1dAXD+LHQXExVPgXzc5kJZaMXHiH1KAf3FB+HQsnYb191EBbqfb7XJLeJyAPSsPr7sZLbWbUmrjLMjfv0CD75A0BCZQgXynsn47Db/VkS1gtz+4zlbg8PHNeCIe/0UN7O/vYwEivwIC6w8A3wnrdyHf4SB+ay4fFYptoXGzHLNZDvzEZiIRT/yi7DOBn3IBIAD8gLL9cOPj+PMUwAZRxF4wNZQrSZQnMDIe+D9/osD2dnqb8QPAhwLaXOz4wZa7QgBPxJVvktbGcm85/Hkz+WRwdAQCp/sg8HMNBLa3K5iBM4A7ULx3fi8Ak7hX4H42AZ2PwWuAJAzJRDIJ+KP9y/3T01NqAPDpinBFO/JhAzhdLnHvIfm3BuiQ3YPR1OD1Pvd68xkkgZ8EgaNLNMAC1rCAMDbQgQpO2IGtrfLVV4RA7ixMz6V48QV/jG4wJCmEv7zEBs4kAWygPdDhpAbQwCFeP8UJ2O28QcPz7IwaRg1ms6GSDI6CzAAEkL+2Nov8cDvwO7AB4qOA/ToCdwsJjI6OmvGFfEgyGUwenZ+fM/7ZGfC3yaATBYAPh4A14GACxRpwAkYTTx8VFczmSjPwK4PJYPAIBbYUg9nZcBgaaO+AEWADaEB3gCRQhAE/AtiEhFZinoQXFkD8c2xga+v0JeOvzYoN4Ayc0gwc0gyKqeBh1oVgxGNokPGTk/A3WTmJ/MpgkAy2IFjA2QsyCHMVUAfsCmTg33SQewzli8hMdMIzfqXER4GXL4eA/2LtzetZNOgkAb6CYgwKXkTigWwQ8ZilpaXKMhQI3rnDKhgaOhsAgzUm0MlV0MoqyDDIo3D1VczSaJbpwC8LlgH+zvnYGDVAAi/WoILeQhXwBpkSxbwZUepQYQkVytBgEQ1AAYcgVvCaDJQKXHwFItPBhbq/zoeSusolShlkMTgN/GGoYBA3wQBWgLugt7czswLJwC6vmlO4Fp4UZIMgM8AhvMQhDGRW0EEGLmUIvIEkce2PZJhGVkDZ4uI0CAwPj22NDcq7QKqgM7OCVkfmGMTc6FuiUbjfgAaLOIPptzSEwawKejMOAmeQoXDTj+XgUMcawAreDku7YEjcBa8zK5Dfk+R9J38xuc3jkgZsAATA4KoK8hmwd8bbfkOGEhapgrdQATMYYgasgl5lH0obkVNw3P7LqWC0shmQAQjwQ5D3If+WoCjA0S/Nk6IGsYK3wxlDgAqmZjMq4AzIoWQPrhsLVfB6qjdnIyoKJXxsXVewgillCGTAKZT0oXW1ZKBUcKUBKJT4kbU13xDevKFdIJ9FZQquUj+ohNMwLQ1hkDuKb6gCZsB3oMrDYmUX8BVkDkF0UIMPubICeQpooNKvyFaugnUUmM82YCU4VfvtrlrehutQwTIaSEPgDVT7yQbuA2kGg+tUwcDnz9kG7R2q/oT9SKlgGSqYZwZTkgEqqPqznSDY8E2RGlhfXgaD+RdZBi3q8gXhzrA0A6pgfp7vINxZoTZfsDKBdVbBAhOQDMJh9X+8NtZJDYDAwMIAGogdgIIGP98LRhsKfGENYAVcBy0a8CGiQAgMFkQDsQNt+ELd2OAXMsAGFjgDrf4Ti9E2+AUCAn7R4DMafG7RiA8ngfFDYOBHgQVmoN1/ZBIeoQHwQ/5lNGBTeKQdXxCYQCjk97MO0EBLvlDHBPw4BLEDLa4ALk+ogNAcVYAKj7XlQwWhUCQ0xwxQQKsjKOcJ8CORuTmxA60LgAoiEWqAGfg13gGYJ2CADZCB9gXAXRCRDeb8mt4BUojfQ/w5PfiCLdIT6SEDv00XgeqIbKDiB/Gr8rgHM9fTo8cWxDyCAshAly0IsfaIUf+TaIGwGeg2AZwBRa8JwDlgAjqdAQwT0I8v2JCvzy1EMVbrPAEwsNn05NPvjRp+GP+T/2f+BbOxhLTfm1nRAAAAAElFTkSuQmCC" alt="Logo Gemini Code Assist"><span class="repli" style="background:#188038">C</span></div>
+      <div><h3>Gemini Code Assist</h3><p class="qui">extension pour VS Code et JetBrains</p></div>
+    </div>
+    <span class="statut fin">En fin de vie</span>
+    <p class="image">Un assistant installé dans l'éditeur que tu utilises déjà : complétion, conversation, mode agent.</p>
+    <dl>
+      <dt>Perso</dt><dd>Arrêté le 18 juin 2026 (offre individuelle, AI Pro, AI Ultra)</dd>
+      <dt>Pro</dt><dd>Plus vendu depuis le 9 octobre 2026. Les licences existantes s'éteignent entre janvier et décembre 2027.</dd>
+      <dt>Remplacé par</dt><dd>Antigravity, inclus dans Gemini Enterprise, et ses extensions d'éditeur</dd>
+    </dl>
+  </article>
+
+  <article class="agent">
+    <div class="tete">
+      <div class="logo"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAAAb1BMVEX///9xXNdvWtfu6/qDcdzx7/uAbtvq5/mFc9yHdt3n5PhsVtZoUdVrVNZzXtj6+f708/zUzvJmTtWQgd94ZNm0q+mcj+OThN/RyvLLxO+xp+iqnubDu+2Zi+LBt+2kl+V8adrg2/aLe97Z1PO7seu8pMgNAAAEu0lEQVR4nO2b6baqOgyAN5FJWkYnEBV1+/7PeEGBhqEcdhv2uWct8s+uNvkM0CFJv75W+bcljKLwL5m24lt+Pe1KOV3zWxz9qnEnLvYJ9xmDtzDm82Sfx5tfMh+fbZ+B0RPwffP8vbz1KHWNofWagRluuuyzCC93DhLzbwTgZrag/c11ynrDcLQWMh9eRh79CIHPskU+zWjG32+cUCxAENtz/n7jBPNBbT8zZpuvhN3jv2q/dMKelCCb+/gRQUBI4P30/398QDY1e6aC/fI92BIRhCemYr8kKGgAcl/NvmH4Nwr78c9fwEbA8PTthydl+9VD0J8Sb1zdfvkQ9NdG9QdQCdx17V+0HGAYieZ0ZG21HFC64KT3FqSKU4AACPT2iapzkBCW69jf+JpPoFoSdLapL+VJUAhPNQB22g7QWxGiOwEAbNUB4oACYK++IFy0v4EKIFB/CQ4UAAZcVO2HRxIA/6AKYFF8BDprsvUkAYCr6lSkvRLVADvV0+rGpQHYKgOobccHAKbq9nwFWAFWgBXgfwgw55w26EMGAAyCAP6wRRjpQwUAcMw8LyumwoXAiqrPseMFKgD++uwrDvLjKtR9wk4fIgB2bprP0qfA2s1XjvrQAIDdLuqO7LSA+mxQHxoAhnaWsqiVcFLHTSQAsEen7G/JW5CgE0gqYps0AHdHtIeJBADtfr07MYCNlYw/AgA81qb2AHKv1ANoLLkHcOz7IQNAWQp0rlUHcPboK3iJdtlE4KOv4IW+gr0z1D1LPHQ6h137hoWy8wo826EROlRBoHo+9/CUzlsXTMyEbR88FwOQAADUx/ybPGoBQR0ez1hnJAlAObEUXhQ9iunMaf4o+/RWQyKAcq3lgZFM7weAJVWf7jgqAEN1R0QIoCQrwAqwAqwAKwDZcvyRruo5bRoAqG4hcLdvMQOhOTDlba5oU09h46217UVWKdEDbVTdR90mQrpg1m0eHktyLqiPfQ4y1lRIbLYIqt6AWtTnghVgBVgBVoAVYAVYAX4LIHQcEW1cAKCjf0QOO9PctVFheoCu/oFsbF5tJ3kzgBqgr78vbcWGfwyXABjo78utDQH7lyUABvr7gtQ8lwAY6O8Liu4GSwAM9PcFBTe5FABV1rTRWxSXbetFRgAG+pUAvoo2UCiq1K7DtuUA0jYKydssTpvDAdaUbakAoJPgJ/WwwUmHthboyt+twI9i6LFpuzYtEU52vAFQmgOMUQDBbPB3eiIWqRlUk2cdqwtOjBWoOMcqPm1X0YZi+v5bWyo8APYoACrcAjf2vG+Ur4AT6hgXu13eK9dN814bKsiG/bfnxbZEm5ADykWBYdv4jN8rSLNGirOibrnSGWuDnrbXcHgpj348QvzqpATniYcTS/2IxfgVmInaNZUKbXk5qLS47CbPxSjUJF6kFblMeu3AlkDDU6EgT+pQyTdQScZHx4BahXo2nl6EZKLk/zVWHgFMsSbzMK5t6t5HmCeDMeCrlmSGxbAyHJJ8Ult47gcnAVcF/FTOfR8AnP/0b1IbYwN3tS5pZGZHm2/PqDF2cs7r26w+57nm7UWr1ObXd2NLbfOyyGGan56m+TzlKcG9wY8296faIschvL5Kq20VWvkP08hTwh0U3SsAAAAASUVORK5CYII=" alt="Logo Jules"><span class="repli" style="background:#b06000">J</span></div>
+      <div><h3>Jules</h3><p class="qui">agent asynchrone dans le cloud</p></div>
+    </div>
+    <span class="statut actif">Actif</span>
+    <p class="image">Un sous-traitant à qui l'on confie un ticket : il clone ton dépôt GitHub sur une machine de Google, travaille seul et revient avec une pull request.</p>
+    <dl>
+      <dt>Pour qui</dt><dd>Gratuit : 15 tâches par jour. AI Pro : 100. AI Ultra : 300.</dd>
+      <dt>Comment</dt><dd>Site web, ou une étiquette posée sur une issue GitHub</dd>
+      <dt>Pour le kit</dt><dd>Hors sujet : le code part chez Google et rien ne tourne sur ton poste</dd>
+    </dl>
+  </article>
+
+</div>
+<p class="note">Logos repris le 21 déc. 2026 des sites officiels de chaque produit. Pour Code Assist, dont le site renvoie vers une page de fin de service, c'est l'étoile de la marque Gemini. La mention <code>&gt;_</code> signale une version en ligne de commande.</p>
+
+<h2>Comment on en est arrivé là</h2>
+<p class="chapeau">Les points gris sont passés, les points bleus sont à venir.</p>
+<ol class="frise">
+  <li class="passe"><time>19 mai 2026</time><span>Google annonce le passage de Gemini CLI à Antigravity CLI.</span></li>
+  <li class="passe"><time>18 juin 2026</time><span>Gemini CLI et Code Assist cessent de servir les particuliers (gratuit, AI Pro, AI Ultra). Antigravity CLI prend le relais.</span></li>
+  <li class="passe"><time>9 oct. 2026</time><span>Fin des ventes de Code Assist Standard et Enterprise.</span></li>
+  <li class="passe"><time>15 déc. 2026</time><span>Sur l'API, le modèle Argon renvoie désormais vers Carbon.</span></li>
+  <li class="passe"><time>21 déc. 2026</time><span>Sonde P0.3 du banc : seule l'application est installée, aucune commande sans interaction. M4 et M5 sont fermées.</span></li>
+  <li><time>31 janv. 2027</time><span>Derniers renouvellements annuels de Code Assist.</span></li>
+  <li><time>31 mars 2027</time><span>Fin des droits Code Assist inclus dans Gemini Enterprise.</span></li>
+  <li><time>31 déc. 2027</time><span>Derniers renouvellements mensuels de Code Assist.</span></li>
+</ol>
+
+<h2>Perso ou pro : qui a accès à quoi</h2>
+<p class="chapeau">La colonne en bleu est ton cas : un abonnement Google AI Pro personnel.</p>
+<div class="tableau">
+<table>
+  <thead><tr><th>Outil</th><th>Gratuit</th><th>AI Pro (toi)</th><th>AI Ultra</th><th>Entreprise</th><th>Clé API</th></tr></thead>
+  <tbody>
+    <tr><td>Antigravity (application)</td><td class="oui">oui, quota réduit</td><td class="oui toi">oui</td><td class="oui">oui</td><td class="oui">Team, Workspace, Enterprise</td><td class="oui">oui</td></tr>
+    <tr><td>Antigravity CLI <code>agy</code></td><td class="oui">oui, quota réduit</td><td class="oui toi">oui</td><td class="oui">oui</td><td class="oui">oui</td><td class="oui">oui, facturé</td></tr>
+    <tr><td>Gemini CLI</td><td class="non">non</td><td class="non toi">non</td><td class="non">non</td><td>Code Assist (fin de vie) ou Vertex</td><td class="oui">oui, facturé</td></tr>
+    <tr><td>Gemini Code Assist</td><td class="non">non</td><td class="non toi">non</td><td class="non">non</td><td>licences existantes seulement</td><td>—</td></tr>
+    <tr><td>Jules</td><td class="oui">15 tâches/jour</td><td class="oui toi">100 tâches/jour</td><td class="oui">300 tâches/jour</td><td>migration vers Antigravity</td><td>—</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Combien ça coûte</h2>
+<p class="chapeau">Deux façons de payer : un <b>abonnement</b> avec un quota (ce qui dépasse peut s'acheter en crédits), ou le <b>paiement au token</b> par une clé API.</p>
+<div class="tableau">
+<table>
+  <thead><tr><th>Formule</th><th>Prix</th><th>Ce que ça donne pour le code</th></tr></thead>
+  <tbody>
+    <tr><td>Gratuit</td><td>0 €</td><td>Antigravity avec un quota hebdomadaire, modèles Helium et Hydrogen</td></tr>
+    <tr><td>Google AI Plus</td><td>4,99 €/mois*</td><td>Comme le gratuit, plus du stockage</td></tr>
+    <tr class="toi"><td><b>Google AI Pro</b></td><td><b>21,99 €/mois</b></td><td>Antigravity et <code>agy</code> avec Neon, Carbon, Helium, Hydrogen, Claude Opus et Sonnet ; quota par fenêtre de 5 h plus un plafond par semaine</td></tr>
+    <tr><td>Google AI Ultra</td><td>99,99 € ou 219,99 €/mois</td><td>Le quota d'AI Pro ×5 ou ×20</td></tr>
+    <tr><td>Gemini Team (entreprise)</td><td>20 $ à 125 $ /siège/mois</td><td>Antigravity pour 200 personnes au plus ; données non utilisées pour l'entraînement</td></tr>
+    <tr><td>Gemini Enterprise</td><td>dès 30 $ /siège/mois</td><td>Antigravity avec un quota hebdomadaire mis en commun</td></tr>
+    <tr><td>Clé API Gemini</td><td>au token</td><td>Neon 3 $ / 15 $, Carbon 4 $ / 20 $, Helium et Hydrogen 1,50 $ / 7,50 $ (par million de tokens lus / écrits)</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">* Une autre page de Google affiche AI Plus à 9,99 €/mois : les deux pages se contredisent. Les quotas exacts des abonnements ne sont pas publiés.</p>
+
+<h2>Les modèles derrière ces outils</h2>
+<p class="chapeau">Tous les outils font appel aux mêmes familles de modèles Gemini 4. Du plus capable au plus léger :</p>
+<div class="modeles">
+  <div class="modele"><b>Carbon</b><div class="barre" style="background:#1a73e8;width:100%"></div><p>Le plus puissant, pour les revues à risque. AI Pro et plus. API : 4 $ / 20 $.</p></div>
+  <div class="modele"><b>Neon</b><div class="barre" style="background:#7b4fd6;width:80%"></div><p>Ton reviewer actuel. AI Pro et plus. API : 3 $ / 15 $.</p></div>
+  <div class="modele"><b>Helium</b><div class="barre" style="background:#188038;width:55%"></div><p>Le modèle par défaut des offres gratuites. API : 1,50 $ / 7,50 $.</p></div>
+  <div class="modele"><b>Hydrogen</b><div class="barre" style="background:#b06000;width:50%"></div><p>Léger et rapide, dans toutes les offres. Remplaçant probable de Flash pour M5.</p></div>
+</div>
+<p class="note">Les modèles Flash et Argon ne sont proposés dans Antigravity qu'aux entreprises. La longueur des barres situe seulement les modèles les uns par rapport aux autres : ce n'est pas une mesure.</p>
+
+<h2>Ce que ça change pour toi et pour le kit</h2>
+<div class="deux">
+  <div class="bloc">
+    <h3>Ce qu'on croyait</h3>
+    <ul>
+      <li>Antigravity ne se lance pas sans quelqu'un devant l'écran.</li>
+      <li>Donc tu dois ouvrir toi-même chaque session de revue Neon.</li>
+      <li>Donc les configurations M4 et M5 du banc sont fermées.</li>
+    </ul>
+  </div>
+  <div class="bloc">
+    <h3>Ce que dit la doc de Google</h3>
+    <ul>
+      <li><code>agy</code>, la version en ligne de commande, se lance depuis un script, avec ton quota AI Pro.</li>
+      <li>On peut lui autoriser les outils un par un et lui interdire <code>git push</code>.</li>
+      <li>Il n'est pas installé : la sonde de ce matin n'a vu que l'application.</li>
+    </ul>
+  </div>
+</div>
+<div class="encadre">
+  <strong>Prochaine étape proposée</strong>
+  Un petit lot à part, « sonde Antigravity CLI » (fiche <code>docs/spec-sonde-antigravity-cli.md</code>), à lancer après le run en cours :
+  <ul>
+    <li>ta part : l'installation, la connexion Google et le réglage des données ;</li>
+    <li>neuf vérifications sur un dépôt jouet, sans aucun coût facturé ;</li>
+    <li>puis le branchement dans <code>lancer_role.py</code> si elles passent.</li>
+  </ul>
+  Les points de vigilance : en offre personnelle, Google peut utiliser tes échanges pour améliorer ses modèles, sauf si tu le désactives ; et les quotas de l'offre Pro ne sont pas publiés.
+</div>
+
+<h2>Petit glossaire</h2>
+<dl class="glossaire">
+  <dt>CLI</dt><dd>Programme qu'on utilise en tapant des commandes dans un terminal, sans fenêtre ni bouton.</dd>
+  <dt>Sans interaction</dt><dd>Le programme reçoit sa consigne, travaille seul et s'arrête, sans rien demander. C'est ce qui permet à un script de l'enchaîner avec d'autres.</dd>
+  <dt>Agent de code</dt><dd>Un modèle d'IA qui ne se contente pas de répondre : il lit les fichiers, lance des commandes, modifie le code.</dd>
+  <dt>Quota</dt><dd>La quantité d'usage incluse dans un abonnement, remise à zéro toutes les 5 heures et plafonnée par semaine.</dd>
+  <dt>Clé API</dt><dd>Un accès direct aux modèles, sans abonnement, facturé au token consommé.</dd>
+  <dt>Token</dt><dd>Un morceau de texte, de l'ordre de trois quarts de mot. Les prix se donnent par million de tokens.</dd>
+  <dt>Approbation automatique</dt><dd>Laisser l'agent lancer des commandes sans demander. Sûr seulement avec une liste précise de ce qui est permis et interdit.</dd>
+</dl>
+
+<h2>Sources</h2>
+<ul class="sources">
+  <li>Google, annonce du passage à Antigravity CLI (19 mai 2026) : <a href="https://github.com/google-gemini/gemini-cli/discussions/27274">github.com/google-gemini/gemini-cli/discussions/27274</a></li>
+  <li>Antigravity, documentation : <a href="https://antigravity.google/docs/cli/headless">mode sans interaction</a>, <a href="https://antigravity.google/docs/models">modèles</a>, <a href="https://antigravity.google/docs/plans">offres</a>, <a href="https://antigravity.google/docs/business">entreprises</a>, <a href="https://antigravity.google/pricing">prix</a>, <a href="https://antigravity.google/terms">conditions</a></li>
+  <li>Gemini CLI : <a href="https://geminicli.com/docs/cli/cli-reference/">référence</a>, <a href="https://geminicli.com/docs/resources/quota-and-pricing/">quotas</a>, <a href="https://github.com/google-gemini/gemini-cli/releases">versions</a> (v0.74.1, 17 déc. 2026)</li>
+  <li>Code Assist : <a href="https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals">fin pour les particuliers</a>, <a href="https://docs.cloud.google.com/gemini/docs/codeassist/sunset">fin des offres Standard et Enterprise</a></li>
+  <li>Prix de l'API Gemini : <a href="https://aistudio.google.com/docs/pricing">aistudio.google.com/docs/pricing</a> · abonnements : <a href="https://gemini.google/subscriptions/">gemini.google/subscriptions</a> · Jules : <a href="https://jules.google/">jules.google</a></li>
+  <li>Étude détaillée : <code>docs/etudes/gemini-cli-2026-12-21.md</code></li>
+</ul>
+
+</main>
+<script>
+  // Repli : si un logo ne se charge pas (hors ligne), on affiche la lettre de couleur.
+  document.querySelectorAll('.logo img').forEach(function (img) {
+    function repli() { img.parentElement.classList.add('sans-image'); }
+    img.addEventListener('error', repli);
+    if (img.complete && img.naturalWidth === 0) repli();
+  });
+</script>
+</body>
+</html>
