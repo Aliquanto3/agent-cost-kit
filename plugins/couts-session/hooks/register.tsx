@@ -261,11 +261,16 @@ function arreter(): void {
  * (au plus une lecture par `LECTURE_TTL_MS`), pour la session `sessionId`. Jamais de requête de maintien.
  */
 let cache: (CacheEtat & { sessionId: string }) | undefined
-let ttlConnu: { sessionId: string; ttl?: Ttl; lecture: number } | undefined
+let ttlConnu: { sessionId: string; ttl?: Ttl; lecture: number; relue?: boolean } | undefined
 const LECTURE_TTL_MS = 5 * 60_000
 
-/** Un compte à rebours est à montrer (cache vivant, ou froid depuis moins de 30 min) : le minuteur doit tourner. */
-const compteVisible = (instant: number) => compteCache(cache, instant) !== undefined
+/**
+ * Un compte à rebours est à montrer (cache vivant, ou froid depuis moins de 30 min) : le minuteur doit tourner.
+ * Une heure lue avant un tour principal arrivé entre-temps (antérieure au départ) compte comme le départ :
+ * le compte qui vient d'être relancé est vivant, le minuteur ne s'arrête pas sur une valeur périmée.
+ */
+const compteVisible = (instant: number, id?: string) =>
+  !!cache && (id === undefined || cache.sessionId === id) && compteCache(cache, Math.max(instant, cache.depart)) !== undefined
 
 /** Durée de vie lue dans la transcription principale (erreur, fichier absent ou de plus de 4 Mio : `undefined`). */
 async function lireTtl($: EngineInterface, id: string): Promise<Ttl | undefined> {
@@ -286,13 +291,31 @@ async function suivreCache($: EngineInterface, sessionId: string, modele: string
   const connu = ttlConnu
   if (instant - connu.lecture >= LECTURE_TTL_MS) {
     connu.lecture = instant
+    connu.relue = false
     const lu = await lireTtl($, sessionId)
     if (lu) connu.ttl = lu
   }
-  cache = { sessionId, depart: instant, ttl: connu.ttl ?? '5m', suppose: connu.ttl === undefined, modele }
+  // Modèle absent : chaîne vide (pas de tarif, pas de montant), jamais d'erreur au rendu.
+  cache = { sessionId, depart: instant, ttl: connu.ttl ?? '5m', suppose: connu.ttl === undefined, modele: typeof modele === 'string' ? modele : '' }
   maintenant = instant
   demarrer($)
 }
+/**
+ * Durée supposée : la dernière réponse n'était peut-être pas encore écrite dans la transcription au
+ * `turn.complete`. Une seule relecture, au battement suivant, par lecture faite après un tour (au plus
+ * deux lectures par 5 min). Un tour principal arrivé pendant la lecture garde son propre état.
+ */
+async function relireTtl($: EngineInterface, id: string): Promise<void> {
+  const c = cache
+  const connu = ttlConnu
+  if (!c || !c.suppose || c.sessionId !== id || connu?.sessionId !== id || connu.relue !== false) return
+  connu.relue = true
+  const lu = await lireTtl($, id)
+  if (!lu || ttlConnu !== connu) return
+  if (connu.ttl === undefined) connu.ttl = lu
+  if (cache === c) cache = { ...c, ttl: lu, suppose: false }
+}
+
 function demarrer($: EngineInterface): void {
   if (!minuteur) minuteur = $.clock.every(PERIODE_MS, () => void battre($))
 }
@@ -307,14 +330,16 @@ async function battre($: EngineInterface): Promise<void> {
     const id = await $.session.id()
     const ids = cumul && cumul.sessionId === id ? Object.keys(cumul.enCours ?? {}) : []
     const [liste, instant] = await Promise.all([ids.length > 0 ? $.agent.list() : Promise.resolve([]), $.clock.now()])
-    const visible = cache?.sessionId === id && compteVisible(instant)
-    if (ids.length === 0 && !visible) {
+    await relireTtl($, id)
+    if (ids.length === 0 && !compteVisible(instant, id)) {
       // Fin du compte (froid depuis 30 min) : un dernier rendu l'efface, puis le minuteur s'arrête.
       if (cache) {
         cache = undefined
         await $.ui.invalidate('ui.render')
       }
-      return arreter()
+      // Un tour principal pendant l'attente a relancé le compte : le minuteur continue.
+      if (!compteVisible(instant, id)) arreter()
+      return
     }
     const statuts = new Map(liste.map(a => [a.id, a.status]))
     const finis = ids.filter(i => {
@@ -325,7 +350,8 @@ async function battre($: EngineInterface): Promise<void> {
     if (finis.length > 0) retirer(finis)
     maintenant = instant
     await $.ui.invalidate('ui.render')
-    if (Object.keys(cumul?.enCours ?? {}).length === 0 && !visible) arreter()
+    // Relu après l'attente : un tour principal arrivé pendant `invalidate` a pu relancer le compte.
+    if (Object.keys(cumul?.enCours ?? {}).length === 0 && !compteVisible(instant, id)) arreter()
   })
 }
 

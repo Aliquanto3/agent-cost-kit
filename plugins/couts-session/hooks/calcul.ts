@@ -31,7 +31,13 @@ export function famille(modele: string): string | undefined {
   return Object.keys(PRIX.familles).find(nom => modele.includes(nom))
 }
 
-type Tarif = { entree: number; sortie: number; lecture: number; ecriture_cache?: { '5m': number; '1h': number } }
+type Tarif = {
+  entree: number
+  sortie: number
+  lecture: number
+  ecriture_cache?: { '5m': number; '1h': number }
+  long_contexte?: { seuil_tokens: number; facteur: number }
+}
 
 /** `cle` préfixe `modele` sans couper un numéro : claude-opus-4-5 couvre claude-opus-4-5[1m], pas claude-opus-4-50. */
 export function prefixe(modele: string, cle: string): boolean {
@@ -207,10 +213,15 @@ export function minutesCache(resteMs: number): string {
   return resteMs < 60_000 ? '< 1 min' : `${Math.ceil(resteMs / 60_000)} min`
 }
 
-/** Surcoût (dollars) d'une relance après expiration : contexte × (prix d'écriture du TTL − prix de lecture). Hors tarif : `undefined`. */
+/**
+ * Surcoût (dollars) d'une relance après expiration : contexte × (prix d'écriture du TTL − prix de lecture). Hors tarif : `undefined`.
+ * Une seule requête, de prompt connu : le palier long contexte (`long_contexte`, Haiku 5.5 au-delà de 100 000 tokens)
+ * s'applique, comme dans mesurer_couts.py. `inference_geo` reste hors calcul (absent de l'usage du mod, voir `cout`).
+ */
 export function surcoutCache(modele: string, tokensContexte: number | undefined, ttl: Ttl): number | undefined {
   const f = tarif(modele)
   if (!f || tokensContexte === undefined || !Number.isFinite(tokensContexte)) return undefined
   const ecriture = f.ecriture_cache ?? PRIX.ecriture_cache
-  return (tokensContexte * (ecriture[ttl] * f.entree - f.lecture)) / 1e6
+  const facteur = f.long_contexte && tokensContexte > f.long_contexte.seuil_tokens ? f.long_contexte.facteur : 1
+  return (tokensContexte * (ecriture[ttl] * f.entree - f.lecture) * facteur) / 1e6
 }

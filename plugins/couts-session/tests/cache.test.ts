@@ -193,6 +193,16 @@ describe('ligne « Cache principal », niveaux 1 et 2', () => {
     await ui.press({ key: 'niveau' })
     expect(await lignes(ui)).toContain('Cache principal : expire dans 5 min (TTL 5 min)')
   })
+
+  test('usage sans modèle : ligne sans montant, sans erreur', async ($, on) => {
+    monde(on, { [PRINCIPAL]: M5 })
+    mock.clock(on, { now: DEPART })
+    const { model: _m, ...usage } = fin().usage
+    await $.turn.complete({ ...fin(), usage: usage as never })
+    const ui = await monter($)
+    await ui.press({ key: 'niveau' })
+    expect(await lignes(ui)).toContain('Cache principal : expire dans 5 min (TTL 5 min)')
+  })
 })
 
 describe('durée de vie lue dans la transcription', () => {
@@ -219,6 +229,29 @@ describe('durée de vie lue dans la transcription', () => {
     mock.clock(on, { now: DEPART })
     await $.turn.complete(fin('A1'))
     expect(m.lectures).toBe(0)
+  })
+
+  test('durée supposée (réponse pas encore écrite au turn.complete) : une seule relecture au battement suivant', async ($, on) => {
+    const m = monde(on, { [PRINCIPAL]: '' }) // transcription présente, réponse du tour pas encore écrite
+    const horloge = mock.clock(on, { now: DEPART })
+    await $.turn.complete(fin())
+    expect(m.lectures).toBe(1)
+    m.fichiers[PRINCIPAL] = H1 // la réponse arrive dans la transcription après la fin du tour
+    const ui = await monter($)
+    await ui.press({ key: 'niveau' })
+    await horloge.advance(30_000)
+    expect(m.lectures).toBe(2)
+    expect(await lignes(ui)).toContain('Cache principal : expire dans 60 min (TTL 1 h) · relancer après coûtera ≈ +1,17 $')
+    await horloge.advance(2 * MIN)
+    expect(m.lectures).toBe(2)
+  })
+
+  test('durée toujours introuvable : une seule relecture, pas une par battement', async ($, on) => {
+    const m = monde(on, { [PRINCIPAL]: transcription(ligne('m1')) })
+    const horloge = mock.clock(on, { now: DEPART })
+    await $.turn.complete(fin())
+    await horloge.advance(4 * MIN)
+    expect(m.lectures).toBe(2)
   })
 })
 
@@ -313,6 +346,12 @@ describe('calculs du cache', () => {
     expect(Math.round((surcoutCache(OPUS, 150_000, '1h') ?? 0) * 100)).toBe(117)
     expect(surcoutCache('modele-inconnu', 150_000, '5m')).toBeUndefined()
     expect(surcoutCache(OPUS, undefined, '5m')).toBeUndefined()
+  })
+
+  test('surcoutCache : palier long contexte de Haiku 5.5 (x 5 au-delà de 100 000 tokens)', () => {
+    // (1,25 × 0,10 − 0,01) $/Mtok = 0,115 $/Mtok ; x 5 au-delà du seuil.
+    expect(Math.round((surcoutCache('claude-haiku-5-5', 100_000, '5m') ?? 0) * 1e6)).toBe(11_500)
+    expect(Math.round((surcoutCache('claude-haiku-5-5', 150_000, '5m') ?? 0) * 1e6)).toBe(86_250)
   })
 
   test('ligneCache : vivant, froid, supposé, sans montant', () => {
