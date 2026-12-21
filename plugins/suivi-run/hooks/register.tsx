@@ -1,6 +1,8 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import { alertes, cleGardees, idStory, ligneAgir, lireLimites, lireSynthese, panneau, scriptInstalle, tete, worktreesEtat } from './rendu'
+import { cleQuota, contenuQuota, doitEcrire, evaluer, signature, suivre } from './projection'
+import type { Fenetre, Serie } from './projection'
+import { alertes, cleGardees, decalagePoste, idStory, ligneAgir, lireLimites, lireSynthese, panneau, quotaPire, scriptInstalle, tete, texteQuota, worktreesEtat } from './rendu'
 import type { Operation, SousAgent, Synthese, Usage } from '../types'
 
 /**
@@ -40,6 +42,10 @@ let rechercheInstant: number | undefined
 let worktreeEtat: string | undefined
 let lecture: Promise<void> | undefined
 let maintenant = 0
+/** Échantillons de quota par fenêtre (état du mod, modifié hors rendu), et dernière écriture de `quota.json`. */
+let series = new Map<string, Serie>()
+let fenetres: Fenetre[] = []
+let ecriture: { t: number; signature: string } | undefined
 const agents = new Map<string, SousAgent>()
 /** Tous les sous-agents lancés dans le processus : un sous-agent réveillé (SendMessage) y reprend sa fiche. */
 const fiches = new Map<string, SousAgent>()
@@ -141,18 +147,74 @@ async function notifier($: EngineInterface): Promise<void> {
   if (nouvelles.length === 0 && gardees.length === notifiees.length) return
   notifiees = [...gardees, ...nouvelles.map(n => n.cle)].slice(-NOTIFIEES_GARDEES)
   await $.store.set('notifiees', notifiees)
-  for (const n of nouvelles) {
+  for (const n of nouvelles) await envoyer($, n.texte)
+}
+
+async function envoyer($: EngineInterface, texte: string): Promise<void> {
+  try {
+    await $.ui.notify(texte, { title: 'suivi-run' })
+  } catch (e) {
+    // `$.ui.notify` n'existe pas en 2.1.280 (ni ailleurs sans canal) : repli sur un toast.
+    $.ui.log(`suivi-run : notification non envoyée (${message(e)}), toast à la place`)
     try {
-      await $.ui.notify(n.texte, { title: 'suivi-run' })
-    } catch (e) {
-      // `$.ui.notify` n'existe pas en 2.1.280 (ni ailleurs sans canal) : repli sur un toast.
-      $.ui.log(`suivi-run : notification non envoyée (${message(e)}), toast à la place`)
-      try {
-        $.ui.toast(`suivi-run · ${n.texte}`)
-      } catch {
-        // sans toast non plus : la bande et le panneau montrent l'action en attente
-      }
+      $.ui.toast(`suivi-run · ${texte}`)
+    } catch {
+      // sans toast non plus : la bande et le panneau montrent l'action en attente
     }
+  }
+}
+
+/**
+ * Lit les quotas, prend un échantillon par fenêtre (un par minute au plus), notifie une fois par
+ * (fenêtre, niveau, remise) et écrit `quota.json` pour l'orchestrateur. Hors rendu ; jamais d'erreur.
+ */
+async function suivreQuota($: EngineInterface, instant: number): Promise<void> {
+  const { limites } = await lireUsage($)
+  if (!limites || limites.length === 0) {
+    series = new Map()
+    fenetres = []
+    return
+  }
+  const suivantes = new Map<string, Serie>()
+  let retirees: string[] = []
+  for (const l of limites) {
+    const { serie, remis } = suivre(series.get(l.genre), l, instant)
+    suivantes.set(l.genre, serie)
+    // Baisse ou remise à zéro : les alertes de cette fenêtre pourront de nouveau être notifiées.
+    if (remis) retirees = [...retirees, `quota:${l.genre}:`]
+  }
+  series = suivantes
+  fenetres = evaluer(limites, series, instant)
+  if (retirees.length > 0) {
+    const gardees = notifiees.filter(k => !retirees.some(p => k.startsWith(p)))
+    if (gardees.length !== notifiees.length) {
+      notifiees = gardees
+      await $.store.set('notifiees', notifiees)
+    }
+  }
+  const nouvelles = fenetres.filter(f => f.niveau !== 'vert' && !notifiees.includes(cleQuota(f)))
+  if (nouvelles.length > 0) {
+    notifiees = [...notifiees, ...nouvelles.map(cleQuota)].slice(-NOTIFIEES_GARDEES)
+    await $.store.set('notifiees', notifiees)
+    for (const f of nouvelles) await envoyer($, texteQuota(f, instant, decalagePoste))
+  }
+  await ecrireQuota($, instant)
+}
+
+/**
+ * `<accueil>/.claude/cost-kit/quota.json`. Sans `$.fs.write` (absent en 2.1.280) l'appel échoue : rien n'est
+ * écrit, sans erreur pour le tour (même repli que `$.ui.notify`). Sans accueil (ni USERPROFILE ni HOME), rien non plus.
+ */
+async function ecrireQuota($: EngineInterface, instant: number): Promise<void> {
+  if (!doitEcrire(fenetres, ecriture, instant)) return
+  // Une seule tentative par échéance : un échec n'est pas réessayé avant la minute suivante.
+  ecriture = { t: instant, signature: signature(fenetres) }
+  try {
+    const accueil = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+    if (!accueil) return
+    await $.fs.write(`${accueil}/.claude/cost-kit/quota.json`, contenuQuota(fenetres, instant))
+  } catch (e) {
+    $.ui.log(`suivi-run : quota.json non écrit (${message(e)})`)
   }
 }
 
@@ -286,6 +348,7 @@ async function battre($: EngineInterface): Promise<void> {
       }
     }
     maintenant = instant
+    if (actif) await suivreQuota($, instant)
     await $.ui.invalidate('ui.render')
   })
 }
@@ -329,10 +392,16 @@ export const register: Register = on => {
     await sansEchec($, async () => {
       await chargerPrefs($)
       await $.command.register({ name: 'suivi-run', description: "Ouvre ou déplie le panneau d'avancement du run autonome" })
+      series = new Map()
+      fenetres = []
+      ecriture = undefined
       maintenant = await $.clock.now()
       if (!minuteur) minuteur = $.clock.every(PERIODE_MS, () => void battre($))
       // Sans attendre le script : la session démarre tout de suite.
-      void sansEchec($, () => rafraichir($, true))
+      void sansEchec($, async () => {
+        await rafraichir($, true)
+        if (actif) await suivreQuota($, await $.clock.now())
+      })
     })
     return result
   })
@@ -433,6 +502,7 @@ export const register: Register = on => {
       agents: [...agents.values()],
       operations: [...operations.values()],
       usage: await lireUsage($),
+      series,
       maintenant: maintenant || (await $.clock.now()),
       largeur,
     })
@@ -466,7 +536,7 @@ export const register: Register = on => {
     if (replie || cache) {
       bouton = (
         <Button key="replie" plain hotkey="3" dimColor onPress={() => (cache ? sansEchec($, () => ouvrir($)) : basculer($))}>
-          {`${tete(synthese, true, erreur, largeur - aide.length)}${aide}`}
+          {`${tete(synthese, true, erreur, largeur - aide.length, quotaPire(fenetres))}${aide}`}
         </Button>
       )
     } else {

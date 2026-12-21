@@ -34,6 +34,7 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 - Mods : état de module et `$.store` modifiés hors rendu ; rendu pur ; `$.ui.invalidate` après changement, jamais dans le rendu.
 - Processus lancés par un mod : délai borné, un seul en vol à la fois, résultat ignoré s'il arrive après un changement de projet.
 - Fichier écrit par un script et lu par un autre processus (mod, hook) : écriture atomique (temporaire puis `os.replace`) ; les sorties existantes (`write_text` direct) ne sont pas concernées.
+- Exception : `~/.claude/cost-kit/quota.json`, écrit par le mod `suivi-run` (`$.fs.write`, sans renommage possible dans `$.fs`). Moins de 1 Kio, un seul `write`. Le lecteur (l'orchestrateur, `modeles/run-autonome.md`) relit une fois après 2 s un JSON illisible, puis tient le quota pour inconnu. Il ne contient ni identifiant de session, ni chemin, ni coût.
 
 ## 5. Hygiène des tests
 
