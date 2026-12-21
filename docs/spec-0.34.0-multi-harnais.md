@@ -87,6 +87,39 @@ Critères :
 - Étant donné le code du script, alors il ne contient ni `--bare`, ni `push`, ni `merge` dans une commande (test par lecture du source).
 - Les tests ne lancent aucun vrai harnais : CI sur les trois OS sans Claude, Vibe ni Antigravity installés.
 
+## Revue (story 4.1)
+
+### Passe 1 (2026-12-21, SHA revu c0000e6, CI absente)
+
+CI absente : branche non poussée à la revue, consigne de l'orchestrateur ; la CI de branche (ubuntu-latest, windows-latest) reste à lire sur le SHA final avant fusion. Base origin/master 322281e, à jour. Tests locaux sous Windows.
+
+- **Important**, medium, second avis 1, corrigé : un rapport préexistant (appel précédent) que le harnais ne réécrit pas donnait le code 0. Date (ns) et taille sont relevées avant le lancement. Si elles sont inchangées après, l'incident est `rapport_vide` (`scripts/lancer_role.py`, `main`). Le fichier n'est ni effacé ni renommé. Test `test_rapport_preexistant_non_reecrit_code_1`.
+- **Important**, medium, second avis 2, corrigé : un TOML de rôle Vibe sans `active_model` produisait `--model None` puis `AttributeError` dans `masquer`. Un TOML invalide ou non UTF-8 finissait en traceback, sans `appel.json`. Désormais : code 64 (`usage`), manifeste écrit, rien de lancé (`commande_vibe`). Test `test_vibe_toml_de_role_invalide_code_64`, 3 cas.
+- **Important**, medium, second avis 3, corrigé : le contrôle 4 ne comparait que les lignes porcelain. Réécrire un fichier déjà modifié ou non suivi passait inaperçu sur un arbre sale. Chaque entrée de `statut` porte maintenant le SHA-256 du contenu. Tests `test_second_avis_reecrit_un_fichier_deja_sale_code_4` et `test_second_avis_arbre_sale_inchange_code_0`.
+- **Important**, medium, second avis 4, corrigé : le test du délai exigeait que le petit-enfant écrive son témoin dans les 2 s. Le faux harnais écrit maintenant le PID du petit-enfant dès son lancement. Le test exige ce PID, puis un témoin figé, absent ou non, pendant 3 s. Le critère n'est pas relâché : `--time-limit 2`, moins de 10 s, aucun survivant.
+- **Nit**, low, second avis 5, corrigé (doc) : `git -C <dossier> push` ou `env git push` échappent à `--disallowedTools`. Limite documentée dans `docs/multi-harnais.md`.
+- **Nit**, low, second avis 6, corrigé (doc) : quand le harnais sort normalement, les processus qu'il laisse ne sont pas tués. Hors spec, documenté.
+- **Nit**, low, second avis 7, rejeté : `--max-budget-usd` sous Claude est voulu, et la doc dit déjà que ce n'est pas un plafond garanti (« Limites », « Prix »).
+- **Nit**, low, second avis 8, corrigé (doc) : sous Vibe, le balayage par date de modification de la racine globale peut lister une session concurrente. Documenté ; `sessions[0]` reste l'uuid fixé.
+- **Nit**, low, revue, reporté : sous Windows, une CLI `.cmd` (installation npm de Claude) reçoit ses arguments par `cmd.exe`, où `%` et `&` ne sont pas neutralisés hors guillemets (« BatBadBut »). Les arguments viennent du pilote, pas d'un tiers. À vérifier en phase 0 : `where claude` doit pointer vers un `.exe`.
+- **Nit**, low, revue, reporté : le critère « CI sur les trois OS » n'est pas tenu par `ci.yml`, qui ne joue que `ubuntu-latest` et `windows-latest`. Le délai est couvert sous Linux et Windows, comme le critère l'exige ; macOS n'est pas testé. Sort de la story.
+- Vérifié sans constat : la consigne ne passe jamais par argv (stdin Claude, `--prompt-file` Vibe) ; aucun `shell=True` ; l'exécutable est résolu par `shutil.which`. Options Claude et Vibe vérifiées contre `claude --help` et `vibe --help` locaux, `--allowedTools` variadique suivi d'une option. Sous POSIX, `start_new_session` puis `killpg` : SIGTERM, 5 s de grâce, SIGKILL au groupe même après la sortie du meneur. Priorité des codes, ancêtre par `rev-list --count HEAD..<base>`, clés du format 1 inchangées. Compatibilité Python 3.10 vérifiée à la lecture. Complexité : 0 constat.
+
+### Passe 2 (2026-12-21, SHA revu 382ad6e, CI verte)
+
+CI de branche verte sur 382ad6e (run 50766702514) : tests ubuntu-latest (1348 passés, 1 ignoré, `test_lancer_role.py` compris) et windows-latest, validation. Base origin/master 322281e, à jour. Relu seulement `c0000e6..382ad6e`.
+
+- **Important**, medium, revue, corrigé : `empreinte` lisait chaque fichier modifié ou non suivi d'un bloc (`read_bytes`) et suivait les liens symboliques. Un gros fichier non suivi pouvait lever `MemoryError`, que rien n'attrape : traceback sans `appel.json`. Un lien vers `/dev/zero` bloquait le script avant le lancement. L'empreinte est maintenant lue par blocs de 1 Mio, d'après `lstat`. Un lien est haché sur sa cible, comme Git. Un fichier non régulier (FIFO, dossier) vaut `None`. Elle n'est calculée que pour les rôles en lecture (`second-avis`, `lookup`). Test `test_empreinte_par_blocs_sans_suivre_ni_bloquer`.
+- **Nit**, low, revue, corrigé : sous tomllib, un TOML de rôle Vibe avec `instructions` ou `enabled_tools` mal typés finissait en `TypeError`, sans `appel.json`. Il donne maintenant le code 64. Deux cas ajoutés à `test_vibe_toml_de_role_invalide_code_64`, ignorés sous Python 3.10 (lecteur minimal sans types).
+- Vérifié sans constat : rapport préexistant. Il n'y a faux positif que si le harnais réécrit le rapport à la même taille et à la même date que l'appel précédent. Il faudrait donc moins d'un pas d'horloge du système de fichiers entre deux appels : 2 s sous FAT, 1 s sous HFS+ ou ext3, quelques ms sous ext4 ou NTFS. C'est exclu, car le démarrage d'un harnais dure plus longtemps. Avec `--untracked-files=all`, Git ne liste que des fichiers, jamais un dossier `?? dir/`. Le test du délai passe sous ubuntu-latest et windows-latest. Le contrat `appel.json` (clés, codes) n'a pas changé. Complexité : 0 constat.
+
+### Passe 3 (2026-12-21, SHA revu 91a290f, CI verte)
+
+CI de branche verte sur 91a290f. Base origin/master 322281e, à jour (pas de rebase). Relu seulement `382ad6e..91a290f`.
+
+- **Nit**, low, revue, rejeté : un fichier non régulier (FIFO, périphérique, jonction Windows) vaut `None` avant et après l'appel, donc un changement de son contenu passe inaperçu. Sa ligne porcelain reste comparée, et Git ne suit pas ces fichiers (une jonction est un dossier pour lui) : acceptable pour un garde-fou de rôle en lecture.
+- Vérifié sans constat, en exécutant `empreinte` sous Windows : jonction → `None`, fichier verrouillé par `msvcrt.locking` → `PermissionError` attrapée, `None`. Lien cassé ou vers un dossier : `lstat` et `readlink` ne suivent pas la cible, toute `OSError` est attrapée. Aucune autre exception possible (`os.fsencode` sur un `str`). `statut` avant et après utilise la même empreinte : la comparaison n'a lieu que pour les rôles en lecture, où `contenu` vaut `True` des deux côtés. TOML mal typé → 64 sous tomllib ; le lecteur minimal de Python 3.10 ne produit que des `str` et des listes de `str`. ruff, `tests/test_lancer_role.py` (41 passés) et `generer_cibles.py --verifier` verts en local. Complexité : 0 constat.
+
 ## Story 4.2 — Coût par story, tous harnais
 
 Fichiers : `scripts/mesurer_couts.py`, `tests/test_mesurer_appels.py` (nouveau), `docs/mesurer-couts.md` (section « Plusieurs harnais par story »). Les cibles Vibe et Antigravity sont régénérées par `scripts/generer_cibles.py` si une source change.
