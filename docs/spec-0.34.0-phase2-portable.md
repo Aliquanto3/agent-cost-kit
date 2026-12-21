@@ -69,3 +69,11 @@ CI de branche : aucune (pas de PR, `ci.yml` limité à `master`). Branche à jou
 - Vérifié sans constat : réserve des chaînes en vol (attente sous `Condition`, réveil à chaque fin, pas d'interblocage à 2 workers ; une chaîne seule part toujours si le cumul est sous 21 $), préfixes de `PROTOCOLE` égaux aux libellés des incidents, `--only` exact, clone R1 commité (diff non vide pour `antigravity`), `verifier-poste` (`gh`/`claude auth status`), `lit_json`.
 - Nit · low · revue · reporté · un essai dont seul le coût n'est pas mesuré est rejoué une fois (clone livré supprimé, chaîne repayée) : choix conservateur de la passe 1, à revoir si `mesurer_couts --appels` échoue sur le portable.
 - Pre-existing · low · revue · noté · un essai tué en cours (poste éteint) n'écrit pas de `resultat.json` : son coût réel n'entre pas au cumul. Relever `/usage` au réveil, comme le prévoit le prompt de nuit.
+
+### Passe 3 (2026-12-21, SHA revu b0075e6, CI absente)
+
+CI de branche : aucune. Branche non rebasée : 3 commits de retard sur `master` (551d7f5, PR 139, `lancer_role.py` et ses tests seulement, disjoints du banc) ; rebase non fait pour pousser sans force. Seul le diff de66894..b0075e6 est relu.
+
+- Vérifié sans constat · `remise_passee` : `quota.json` écrit par `toISOString()` (suffixe `Z`), comparaison en UTC conscient, donc indépendante du fuseau du portable ; décalage explicite (`+01:00`) correct ; heure naïve lue en UTC (cohérent avec l'écrivain, cas hypothétique). Remise `null`, vide, illisible ou en millisecondes : le relevé bloque toujours (prudent, conforme à `modeles/run-autonome.md`). Une autre fenêtre à 90 % dont la remise est future bloque encore.
+- Vérifié sans constat · report d'`exec_essai` : rempli avant le `shutil.move`, local à chaque essai (pas d'état partagé entre workers) ; exception avant l'archivage : l'ancien `resultat.json` prime (`elif`), pas de double comptage.
+- Tests : `test_banc_p2`, `test_docs_vibe`, `test_vitrine`, `test_banc_vibe`, `test_lancer_role` (91 réussis), `ruff` propre. Aucun correctif.
