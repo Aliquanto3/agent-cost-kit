@@ -26,6 +26,9 @@ Deux modes :
 - **Copilot** (``--copilot [dossier]``, défaut ``$COPILOT_HOME`` ou ``~/.copilot``) : voir ``mesure_copilot.py`` (blocs
   ``"source": "copilot"``, coût en équivalent API ou ``null``, ``credits_aiu`` à part, impact ``null``). ``--detail`` ne couvre
   pas les appels Copilot.
+- **Kilo Code** (``--kilo [dossier]``, sans valeur : tous les forks VS Code trouvés) : voir ``mesure_kilo.py`` (blocs
+  ``"source": "kilo"``, coût rapporté par Kilo ou équivalent API, ou ``null``, impact ``null``, en-tête ``kilo`` avec les forks
+  trouvés). ``--detail`` ne couvre pas les appels Kilo.
 - **OpenCode** (``--opencode [base]``, défaut ``$OPENCODE_DB`` ou ``~/.local/share/opencode/opencode.db``) : voir
   ``mesure_opencode.py`` (blocs ``"source": "opencode"``, coût stocké par OpenCode ou ``null``, impact paramétrique des modèles hébergés
   avec ``qualite`` profil / proxy / local / non_estime, ou ``null``). Les
@@ -71,6 +74,7 @@ import bilan_detail as bd
 import bilan_i18n as i18n
 import mesure_codex as mcx
 import mesure_copilot as mcp
+import mesure_kilo as mk
 import mesure_opencode as mo
 import mesurer_couts as mc
 import retention
@@ -208,6 +212,15 @@ def repertoire_copilot(valeur: str | Path | None) -> tuple[Path | None, str | No
     if valeur == "":
         return mcp.repertoire_defaut()
     return Path(valeur), "option"
+
+
+def dossiers_kilo(valeur: str | Path | None) -> tuple[list[tuple[str, Path]] | None, str | None]:
+    """``--kilo`` absent : (None, None) ; sans valeur : les dossiers ``tasks`` de tous les forks trouvés ; sinon le dossier donné."""
+    if valeur is None:
+        return None, None
+    if valeur == "":
+        return mk.decouvrir(), "defaut"
+    return [("dossier", Path(valeur))], "option"
 
 
 def base_opencode(valeur: str | Path | None) -> tuple[Path | None, str | None]:
@@ -553,7 +566,7 @@ def langues_demandees(valeur: str | None) -> tuple[str, ...]:
 
 
 def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None = None, entete_opencode: dict | None = None,
-                     entete_copilot: dict | None = None) -> None:
+                     entete_copilot: dict | None = None, entete_kilo: dict | None = None) -> None:
     print(f"\n{titre}")
     print(f"{'modèle':28} {'input traité':>14} {'output':>10} {'coût $':>9} {'kgCO2e':>14}")
     for m in modeles:
@@ -593,6 +606,8 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
         print(ligne_codex)
     for ligne_copilot in mcp.lignes_console(modeles, entete_copilot):
         print(ligne_copilot)
+    for ligne_kilo in mk.lignes_console(modeles, entete_kilo):
+        print(ligne_kilo)
     for ligne_opencode in mo.lignes_console(modeles, entete_opencode):
         print(ligne_opencode)
 
@@ -621,8 +636,12 @@ def commande_collecte(options) -> int:
     if copilot is not None and not copilot.is_dir():
         print(f"Aucun dossier de sessions Copilot sous {copilot}", file=sys.stderr)
         return 1
+    kilo, kilo_type = dossiers_kilo(getattr(options, "kilo", None))
+    if kilo is not None and not any(d.is_dir() for _, d in kilo):
+        print("Aucun dossier de tâches Kilo Code trouvé" + (f" sous {kilo[0][1]}" if kilo else ""), file=sys.stderr)
+        return 1
     opencode, opencode_type = base_opencode(getattr(options, "opencode", None))
-    if not projets and vibe is None and antigravity is None and codex is None and copilot is None and opencode is None:
+    if not projets and vibe is None and antigravity is None and codex is None and copilot is None and kilo is None and opencode is None:
         print(f"Aucun dossier de transcriptions sous {', '.join(map(str, racines))}" + (f" pour {options.dossier}" if options.dossier else ""), file=sys.stderr)
         return 1
     uniques_claude, infos = collecter_bruts(projets, detail) if projets else ([], {})
@@ -651,6 +670,13 @@ def commande_collecte(options) -> int:
         copilot_retenus = [a for a in copilot_appels if dans_periode(a["ts"], mois, du, au)]
         if not copilot_appels:
             print(f"Aucun usage Copilot reconnaissable sous {copilot} (session.usage_record ou cumuls attendus).", file=sys.stderr)
+    kilo_retenus: list[dict] = []
+    kilo_infos: dict = {}
+    if kilo is not None:
+        kilo_appels, kilo_infos = mk.collecter(kilo)
+        kilo_retenus = [a for a in kilo_appels if dans_periode(a["ts"], mois, du, au)]
+        if not kilo_appels:
+            print("Aucun appel Kilo Code reconnaissable (entrées api_req_started attendues).", file=sys.stderr)
     opencode_retenus: list[dict] = []
     opencode_infos: dict = {}
     if opencode is not None:
@@ -658,14 +684,14 @@ def commande_collecte(options) -> int:
             opencode_retenus, opencode_infos = collecter_opencode(opencode, mois, du, au)
         except mo.ErreurOpenCode as erreur:
             print(f"OpenCode : {erreur}", file=sys.stderr)
-            if not projets and vibe is None and antigravity is None and codex is None and copilot is None:
+            if not projets and vibe is None and antigravity is None and codex is None and copilot is None and kilo is None:
                 return 1  # seule source demandée : rien à écrire
             print("OpenCode écarté du bilan ; les autres sources sont traitées.", file=sys.stderr)
             opencode = None
         else:
             if not opencode_retenus:
                 print(f"Aucune session OpenCode pour {libelle}.", file=sys.stderr)
-    if not retenus and not opencode_retenus and not copilot_retenus and all(a["non_ventiles"] for a in codex_retenus):
+    if not retenus and not opencode_retenus and not copilot_retenus and not kilo_retenus and all(a["non_ventiles"] for a in codex_retenus):
         # Des tokens Codex non ventilés seuls ne font aucune ligne de modèle : pas de bilan vide.
         non_ventiles = sum(a["non_ventiles"] for a in codex_retenus)
         nombre = f"{non_ventiles:,}".replace(",", " ")
@@ -683,13 +709,14 @@ def commande_collecte(options) -> int:
             ("antigravity", antigravity is not None and any(a["id"] in ids_ag for a in retenus)),
             (mcx.SOURCE, bool(codex_retenus)),
             (mcp.SOURCE, bool(copilot_retenus)),
+            (mk.SOURCE, bool(kilo_retenus)),
             (mo.SOURCE, bool(opencode_retenus)),
         )
         if present
     ]
     modeles = par_modele(retenus, options.mix, options.methode)
     couverture = couverture_modeles(modeles)
-    tous = sorted(retenus + codex_retenus + copilot_retenus + opencode_retenus, key=lambda a: mc.instant(a["ts"]))
+    tous = sorted(retenus + codex_retenus + copilot_retenus + kilo_retenus + opencode_retenus, key=lambda a: mc.instant(a["ts"]))
     bilan = {
         "schema": SCHEMA,
         "machine": options.machine,
@@ -713,6 +740,9 @@ def commande_collecte(options) -> int:
     if copilot_retenus:
         modeles.extend(mcp.par_modele(copilot_retenus, options.methode))
         bilan[mcp.SOURCE] = mcp.entete(copilot_retenus, copilot_infos, copilot_type)
+    if kilo_retenus:
+        modeles.extend(mk.par_modele(kilo_retenus, options.methode))
+        bilan[mk.SOURCE] = mk.entete(kilo_retenus, kilo_infos, kilo_type)
     if opencode_retenus:
         modeles.extend(mo.par_modele(opencode_retenus, options.mix, options.methode, getattr(options, "mix_local", None)))
         bilan[mo.SOURCE] = mo.entete(opencode_retenus, opencode_infos, opencode_type)
@@ -736,7 +766,7 @@ def commande_collecte(options) -> int:
     ecrire_bilan(bilan, options.out, f"{du}_{au}" if du else mois, options.machine,
                  langues_demandees(getattr(options, "langues", None)))
     afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}", bilan.get(mcx.SOURCE), bilan.get(mo.SOURCE),
-                     bilan.get(mcp.SOURCE))
+                     bilan.get(mcp.SOURCE), bilan.get(mk.SOURCE))
     return 0
 
 
@@ -889,6 +919,9 @@ def commande_fusion(options) -> int:
     if any(mcp.SOURCE in b for b in bilans):
         consolide[mcp.SOURCE] = mcx.fusionner_entetes([b[mcp.SOURCE] for b in bilans if mcp.SOURCE in b])
         consolide[mcp.SOURCE]["credits_aiu"] = round(sum(b[mcp.SOURCE].get("credits_aiu", 0) for b in bilans if mcp.SOURCE in b), 6)
+    if any(mk.SOURCE in b for b in bilans):
+        consolide[mk.SOURCE] = mcx.fusionner_entetes([b[mk.SOURCE] for b in bilans if mk.SOURCE in b])
+        consolide[mk.SOURCE]["forks"] = sorted({f for b in bilans for f in b.get(mk.SOURCE, {}).get("forks", [])})
     if any(mo.SOURCE in b for b in bilans):
         consolide[mo.SOURCE] = mcx.fusionner_entetes([b[mo.SOURCE] for b in bilans if mo.SOURCE in b])
     consolide.update(mcx.marques_partielles(modeles))
@@ -903,7 +936,7 @@ def commande_fusion(options) -> int:
     periode = f"{du}_{au}" if du else mois_unique
     ecrire_bilan(consolide, options.out, periode, "consolide", langues_demandees(getattr(options, "langues", None)))
     afficher_tableau(modeles, f"Bilan {du + ' au ' + au if du else mois_unique} — consolidé ({', '.join(machines)})",
-                     consolide.get(mcx.SOURCE), consolide.get(mo.SOURCE), consolide.get(mcp.SOURCE))
+                     consolide.get(mcx.SOURCE), consolide.get(mo.SOURCE), consolide.get(mcp.SOURCE), consolide.get(mk.SOURCE))
     return 0
 
 
@@ -926,6 +959,9 @@ def main() -> int:
     analyseur.add_argument("--copilot", nargs="?", const="", default=None, metavar="DOSSIER",
                            help="ajoute les sessions GitHub Copilot CLI de ce dossier (défaut si --copilot sans valeur : $COPILOT_HOME, "
                                 "sinon ~/.copilot) ; coût en équivalent aux tarifs API publics, crédits AIU à part, impact non calculé")
+    analyseur.add_argument("--kilo", nargs="?", const="", default=None, metavar="DOSSIER",
+                           help="ajoute les tâches de l'extension Kilo Code de ce dossier tasks (défaut si --kilo sans valeur : tous les forks "
+                                "VS Code trouvés) ; coût rapporté par Kilo, sinon équivalent aux tarifs API publics, impact non calculé")
     analyseur.add_argument("--opencode", nargs="?", const="", default=None, metavar="BASE",
                            help="ajoute les sessions OpenCode de cette base SQLite (défaut si --opencode sans valeur : $OPENCODE_DB, "
                                 "sinon ~/.local/share/opencode/opencode.db) ; coût stocké par OpenCode, impact paramétrique des modèles hébergés et formule locale des modèles Ollama")
@@ -946,7 +982,7 @@ def main() -> int:
         analyseur.error("--mois est exclusif avec --du/--au.")
     if options.fusionner:
         # La fusion relit des JSON déjà collectés : une option de collecte serait ignorée en silence.
-        ignorees = [f"--{nom.replace('_', '-')}" for nom in ("mois", "du", "au", "dossier", "racine", "vibe", "antigravity", "codex", "copilot", "opencode")
+        ignorees = [f"--{nom.replace('_', '-')}" for nom in ("mois", "du", "au", "dossier", "racine", "vibe", "antigravity", "codex", "copilot", "kilo", "opencode")
                     if getattr(options, nom) is not None]
         if ignorees:
             analyseur.error(f"--fusionner relit des bilans déjà collectés, option(s) de collecte refusée(s) : {', '.join(ignorees)}.")

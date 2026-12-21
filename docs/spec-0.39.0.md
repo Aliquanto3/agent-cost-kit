@@ -324,6 +324,13 @@ Critères :
 - Étant donné un `APPDATA` de fixture avec des dossiers `Code` et `Cursor`, alors les deux sont lus, et l'en-tête `kilo` liste les forks trouvés.
 - Étant donné un bilan sans `--kilo`, alors les sorties sont identiques à l'octet.
 
+### Réalisation — story 3.6
+
+- Première étape : aucun dossier `kilocode.kilo-code` sous `%APPDATA%\<fork>\User\globalStorage` (seul `Code` existe, sans l'extension), ni sous `~/.vscode-server*`, ni dans `~/.vscode/extensions`. Le format de `ui_messages.json` reste « lu chez splitrail et ccusage, non observé » (docstring, `docs/bilan-tokens.md`) ; `tokensIn` hors cache est une hypothèse. Les fixtures (`tests/fixtures/kilo/appdata/{Code,Cursor}`) sont écrites à la main.
+- Kilo CLI : `~/.local/share/kilo/kilo.db` existe mais `--opencode` ne la lit pas (table `session_v2` absente, schéma d'une autre version) ; elle ne contient d'ailleurs aucune session ni message (compteurs de `session` et `message` à 0). Hors lot.
+- Anomalies : `texte_vide`, `texte_illisible`, `partiel`, `compteurs_nuls`, `usage_missing`, `modele_absent`, `valeur_invalide`, `horodatage_invalide`, `fichier_illisible`. Préfixe de fournisseur du `modelId` (`anthropic/`) retiré avant normalisation. Un coût rapporté est réparti entre les postes selon les proportions du recalcul API (tout au poste `sortie` sans tarif).
+- Branchement identique à Copilot : module embarqué (`pyproject` x2, `MODULES`, `REVIEW.md` §1, `generer_cibles`, `test_generer_cibles_vibe` : Antigravity 38 fichiers), `SOURCES_BLOCS` et `SOURCES_PAGE` de `mesure_codex.py`, fusion de l'en-tête `kilo` (forks réunis).
+
 ## Story 3.7 — Export OTLP des mesures (`scripts/export_otlp.py`)
 
 Fiche courte (taille M, **à risque** : des données sortent du poste). Spec relue avant le code, revue Opus. Fichiers : `scripts/export_otlp.py` (nouveau, bibliothèque standard), `tests/test_export_otlp.py`, `docs/mesurer-couts.md` (section), `REVIEW.md` (invariant : aucun envoi sans destination explicite).
