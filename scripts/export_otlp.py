@@ -22,8 +22,11 @@ import argparse
 import csv
 import hashlib
 import hmac
+import http.client
 import json
+import math
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -39,6 +42,9 @@ import mesurer_couts as mc  # noqa: E402  (ENTETES_AGENTS, clés de tarifs.json)
 TAILLE_LOT = 1000
 DELAI_S = 10
 HOTES_LOCAUX = {"localhost", "127.0.0.1", "::1"}
+INT64_MAX = 2**63 - 1
+TAILLE_REPONSE_MAX = 1 << 20
+NOM_ENTETE = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")  # token de la RFC 9110
 TYPES_TOKENS = (
     ("cache_write_5m", "ecrit_5m"),
     ("cache_write_1h", "ecrit_1h"),
@@ -86,6 +92,8 @@ def verifier_destination(url: str) -> str:
     if schema == "http" and hote not in HOTES_LOCAUX:
         raise Refus(2, "destination refusée : HTTPS exigé (http seulement vers localhost, 127.0.0.1 ou [::1]).")
     chemin = parties.path.rstrip("/")
+    if any(not 33 <= ord(c) <= 126 for c in chemin):
+        raise Refus(2, "destination refusée : chemin avec espace, caractère de contrôle ou non ASCII (l'encoder en %XX).")
     if not chemin.endswith("/v1/metrics"):
         chemin += "/v1/metrics"
     netloc = f"[{hote}]" if ":" in hote else hote
@@ -114,7 +122,14 @@ def lire_entetes(brut: str) -> dict[str, str]:
         cle = urllib.parse.unquote(cle.strip())
         if not egal or not cle:
             raise Refus(2, f"AGENT_COST_KIT_OTLP_HEADERS : paire n° {rang} mal formée (attendu clé=valeur).")
-        entetes[cle] = urllib.parse.unquote(valeur.strip())
+        valeur = urllib.parse.unquote(valeur.strip())
+        # Validés ici, sinon http.client lève une ValueError dont le message contient la valeur (le jeton).
+        if not NOM_ENTETE.fullmatch(cle):
+            raise Refus(2, f"AGENT_COST_KIT_OTLP_HEADERS : nom d'en-tête invalide (paire n° {rang}).")
+        if any(c != "\t" and (ord(c) < 32 or ord(c) == 127 or ord(c) > 255) for c in valeur):
+            raise Refus(2, f"AGENT_COST_KIT_OTLP_HEADERS : valeur de la paire n° {rang} refusée "
+                           "(caractère de contrôle ou hors Latin-1).")
+        entetes[cle] = valeur
     return entetes
 
 
@@ -195,32 +210,41 @@ def modeles_connus() -> set[str]:
 def lire_mesures(dossier: Path) -> tuple[list[dict], dict[tuple[str, str], str] | None]:
     chemin = dossier / "agents.csv"
     if not chemin.is_file():
-        raise Refus(1, f"mesures absentes : pas d'agents.csv dans {dossier}.")
-    with chemin.open(encoding="utf-8-sig", newline="") as f:
-        lecteur = csv.DictReader(f)
-        manquantes = [c for c in mc.ENTETES_AGENTS if c not in (lecteur.fieldnames or [])]
-        if manquantes:
-            raise Refus(1, "agents.csv refusé (export --codex, --opencode ou autre format ?) : colonnes manquantes : "
-                        + ", ".join(manquantes) + ".")
-        lignes = list(lecteur)
-    branches = None
-    chemin_b = dossier / "branches.csv"
-    if chemin_b.is_file():
-        with chemin_b.open(encoding="utf-8-sig", newline="") as f:
-            branches = {(l.get("session", ""), l.get("agent", "")): l.get("branche", "") or ""
-                        for l in csv.DictReader(f)}
+        # Nom du dossier seulement : jamais de chemin complet sur stderr.
+        raise Refus(1, f"mesures absentes : pas d'agents.csv dans le dossier « {dossier.name} ».")
+    try:
+        with chemin.open(encoding="utf-8-sig", newline="") as f:
+            lecteur = csv.DictReader(f)
+            manquantes = [c for c in mc.ENTETES_AGENTS if c not in (lecteur.fieldnames or [])]
+            if manquantes:
+                raise Refus(1, "agents.csv refusé (export --codex, --opencode ou autre format ?) : colonnes manquantes : "
+                            + ", ".join(manquantes) + ".")
+            # Ligne courte : DictReader met None dans les colonnes absentes ; on les tient pour vides.
+            lignes = [{c: (l.get(c) or "") for c in mc.ENTETES_AGENTS} for l in lecteur]
+        branches = None
+        chemin_b = dossier / "branches.csv"
+        if chemin_b.is_file():
+            with chemin_b.open(encoding="utf-8-sig", newline="") as f:
+                branches = {(l.get("session") or "", l.get("agent") or ""): l.get("branche") or ""
+                            for l in csv.DictReader(f)}
+    except (OSError, UnicodeDecodeError, csv.Error) as erreur:
+        raise Refus(1, f"mesures illisibles ({type(erreur).__name__}).") from None
     return lignes, branches
 
 
 def entier(texte: str) -> int | None:
+    """Entier de 0 à 2**63 - 1 (``asInt`` int64, compteurs positifs), sinon ``None``."""
     try:
-        return int(str(texte).strip())
+        n = int(str(texte).strip())
     except ValueError:
         try:
             valeur = float(str(texte).strip())
         except ValueError:
             return None
-        return int(valeur) if valeur.is_integer() else None
+        if not math.isfinite(valeur) or not valeur.is_integer():
+            return None
+        n = int(valeur)
+    return n if 0 <= n <= INT64_MAX else None
 
 
 def debut_jour_ns(jour: str) -> int | None:
@@ -245,7 +269,8 @@ def points(lignes: list[dict], branches, projet: str, masque: Masque, maintenant
             attribut("agent_cost_kit.agent", masque.nom(l["agent"])),
             attribut("agent_cost_kit.parent", masque.nom(l["parent"])),
             attribut("agent_cost_kit.agent_type", masque.type_agent(l["type"])),
-            attribut("agent_cost_kit.day", l["jour"]),
+            # Le jour ne part que s'il est une date AAAA-MM-JJ : jamais un texte libre en clair.
+            attribut("agent_cost_kit.day", l["jour"].strip() if debut_jour_ns(l["jour"]) is not None else ""),
         ]
         if branches is not None:
             attrs.append(attribut("agent_cost_kit.branch", masque.nom(branches.get((l["session"], l["agent"]), ""))))
@@ -254,11 +279,12 @@ def points(lignes: list[dict], branches, projet: str, masque: Masque, maintenant
             attribut("gen_ai.request.model", masque.modele(l["modele"])),
         ]
         cout = l["cout_usd"].strip()
-        if cout:
-            try:
-                sortie.append((METRIQUE_COUT, {"attributes": attrs, "timeUnixNano": t, "asDouble": float(cout)}))
-            except ValueError:
-                pass
+        try:
+            valeur_cout = float(cout) if cout else None
+        except ValueError:
+            valeur_cout = None
+        if valeur_cout is not None and math.isfinite(valeur_cout):  # NaN, inf : JSON invalide
+            sortie.append((METRIQUE_COUT, {"attributes": attrs, "timeUnixNano": t, "asDouble": valeur_cout}))
         debut = debut_jour_ns(l["jour"])
         for type_token, colonne in TYPES_TOKENS:
             n = entier(l[colonne])
@@ -315,8 +341,19 @@ def ouvreur() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), SansRedirection())
 
 
-def envoyer(url: str, entetes: dict[str, str], lots: list[bytes]) -> None:
+def points_rejetes(corps: bytes) -> int:
+    """``partialSuccess.rejectedDataPoints`` de la réponse OTLP (0 si absent ou illisible)."""
+    try:
+        n = json.loads(corps.decode("utf-8"))["partialSuccess"]["rejectedDataPoints"]
+        return max(int(n), 0)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return 0
+
+
+def envoyer(url: str, entetes: dict[str, str], lots: list[bytes]) -> int:
+    """Envoie les lots ; rend le nombre de points rejetés par le collecteur (succès partiel)."""
     dest = origine(url)
+    rejetes = 0
     opener = ouvreur()
     for rang, corps in enumerate(lots):
         requete = urllib.request.Request(url, data=corps, method="POST")
@@ -326,14 +363,15 @@ def envoyer(url: str, entetes: dict[str, str], lots: list[bytes]) -> None:
         partis = f" ({rang} lot(s) sur {len(lots)} déjà envoyé(s) ; rejouer l'export est sans danger)" if rang else ""
         try:
             with opener.open(requete, timeout=DELAI_S) as reponse:
-                reponse.read()
+                rejetes += points_rejetes(reponse.read(TAILLE_REPONSE_MAX))
         except urllib.error.HTTPError as erreur:
             erreur.close()
             nature = "redirection refusée" if 300 <= erreur.code < 400 else "échec HTTP"
             raise Refus(3, f"{nature} : statut {erreur.code} de {dest}{partis}.") from None
-        except (urllib.error.URLError, OSError) as erreur:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as erreur:
             cause = getattr(erreur, "reason", erreur)
             raise Refus(3, f"échec de connexion à {dest} ({type(cause).__name__}){partis}.") from None
+    return rejetes
 
 
 # --- Entrée ------------------------------------------------------------------------------------------
@@ -366,14 +404,20 @@ def principal(options: argparse.Namespace) -> int:
     tous = points(lignes, branches, projet, masque, time.time_ns())
     version = version_kit()
     if options.apercu is not None:
-        options.apercu.write_text(json.dumps(charge(tous, version), ensure_ascii=False, indent=1), encoding="utf-8")
+        try:
+            options.apercu.write_text(json.dumps(charge(tous, version), ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError as erreur:
+            raise Refus(2, f"aperçu impossible à écrire dans « {options.apercu.name} » ({type(erreur).__name__}).") from None
         print(f"Aperçu écrit ({len(tous)} points, rien envoyé) ; {etat}.", file=sys.stderr)
         return 0
     lots = [json.dumps(charge(tous[i:i + TAILLE_LOT], version)).encode("utf-8")
             for i in range(0, len(tous), TAILLE_LOT)]
     print(f"Destination : {origine(url)} ; {len(tous)} points en {len(lots)} lot(s) ; {etat}.", file=sys.stderr)
-    envoyer(url, entetes, lots)
+    rejetes = envoyer(url, entetes, lots)
     print(f"Export terminé : {len(lots)} lot(s) envoyé(s).", file=sys.stderr)
+    if rejetes:
+        print(f"Attention : le collecteur a rejeté {rejetes} point(s) sur {len(tous)} (succès partiel OTLP).",
+              file=sys.stderr)
     return 0
 
 

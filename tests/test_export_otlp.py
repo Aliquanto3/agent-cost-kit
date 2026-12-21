@@ -474,3 +474,94 @@ def test_connexion_impossible_code_3(tmp_path, environnement, collecteurs, capsy
     c.fermer()
     assert eo.main([str(deux_lignes(tmp_path)), "--endpoint", f"http://127.0.0.1:{port}"]) == 3
     assert f"échec de connexion à http://127.0.0.1:{port}" in capsys.readouterr().err
+
+
+# --- Revue 3.7, passe 1 : erreurs attendues sans trace ni secret ------------------------------------
+
+
+@pytest.mark.parametrize("brut, motif", [
+    ("Authorization=Bearer%20jeton-tres-secret%0D%0AX-Injecte: 1", "valeur de la paire n° 1 refusée"),
+    ("Authorization=Bearer jeton-tres-secret€", "valeur de la paire n° 1 refusée"),
+    ("X-Ok=1,Mauvais%20Nom=jeton-tres-secret", "nom d'en-tête invalide (paire n° 2)"),
+])
+def test_en_tetes_invalides_code_2_sans_echo(tmp_path, monkeypatch, collecteurs, capsys, brut, motif):
+    c = collecteurs()
+    monkeypatch.setenv("AGENT_COST_KIT_OTLP_HEADERS", brut)
+    assert eo.main([str(deux_lignes(tmp_path)), "--endpoint", c.url]) == 2
+    err = capsys.readouterr().err
+    assert motif in err and "jeton-tres-secret" not in err and "Traceback" not in err
+    assert c.requetes == []
+
+
+def test_ligne_de_statut_invalide_code_3(tmp_path, environnement, capsys):
+    import socketserver
+
+    class Casse(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.recv(65536)
+            self.request.sendall(b"PAS-HTTP n'importe quoi\r\n\r\n")
+
+    serveur = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Casse)
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    try:
+        poser_sel(environnement)
+        port = serveur.server_address[1]
+        assert eo.main([str(deux_lignes(tmp_path)), "--endpoint", f"http://127.0.0.1:{port}"]) == 3
+        assert f"échec de connexion à http://127.0.0.1:{port} (BadStatusLine)" in capsys.readouterr().err
+    finally:
+        serveur.shutdown()
+        serveur.server_close()
+
+
+def test_valeurs_aberrantes_ecartees(tmp_path, environnement):
+    poser_sel(environnement)
+    dossier = mesures(tmp_path, [
+        ligne(cout_usd="nan", ecrit_5m="1e30", ecrit_1h="-5", lu="inf", sortie_estimee="9223372036854775807",
+              expirations="nan", jour="Story client ACME"),
+        ligne(agent="a0000002", cout_usd="inf"),
+    ])
+    with (dossier / "agents.csv").open("a", encoding="utf-8", newline="") as f:
+        f.write("s0000003,a0000003\n")  # ligne courte : colonnes absentes tenues pour vides
+    sortie = tmp_path / "apercu.json"
+    assert eo.main([str(dossier), "--apercu", str(sortie)]) == 0
+    brut = sortie.read_text(encoding="utf-8")
+    assert "NaN" not in brut and "Infinity" not in brut and "ACME" not in brut
+    m = metriques(json.loads(brut))
+    assert "agent_cost_kit.agent.cost" not in m
+    # 1re ligne : jour libre, donc pas de début de jour, donc aucun point de tokens ; 2e ligne : 4 points.
+    pts = m["agent_cost_kit.token.usage"]["sum"]["dataPoints"]
+    assert [p["asInt"] for p in pts] == ["1000", "2000", "30000", "400"]
+    exp = m["agent_cost_kit.agent.cache_expirations"]["gauge"]["dataPoints"]
+    assert [(attrs(p)["agent_cost_kit.day"], p["asInt"]) for p in exp] == [("2026-12-20", "2")]
+
+
+def test_succes_partiel_signale(tmp_path, environnement, collecteurs, capsys):
+    poser_sel(environnement)
+    c = collecteurs([(200, {"Content-Type": "application/json"},
+                      b'{"partialSuccess":{"rejectedDataPoints":"3","errorMessage":"corps-reponse-secret"}}')])
+    assert eo.main([str(deux_lignes(tmp_path)), "--endpoint", c.url]) == 0
+    err = capsys.readouterr().err
+    assert "rejeté 3 point(s) sur 12" in err and "corps-reponse-secret" not in err
+
+
+def test_mesures_et_apercu_illisibles_sans_chemin(tmp_path, environnement, capsys):
+    poser_sel(environnement)
+    dossier = deux_lignes(tmp_path)
+    assert eo.main([str(dossier), "--apercu", str(tmp_path / "absent" / "a.json")]) == 2
+    err = capsys.readouterr().err
+    assert "aperçu impossible à écrire" in err and str(tmp_path) not in err and "Traceback" not in err
+    (dossier / "agents.csv").write_bytes(b"\xff\xfe\x00illisible")
+    assert eo.main([str(dossier), "--apercu", str(tmp_path / "a.json")]) == 1
+    err = capsys.readouterr().err
+    assert "mesures illisibles (UnicodeDecodeError)" in err and str(tmp_path) not in err
+    vide = tmp_path / "vide"
+    vide.mkdir()
+    assert eo.main([str(vide), "--apercu", str(tmp_path / "a.json")]) == 1
+    assert str(tmp_path) not in capsys.readouterr().err
+
+
+def test_chemin_d_url_non_ascii_refuse():
+    for url in ("https://h/a b", "https://h/é"):  # (urlsplit retire déjà tabulations et sauts de ligne)
+        with pytest.raises(eo.Refus) as refus:
+            eo.verifier_destination(url)
+        assert refus.value.code == 2
