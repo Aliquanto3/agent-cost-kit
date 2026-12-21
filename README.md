@@ -19,7 +19,7 @@ These choices come from measurements on 109 stories and about $1,850 of API-equi
 > **Try it in 30 seconds** (no plugin install, needs [`uv`](https://docs.astral.sh/uv/)):
 >
 > ```
-> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.38.0 agent-cost-kit-mesurer --projet .
+> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.39.0 agent-cost-kit-mesurer --projet .
 > ```
 >
 > It reads your local Claude Code transcripts (`~/.claude/projects/`) and writes its report under `mesures-couts/`. Nothing is sent anywhere.
@@ -126,7 +126,7 @@ Regenerate with `uv run --no-project python scripts/generer_cibles.py`; check wi
 
 - [Where the kit comes from](docs/genese.md), [the measurements](docs/mesures.md), [measuring costs and footprint](docs/mesurer-couts.md), [monthly token report](docs/bilan-tokens.md), [autonomous-run pitfalls](docs/pieges-runs.md).
 - [Experimental catalogue](docs/experimental.md), [light path](docs/spec-0.24.0.md), [Mistral Vibe support](docs/installation.md#mistral-vibe), [Vibe calibration bench](docs/banc-vibe.md), [re-testing at a model release](bancs/README.md).
-- [Changelog](CHANGELOG.md) (version 0.38.0).
+- [Changelog](CHANGELOG.md) (version 0.39.0).
 
 **Contributing**: CI runs the tests on Linux and Windows and validates the plugin (`claude plugin validate . --strict`) on every PR; `master` is protected and a PR merges only when CI is green.
 
