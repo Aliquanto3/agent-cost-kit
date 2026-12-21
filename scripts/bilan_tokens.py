@@ -60,7 +60,7 @@ import os
 import platform
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -69,6 +69,7 @@ import bilan_i18n as i18n
 import mesure_codex as mcx
 import mesure_opencode as mo
 import mesurer_couts as mc
+import retention
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
 SCHEMA = 1
@@ -692,6 +693,15 @@ def commande_collecte(options) -> int:
     if detail:
         config = bd.charger_config(getattr(options, "config", None))
         bilan["detail"] = bd.construire(retenus, infos, config, options.mix, options.methode)
+    jours_conserves, _ = retention.periode(racines[0].parent)
+    try:
+        debut = date.fromisoformat(du or f"{mois}-01")
+    except ValueError:  # --mois mal formé : aucun appel retenu de toute façon
+        debut = None
+    limite = retention.horizon(jours_conserves, datetime.now(UTC))
+    if debut is not None and debut < limite:
+        print(retention.avertissement_periode(jours_conserves, debut, limite), file=sys.stderr)
+        bilan["avertissements"] = ["periode_avant_horizon"]
     ecrire_bilan(bilan, options.out, f"{du}_{au}" if du else mois, options.machine,
                  langues_demandees(getattr(options, "langues", None)))
     afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}", bilan.get(mcx.SOURCE), bilan.get(mo.SOURCE))
@@ -847,6 +857,9 @@ def commande_fusion(options) -> int:
     if any(mo.SOURCE in b for b in bilans):
         consolide[mo.SOURCE] = mcx.fusionner_entetes([b[mo.SOURCE] for b in bilans if mo.SOURCE in b])
     consolide.update(mcx.marques_partielles(modeles))
+    avertissements = sorted({a for b in bilans for a in b.get("avertissements", [])})
+    if avertissements:  # clé absente si aucun bilan n'en porte (fixtures inchangées)
+        consolide["avertissements"] = avertissements
     if all("detail" in b for b in bilans):
         config = bd.charger_config(getattr(options, "config", None))
         consolide["detail"] = bd.fusionner([b["detail"] for b in bilans], config, consolide["mix"], consolide["methode"])

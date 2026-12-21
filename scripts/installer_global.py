@@ -6,6 +6,8 @@ modifiés (suffixe .avant-cost-kit-AAAAMMJJ), puis :
   les listes (permissions.allow) gagnent les éléments manquants, sans perdre ceux de l'utilisateur ;
 - insère ou remplace le bloc du kit entre ses marqueurs dans ~/.claude/CLAUDE.md, sans toucher
   au reste du fichier (les consignes personnelles se mettent hors des marqueurs).
+Relève `cleanupPeriodDays` à 180 jours (Claude Code supprime sinon les transcriptions au bout de 30 jours) quand
+la clé est absente ou plus basse : traitement à part de REGLAGES, qui ne baisse jamais une valeur plus haute.
 Signale, sans les modifier, les réglages contraires au kit : effort par modèle, TTL d'une heure.
 
 Usage : python installer_global.py [--appliquer] [--claude-dir CHEMIN]
@@ -19,6 +21,9 @@ import shutil
 import sys
 from datetime import date
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retention  # noqa: E402
 
 REGLAGES = {
     "syncClaudeAiSkills": False,
@@ -49,6 +54,51 @@ def fusionner(actuels: dict, cibles: dict, prefixe: str = "") -> list[str]:
             changements.append(f"{prefixe}{cle} : {actuels.get(cle)!r} -> {valeur!r}")
             actuels[cle] = valeur
     return changements
+
+
+def relever_retention(reglages: dict) -> tuple[list[str], list[str]]:
+    """Propose `cleanupPeriodDays` = 180 (en place) si la clé manque ou est plus basse ; ne baisse jamais."""
+    cible = retention.CIBLE
+    actuel = reglages.get("cleanupPeriodDays")
+    jours = retention.jours_valides(actuel)
+    valide = jours is not None
+    if valide and jours >= cible:
+        return [], []
+    if not valide and "cleanupPeriodDays" in reglages and _nombre(actuel) >= cible:
+        # Illisible pour Claude Code (« 365 », 365.5) mais l'intention est un délai plus long : jamais de baisse.
+        message = (f"cleanupPeriodDays = {actuel!r} est invalide (entier >= 1 attendu) : laissé tel quel, "
+                   f"à corriger à la main (entier, au moins {cible}).")
+        return [], [message]
+    if "cleanupPeriodDays" not in reglages:
+        ligne = f"cleanupPeriodDays : absent (défaut {retention.DEFAUT} jours) -> {cible}"
+        messages = []
+    elif valide:
+        ligne = f"cleanupPeriodDays : {actuel!r} -> {cible}"
+        messages = [f"cleanupPeriodDays : relève de {jours} à {cible} jours."]
+    else:
+        ligne = f"cleanupPeriodDays : {actuel!r} -> {cible}"
+        messages = [f"cleanupPeriodDays = {actuel!r} est invalide (entier >= 1 attendu) : remplacé par {cible} jours."]
+    reglages["cleanupPeriodDays"] = cible
+    return [ligne], messages
+
+
+def _nombre(valeur) -> float:
+    """Valeur numérique de ``valeur`` (nombre ou chaîne de chiffres), ``-inf`` si illisible."""
+    if isinstance(valeur, bool):
+        return float("-inf")
+    try:
+        nombre = float(valeur)
+    except (TypeError, ValueError):
+        return float("-inf")
+    return nombre if nombre == nombre else float("-inf")  # NaN : illisible
+
+
+def taille_lisible(octets: int) -> str:
+    for unite in ("o", "Ko", "Mo", "Go"):
+        if octets < 1024 or unite == "Go":
+            return f"{octets} {unite}" if unite == "o" else f"{octets:.1f} {unite}".replace(".", ",")
+        octets /= 1024
+    return ""
 
 
 def alertes(reglages: dict) -> list[str]:
@@ -120,6 +170,8 @@ def main() -> int:
         print(f"Erreur : {chemin_consignes} : {erreur}. Rien n'est écrit.")
         return 1
     changements = fusionner(reglages, REGLAGES)
+    retention_changements, retention_alertes = relever_retention(reglages)
+    changements += retention_changements
 
     print(f"{chemin_reglages} :")
     for ligne in changements or ["déjà conforme"]:
@@ -128,7 +180,14 @@ def main() -> int:
         f"{chemin_consignes} : "
         + ("bloc du kit à jour" if nouvelles_consignes == consignes else "bloc du kit à écrire")
     )
-    for message in alertes(reglages):
+    if retention_changements:
+        taille = taille_lisible(retention.taille_dossier(racine / "projects"))
+        print(
+            f"  cleanupPeriodDays = {retention.CIBLE} : les transcriptions (code, sorties d'outils) restent "
+            f"{retention.CIBLE} jours sur le disque au lieu de {retention.DEFAUT} par défaut ; "
+            f"{racine / 'projects'} pèse aujourd'hui {taille}. Le kit ne baisse jamais ce réglage."
+        )
+    for message in retention_alertes + alertes(reglages):
         print(f"Attention : {message}")
     if not options.appliquer:
         print("Aperçu seulement : rien n'est écrit. Relancer avec --appliquer.")

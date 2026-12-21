@@ -61,6 +61,7 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -68,6 +69,7 @@ from urllib.parse import unquote, urlparse
 
 import mesure_codex as mcx
 import mesure_opencode as mo
+import retention
 import stats_kit
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC n'existe qu'à partir de Python 3.11
@@ -1958,6 +1960,19 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     if options.antigravity is not None and not options.antigravity.is_dir():
         print(f"Aucun dossier de sessions Antigravity sous {options.antigravity}", file=sys.stderr)
         return 1
+    jours_conserves, _ = retention.periode(options.racine.parent)
+    avertissements: list[str] = []
+    if dossier.is_dir():
+        vieille = retention.plus_vieille(dossier)
+        if vieille is not None and (time.time() - vieille) / 86400 > jours_conserves - retention.MARGE_JOURS:
+            perte = datetime.fromtimestamp(vieille).date() + timedelta(days=jours_conserves)
+            print(retention.avertissement_ancienne(jours_conserves, perte), file=sys.stderr)
+    limite = retention.horizon(jours_conserves, aujourdhui or date.today())
+    debuts = [options.du] if options.du else [p[0] for p in options.comparer or []]
+    for debut in sorted(d for d in debuts if d < limite)[:1]:
+        message = retention.avertissement_periode(jours_conserves, debut, limite)
+        print(message, file=sys.stderr)
+        avertissements.append(message)
     motif = re.compile(options.filtre, re.IGNORECASE) if options.filtre else None
     options.out.mkdir(parents=True, exist_ok=True)
     lignes = []
@@ -2140,6 +2155,8 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     comparaison = None
     if options.comparer:
         comparaison = comparer_periodes(arbres_stats, *options.comparer)
+        if avertissements:
+            comparaison["avertissements"] = avertissements
         (options.out / "comparaison.json").write_text(
             json.dumps(comparaison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )

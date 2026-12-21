@@ -24,6 +24,7 @@ only-include = [
   "scripts/mesure_codex.py",
   "scripts/mesure_opencode.py",
   "scripts/stats_kit.py",
+  "scripts/retention.py",
 ]
 sources = ["scripts"]
 
@@ -42,6 +43,7 @@ only-include = [
   "scripts/mesure_codex.py",
   "scripts/mesure_opencode.py",
   "scripts/stats_kit.py",
+  "scripts/retention.py",
   "plugins/couts-session/donnees/tarifs.json",
   "plugins/couts-session/donnees/tarifs-openai.json",
   "plugins/couts-session/donnees/impact-opencode.json",
