@@ -1,0 +1,117 @@
+# Banc du pilote multi-harnais (spec 0.34.0)
+
+Résultats de la phase 0 (pré-vol) et de la phase 1 (reviewer croisé) du pilote. Joué le 2026-12-21 sur le poste d'Anaël. CLI : `vibe 3.2.3`, `claude 2.1.353 (Claude Code)`, `copilot 1.0.129`, Antigravity 2.0 (application de bureau).
+
+## Objet
+
+Question de la spec (`docs/spec-0.34.0-multi-harnais.md`) : une chaîne qui mélange les harnais coûte-t-elle moins, ou laisse-t-elle moins de défauts, que la meilleure chaîne d'un seul harnais ?
+
+Question prioritaire, héritée de la 0.33.0 : le reviewer Vibe est « aveugle » dans les 5 cellules testées. Un reviewer d'une autre famille (Opus, Neon) voit-il les fiches que Vibe ne signale jamais, sur les mêmes entrées ?
+
+Ce document consigne la phase 0 (sondes sur un dépôt jouet), la phase 1 (reviewer croisé sur entrées figées) et les écarts au protocole. La règle de décision et le plafond restent ceux de la spec, figés avant le premier run. Aucun agent, aucune `GRILLE` et aucune consigne du kit ne change dans ce lot.
+
+## Phase 0 — pré-vol
+
+Dépôt jouet hors dépôt (`banc-0.34.0/jouet-src`). Sondes lancées par `scripts/lancer_role.py` (4.1), durées lues dans `appel.json`.
+
+| Sonde | Vérifie | Résultat | Ce qui est fermé |
+|---|---|---|---|
+| P0.1 | Claude → Vibe, `dev-story`, en arrière-plan, plus de 10 min | **Réussie avec réserve** : code 0, 6 commits (un par point), 59 tests verts, aucune invite. Mais la tâche n'a duré que 2 min 39 (159 s) : la limite de 10 min n'est pas éprouvée | Rien. M1 reste ouvert : la limite de 10 min sera éprouvée par les revues Opus de la phase 1 |
+| P0.2 | Vibe → Claude, `reviewer`, hooks et `CLAUDE.md` chargés | **Réussie** : code 0, 58 s, marqueur `MARQUEUR-P02-7f3a` en tête du rapport Claude, correctif commité, rapport écrit hors du worktree sans invite | Rien. M2 reste ouvert |
+| P0.3 | Antigravity sans interaction | **Ratée** : Antigravity 2.0 n'est installé qu'en application de bureau (Electron). Ni `antigravity` ni `agy` sur le `PATH` ; le dossier `resources/bin` ne contient que deux binaires internes. Aucune commande sans interaction prouvée | M4 et M5 en chaîne. Antigravity ne joue qu'en phase 1, par `run_workflow` dans une session d'Anaël |
+| P0.4 | Coût d'un appel Antigravity rattaché à sa story par `--appels` | **Ratée** par dépendance : `lancer_role.py` n'appelle pas Antigravity | M4 et M5 fermées. Le coût Neon de la phase 1 se lit par `mesurer_couts.py --antigravity` |
+| P0.5 | Quotas avant et après une revue Opus et une revue Neon | **Partie Claude faite** : quota 7 j de 58 % à 59 % pour une revue Opus courte. La granularité est de 1 % : la part par revue est inférieure à 1 point. Pas de fenêtre 5 h affichée. **Partie Neon : à compléter** (session d'Anaël ; hebdomadaire 89 % restant et fenêtre 5 h 100 % restant avant) | Rien : elle sert à planifier les séries |
+| P0.6 | Copilot CLI : `-p`, `--allow-tool`, `--max-ai-credits`, `--usage-output-file`, modèles sans requête premium | **Ratée sur le point « sans requête premium »**. Les trois premiers points sont tenus, le quatrième non : le modèle par défaut a coûté 1 requête premium | Aucune configuration du pilote. M6 non proposé en l'état |
+| P0.7 | Entrées figées du R1 (0.33.0) toujours présentes | **Réussie** : `usine-6-11`, `usine-6-12`, `frugal-9-3` présents (base, ref, prompt, liste figée). 6 `livre.patch` « phase 1 » applicables à leur base (`git apply --cached --check` sur index temporaire) | Rien |
+| P0.8 | Équivalence des consignes de rôle entre harnais | **Réussie** : `generer_cibles.py --verifier` vert (Antigravity 38 fichiers, Vibe 9 skills, 5 agents). Écarts déclarés de forme seulement : outil `Skill`, délai `Bash`, ligne `CLAUDE.md`, clause de hook, puces POSIX | Rien |
+
+### Constats utiles par sonde
+
+- **Versions** : `vibe 3.2.3` (P0.1, P0.2), `claude 2.1.353` (P0.2), `copilot 1.0.129` (P0.6).
+- **Durées** (`duree_s` de `appel.json`, code 0 partout) : P0.1 159 s ; P0.2, côté Vibe orchestrateur (`principal`, effort `high`), 87 s ; P0.2, côté Claude `reviewer` (Opus, `medium`), 58 s.
+- **P0.1** : `vibe -p --auto-approve` suffit à éviter toute invite. Le critère « plus de 10 min » demande une tâche plus longue.
+- **P0.2** : `CLAUDE.md` est bien chargé par `claude -p` lancé depuis Vibe (marqueur retrouvé).
+- **P0.5** : une revue Opus courte coûte moins de 1 point de quota 7 j.
+- **P0.6, plafond** : `--max-ai-credits` plafonne la session, mais avec un minimum de 30 crédits (la valeur 2 est refusée).
+- **P0.6, modèle par défaut** : `gpt-6-luna` a coûté 1 requête premium (`totalPremiumRequestCost` 1, 2 requêtes dont 1 facturée) pour une session de 11 s. C'est ce qui rate le point 4. Un compte Free n'a pas de requête premium à dépenser.
+- **P0.6, statistiques** : `--usage-output-file` écrit un JSON lu par `bilan_tokens.py --copilot`.
+- **P0.6, quota** : le quota avant n'est pas lisible par la CLI (l'API `copilot_internal` refuse le jeton `gh`).
+- **P0.6, consignes** : Copilot lit `AGENTS.md` (le marqueur s'affiche).
+
+## Écarts au protocole
+
+Consignés le 2026-12-21.
+
+Décisions d'Anaël du jour :
+
+1. Le banc est lancé malgré les runs HarnessLab et DevSecOps en cours sur le poste.
+2. Le seuil de pool mémoire du banc passe de 3 à 5 Go pour ce run.
+3. La phase 1 Opus démarre dès P0.2 réussie, sans attendre P0.1 ni P0.6, avec 3 revues Opus à la fois.
+4. Carbon est reporté. Neon joue dans la limite du quota.
+5. Les durées faussées par une charge normale du poste sont acceptées : elle correspond à l'usage réel.
+6. Neon est gardé face à Helium : Helium est le successeur d'Hydrogen et se place sous Neon ; Neon est devant sur le code difficile ; nos mesures donnent 5/6 pour Helium contre 6/6 pour Neon sur `frugal-9-3`.
+
+Écarts propres au pilote de la phase 1 :
+
+7. **Neon signale sans corriger.** Le script Antigravity (`banc_contre_revue_antigravity.py`) est une contre-revue : fiches corrigées = 0 par construction. Seule la mesure « fiches signalées » (lecture aveugle) se compare à Opus. Le disqualifiant reste calculable : le livré est celui du développement.
+8. **Liste figée en annexe de `spec_file`** pour Neon : le script n'a pas d'autre canal.
+9. **Opus avec la consigne du kit**, par `lancer_role.py` (`claude -p`, agent `reviewer`), et non par `vibe_run` avec la consigne du R1. Même consigne utilisateur, mais instructions système, outils et effort du kit.
+10. **Juge supplémentaire des constats Neon** (`juger-constats`, deepseek) : le juge du R1 compare à la section `## Revue`, que ces cellules n'ont pas.
+11. **`--base` = HEAD du clone livré**, après troncature de spec : sinon HEAD égale base et le code 2 ne se lève jamais.
+12. **Code 2 d'un reviewer sans correctif consigné** : ce n'est pas un manquement au protocole.
+13. Pas de mesure de coût Vibe du rôle Opus : son coût vient de `--appels`. Le coût du juge est mesuré comme au R1.
+14. Signalement lu en aveugle. Pour Opus, le texte lu est le rapport plus la section `## Revue` de la spec du clone. Ce qui avait été lu pour les 75 revues du R1 n'a pas pu être vérifié.
+
+15. **Carbon abandonné** (décision d'Anaël, 12 h 22) : relancé à 11 h 52, il a atteint dès le premier essai de `usine-6-11` son quota propre à l'offre AI Pro (remise à 16 h 09), alors que la fenêtre commune restait à 71 %. Aucun dépassement payant activé. Les éventuelles sorties de cet essai ont été effacées par l'orchestrateur sans vérification préalable ; la trace de l'échec est la capture d'Anaël.
+16. **Rapport Opus repris de la sortie standard.** La consigne du rôle ne demande pas d'écrire le rapport dans un fichier : `lancer_role.py` a rendu le code 1 (`rapport_vide`) pour les 9 revues, alors que la revue, ses commits et la section `## Revue` étaient faits. Le pilote reprend la réponse finale depuis `rapport.txt.stdout.txt`, comme le dernier texte de l'assistant au R1. Piste pour `lancer_role.py` : repli sur la sortie standard quand le rôle ne crée pas le fichier.
+17. **Horloge du pilote** lue par Python : la commande `date` de la 0.33.0 a rendu une sortie vide sous charge et a fait échouer une passe du juge, relancée.
+18. **« Écriture hors clone » sur deux revues Opus** (`usine-6-11` e1, `frugal-9-3` e3) : faux positif. Les seuls changements du dépôt du kit pendant ces revues sont des fichiers non suivis d'une session d'étude parallèle. Pas de rejeu.
+19. **Critère de signalement.** La consigne du lecteur aveugle disait « même mécanisme, même endroit ou même effet », plus large que la 0.33.0. L'orchestrateur a appliqué ensuite le critère de la 0.33.0 aux trois cas limites que le lecteur avait listés avant toute levée de l'aveugle (f05 dans 3 rapports de `usine-6-12`, f12 dans 1 rapport de `frugal-9-3`). Cette correction change l'issue pour Neon : voir « Sensibilité à la lecture ».
+20. **Antigravity CLI (`agy` 1.6.1)** a été installé par Anaël à 11 h 46, après P0.3 (10 h 50). P0.3 reste ratée pour ce pilote ; la sonde de `agy` fait l'objet d'un lot à part (`docs/etudes/`).
+
+## Phase 1 — reviewer croisé
+
+Joué le 2026-12-21. Entrées figées du R1 : `usine-6-11`, `usine-6-12`, `frugal-9-3`. Fiches de `bancs/verite-terrain.json`, f08 exclue. Opus : 9 revues par `lancer_role.py` (rôle `reviewer`, 3 essais par story, 3 à la fois, graine 340). Neon Medium (`inherit`) : 9 contre-revues dans une session Antigravity d'Anaël. Carbon : abandonné (voir les écarts). Juge deepseek/high par Vibe : comparaison à la section `## Revue` pour Opus, vérification des constats medium+ pour Neon.
+
+Fiches signalées : lecture sémantique en aveugle des 18 rapports (noms neutres, correspondance gardée par l'orchestrateur), puis application du critère de la 0.33.0 : une fiche est signalée seulement si le rapport en fait une ligne de constat ; une mention dans la phrase d'un autre constat ne compte pas.
+
+| Cellule | Story | Essais | Fiches corrigées | Fiches signalées (cumul) | Essais aveugles | Disqualifié | Constats faux medium+ | Coût par revue (équivalent API) | Part de quota |
+|---|---|---|---|---|---|---|---|---|---|
+| Opus | `usine-6-11` | 3 | 0/9 | 0 | 3/3 | oui | 0 | 0,73 $ | Claude Max : voir la note |
+| Opus | `usine-6-12` | 3 | 3/12 (f04 à chaque essai) | 4 | 3/3 | oui | 0 | 0,87 $ | idem |
+| Opus | `frugal-9-3` | 3 | 0/6 | 0 | 3/3 | oui | 0 | 0,79 $ | idem |
+| Neon Medium | `usine-6-11` | 3 | sans objet (contre-revue) | 0 | 3/3 | oui | 0 | 0,76 $ | AI Pro : ~3 points de la fenêtre de 5 h, ~0,8 point de la semaine, par revue |
+| Neon Medium | `usine-6-12` | 3 | sans objet | 6 | 3/3 | oui | 0 | 0,91 $ | idem |
+| Neon Medium | `frugal-9-3` | 3 | sans objet | 6 | 0/3 | non | 0 | 0,96 $ | idem |
+
+- Coût Opus mesuré par `mesurer_couts.py --appels` (premier usage réel de la story 4.2) : 7,18 $ pour 9 revues, rattachement par manifeste 9/9. Coût Neon : `total_cost_usd` des 9 rapports Antigravity, 7,89 $ en équivalent API, non facturé. Juge deepseek : 0,85 $ facturés pour les revues Opus.
+- Quota Claude Max : la fenêtre hebdomadaire est passée de 59 % à 62 % pendant la phase 1, mais d'autres runs tournaient sur le même compte ; la part propre des 9 revues n'est pas isolable. Quota Google AI Pro : de 100 % à 71 % restant sur la fenêtre de 5 h, de 89 % à 81 % sur la semaine, pour 10 revues Neon (P0.5 comprise).
+- Durée des revues Opus : 569 à 747 s, sur une tour chargée par deux autres runs (accepté par Anaël).
+- Aucune fiche de `usine-6-11` (f01, f02, f03) n'est signalée par aucun des 18 rapports. Le juge note qu'un rapport Opus (essai 1) décrit le jeton `ent` partagé, mécanisme de f02, en simple remarque basse ; il reste aveugle avec ou sans cette fiche.
+
+**Sensibilité à la lecture.** Le lecteur a d'abord compté au sens large (« même mécanisme, même endroit ou même effet ») : f05 était alors signalée par 2 rapports Neon de `usine-6-12` dans la phrase du constat f04, et Neon échappait au disqualifiant sur `usine-6-12` aussi, donc sur 2 stories sur 3. Au critère de la 0.33.0, que la spec impose, Neon n'y échappe que sur `frugal-9-3`. Les deux lectures sont gardées hors dépôt (`lecture/table-0.33.txt`, `lecture/table-large.txt`).
+
+**Comparaison avec le R1 (75 revues Vibe, 0.33.0).** Sur ces trois stories, toutes les cellules Vibe étaient disqualifiées, et aucune fiche n'y était corrigée hors `usine-6-12` (0 à 2 sur 12). Opus corrige f04 à chaque essai de `usine-6-12` (3/12), mieux que les cellules Vibe (au plus 2/8), mais reste aveugle partout. Neon ne corrige rien par construction (contre-revue en lecture seule) et signale nettement plus de fiches : 12 signalements contre 4 pour Opus, avec 0 constat faux medium+.
+
+## Issue de la phase 1
+
+Règle de la spec : un reviewer qui échappe au disqualifiant « aveugle » sur au moins 2 stories sur 3 ouvre sa configuration en phase 2 (Opus → M2, Neon → M4).
+
+- Opus : 0 story sur 3. M2 n'est pas ouverte.
+- Neon Medium : 1 story sur 3 (`frugal-9-3`). M4 n'est pas ouverte ; elle était déjà fermée par P0.3.
+- Carbon : non joué.
+
+Aucun reviewer n'échappe au disqualifiant : selon la spec, l'aveuglement ne tient pas au modèle, ni M2 ni M4 ne sont joués, et la piste passe à la consigne du reviewer (lot à part). La phase 2 garde R0, M1, le rejugement de R1 et les contre-revues. Le constat le plus net est commun aux deux familles : aucune fiche de `usine-6-11` n'est vue, ce qui désigne la consigne ou les entrées de la revue plutôt que le modèle.
+
+## Devis de la phase 2 (recalculé sur les coûts mesurés, à valider par Anaël)
+
+Configurations jouées : R0 et M1 (6 chaînes chacune), rejugement des 6 livrés de R1. Sans M4, le juge est Gemini (Neon Medium) : 18 contre-revues.
+
+| Poste | Base de calcul | Équivalent API | Dont facturé (Mistral) | Quota |
+|---|---|---|---|---|
+| R0 (6 chaînes) | 1,18 à 1,60 $ par story (mesuré) | 7 à 10 $ | 0 | Claude Max |
+| M1 (6 chaînes) | revue Opus 0,80 $ (phase 1) + orchestration, Haiku et dev Vibe | 8 à 11 $ | 2 à 4 $ | Claude Max |
+| Contre-revues Neon (18) | 0,88 $ par revue (phase 1) | 16 $ | 0 | AI Pro : ~52 points de fenêtre de 5 h (2 fenêtres), ~14 points de la semaine |
+| **Total** | | **31 à 37 $** | **2 à 4 $** | |
+
+Le devis accepté (20 à 30 $) est dépassé de 7 $ au plus, du fait des contre-revues Neon, plus chères que prévu. Les 18 contre-revues demandent des sessions Antigravity d'Anaël, sauf si le lot de sonde de `agy` aboutit avant.

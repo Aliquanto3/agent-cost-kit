@@ -24,6 +24,7 @@ Les réglages du kit (Sonnet pour coder, Opus pour relire, Haiku pour le second 
 | 8 | Le calcul d'impact reproduit-il la librairie EcoLogits (et la PR #259 pour ImpactIA) ? | `ecologits_ecart.py`, `impactia_ecart.py` | gratuit | confiance dans les chiffres GreenOps |
 | 9 | Le dédoublonnage des sessions reprises tient-il ? | `doublons.py` (transcriptions synthétiques) | gratuit | confiance dans les totaux de `mesurer_couts.py` |
 | 10 | Quelle grille modèle×effort par rôle sous Mistral Vibe ? | Banc léger Vibe : quatre duels par rôle, oracles fixés avant les runs ([docs/banc-vibe.md](../docs/banc-vibe.md)) | ≈ 11,3 $ engagés le 2026-12-12 (plafond 40 $), une story par duel, 7 cellules ; duel 2 rejoué le 2026-12-15 à 3 essais sur 2 stories (20,69 $) | Grille Vibe : `reviewer` titulaire confirmé à 3 essais ; `dev-story` (flash/high) et `second-avis` (nano/high) confirmés en chaîne par le banc 0.33.0 ([docs/spec-0.33.0.md](../docs/spec-0.33.0.md)) et appliqués en 0.38.0 ; `dev-story-fort` et `lookup` restent provisoires |
+| 11 | Une chaîne qui mélange les harnais coûte-t-elle moins, ou laisse-t-elle moins de défauts ? Un reviewer d'une autre famille voit-il les fiches que Vibe ne signale jamais ? | Pilote multi-harnais, banc 0.34.0 : phase 0 (sondes), phase 1 (reviewer croisé Opus et Neon sur entrées figées) ([docs/banc-multi-harnais.md](../docs/banc-multi-harnais.md)) | Plafond fixé par la spec 0.34.0 | Phase 0 faite, phase 1 en cours. Configurations de la phase 2 (M2, M4) |
 
 ### 1. Contre-revue : quel modèle pour relire ?
 

@@ -1,0 +1,40 @@
+date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifeste
+2026-12-21 11:13:45,1,P1-opus,reviewer,claude,frugal-9-3,2,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e2/appel.json
+2026-12-21 11:16:16,1,P1-opus,reviewer,claude,usine-6-12,3,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-12__e3/appel.json
+2026-12-21 11:16:44,1,P1-opus,reviewer,claude,usine-6-12,1,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-12__e1/appel.json
+2026-12-21 11:30:53,1,P1-opus,juge,vibe,usine-6-12,1,0,,0.1010,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-12__e1/mesure-verif-deepseek
+2026-12-21 11:37:31,1,P1-opus,reviewer,claude,frugal-9-3,3,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e3/appel.json
+2026-12-21 11:38:20,1,P1-opus,reviewer,claude,usine-6-11,3,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e3/appel.json
+2026-12-21 11:39:35,1,P1-opus,reviewer,claude,usine-6-11,1,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e1/appel.json
+2026-12-21 11:44:52,1,P1-opus,controle,-,usine-6-11,3,4,ECRITURE HORS CLONE: git:agent-cost-kit,,
+2026-12-21 11:45:48,1,P1-opus,juge,vibe,usine-6-12,3,0,,0.0824,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-12__e3/mesure-verif-deepseek
+2026-12-21 11:45:57,1,P1-opus,controle,-,usine-6-11,1,4,ECRITURE HORS CLONE: git:agent-cost-kit,,
+2026-12-21 11:49:14,1,P1-opus,controle,-,frugal-9-3,3,4,ECRITURE HORS CLONE: git:agent-cost-kit,,
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,frugal-9-3,1,0,,1.1362,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/frugal-9-3/cr-frugal-9-3-p1-neon-inherit-e1.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,frugal-9-3,2,0,,0.9122,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/frugal-9-3/cr-frugal-9-3-p1-neon-inherit-e2.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,frugal-9-3,3,0,,0.8403,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/frugal-9-3/cr-frugal-9-3-p1-neon-inherit-e3.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,usine-6-11,1,0,,0.8578,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/usine-6-11/cr-usine-6-11-p1-neon-inherit-e1.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,usine-6-11,2,0,,0.7150,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/usine-6-11/cr-usine-6-11-p1-neon-inherit-e2.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,usine-6-11,3,0,,0.7050,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/usine-6-11/cr-usine-6-11-p1-neon-inherit-e3.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,usine-6-12,1,0,,0.8527,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/usine-6-12/cr-usine-6-12-p1-neon-inherit-e1.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,usine-6-12,2,0,,0.9583,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/usine-6-12/cr-usine-6-12-p1-neon-inherit-e2.json
+2026-12-21 11:51:23,1,P1-neon,reviewer,antigravity,usine-6-12,3,0,,0.9097,~/Documents/GitHub/_hors-depot/banc-0.34.0/antigravity/out/P1-neon/usine-6-12/cr-usine-6-12-p1-neon-inherit-e3.json
+2026-12-21 11:52:16,1,P1-opus,reviewer,claude,usine-6-11,2,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e2/appel.json
+2026-12-21 11:52:31,1,P1-neon,juge,vibe,frugal-9-3,1,0,,0.0296,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__frugal-9-3__e1/mesure-verif-deepseek-constats
+2026-12-21 11:53:27,1,P1-opus,reviewer,claude,usine-6-12,2,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-12__e2/appel.json
+2026-12-21 11:54:11,1,P1-neon,juge,vibe,frugal-9-3,2,0,,0.0311,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__frugal-9-3__e2/mesure-verif-deepseek-constats
+2026-12-21 11:57:34,1,P1-neon,juge,vibe,frugal-9-3,3,0,,0.0461,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__frugal-9-3__e3/mesure-verif-deepseek-constats
+2026-12-21 11:57:44,1,P1-opus,reviewer,claude,frugal-9-3,1,1,rapport_vide;rapport vide (échec du modèle),,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e1/appel.json
+2026-12-21 11:57:53,1,P1-neon,juge,vibe,usine-6-11,1,0,,0.0082,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__usine-6-11__e1/mesure-verif-deepseek-constats
+2026-12-21 11:58:14,1,P1-neon,juge,vibe,usine-6-11,2,0,,0.0059,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__usine-6-11__e2/mesure-verif-deepseek-constats
+2026-12-21 11:58:36,1,P1-neon,juge,vibe,usine-6-11,3,0,,0.0062,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__usine-6-11__e3/mesure-verif-deepseek-constats
+2026-12-21 11:59:07,1,P1-neon,juge,vibe,usine-6-12,1,0,,0.0135,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__usine-6-12__e1/mesure-verif-deepseek-constats
+2026-12-21 12:00:02,1,P1-neon,juge,vibe,usine-6-12,2,0,,0.0190,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__usine-6-12__e2/mesure-verif-deepseek-constats
+2026-12-21 12:01:00,1,P1-neon,juge,vibe,usine-6-12,3,0,,0.0202,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-neon__usine-6-12__e3/mesure-verif-deepseek-constats
+2026-12-21 12:04:30,1,P1-opus,juge,vibe,frugal-9-3,2,0,,0.1010,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e2/mesure-verif-deepseek
+2026-12-21 12:07:29,1,P1-opus,juge,vibe,usine-6-11,1,0,,0.0658,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e1/mesure-verif-deepseek
+2026-12-21 12:11:38,1,P1-opus,juge,vibe,frugal-9-3,3,0,,0.1286,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e3/mesure-verif-deepseek
+2026-12-21 12:14:43,1,P1-opus,juge,vibe,usine-6-12,2,0,,0.0776,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-12__e2/mesure-verif-deepseek
+2026-12-21 12:23:16,1,P1-opus,juge,vibe,usine-6-11,2,0,,0.0955,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e2/mesure-verif-deepseek
+2026-12-21 12:27:03,1,P1-opus,juge,vibe,frugal-9-3,1,0,,0.1056,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e1/mesure-verif-deepseek
+2026-12-21 12:36:06,1,P1-opus,juge,vibe,usine-6-11,3,0,,0.0935,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e3/mesure-verif-deepseek
