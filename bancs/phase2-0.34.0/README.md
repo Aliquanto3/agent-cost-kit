@@ -80,7 +80,7 @@ Les résultats et les écarts du jour vont dans `docs/banc-multi-harnais.md` (se
 ## Garde-fous
 
 - **Plafond 37 $** en équivalent API pour la phase 2 (devis accepté), dont 16 $ réservés aux 18 contre-revues Neon. Le pilote n'ouvre plus de chaîne quand les chaînes cumulées, plus le `max_price` des chaînes en vol (6 $, 8 $ en M1 avec le dev Vibe), atteignent 21 $ : la chaîne suivante attend la fin de celles en vol. Un coût non mesuré est un incident, compté à ce `max_price`. Alerte dès 13,60 $ (80 % du plafond total, réserve déduite).
-- **Quota** : avant chaque chaîne, le pilote lit `~/.claude/cost-kit/quota.json` (mod `suivi-run`) et s'arrête si une fenêtre atteint 90 %. Fichier absent ou illisible : arrêt (code 3, « quota inconnu »). Option explicite `--sans-quota` : le pilote ne lit plus le quota, et la session le relève (`/usage`) avant chaque série et à chaque réveil, et coupe le run à 90 %.
+- **Quota** : avant chaque chaîne, le pilote lit `~/.claude/cost-kit/quota.json` (mod `suivi-run`) et s'arrête si une fenêtre atteint 90 % et que sa `remise` n'est pas passée (un relevé d'avant la remise ne bloque plus). Fichier absent ou illisible : arrêt (code 3, « quota inconnu »). Option explicite `--sans-quota` : le pilote ne lit plus le quota, et la session le relève (`/usage`) avant chaque série et à chaque réveil, et coupe le run à 90 %.
 - **Pool non paginé** : arrêt à 3 Go (seuil de la spec ; `BANC_P2_SEUIL_POOL_GO` pour le changer, à consigner en écart).
 - **Pas de `--bare`** : `lancer_role.py` ne l'emploie jamais, hooks, plugins et `CLAUDE.md` restent chargés.
 - **Aucune fusion, aucun push** depuis les chaînes (`--disallowedTools` de `lancer_role.py`, clones sans remote). La session du portable ne fusionne aucune PR.

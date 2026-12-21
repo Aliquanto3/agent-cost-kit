@@ -389,6 +389,34 @@ def test_run_only_exact_et_exception_consignee(banc, capsys):
     assert res["a_rejouer"] is True and res["cout_usd"] is None
 
 
+def test_quota_remise_passee_ne_bloque_pas(banc):
+    q = banc["tmp"] / "claude-config" / "cost-kit" / "quota.json"
+    f = {"genre": "five_hour", "pct": 95, "remise": "2020-01-01T03:00:00.000Z"}  # relevé d'avant la remise
+    q.write_text(json.dumps({"version": 1, "fenetres": [f]}), encoding="utf-8")
+    assert bp.quota_haut() is None
+    f["remise"] = "2999-01-01T03:00:00.000Z"
+    q.write_text(json.dumps({"version": 1, "fenetres": [f]}), encoding="utf-8")
+    assert bp.quota_haut().startswith("quota five_hour à 95 %")
+
+
+def test_exception_apres_archivage_garde_le_report(banc):
+    assert bp.prep(banc["plan_path"], sync=False) == 0
+    eid = "P2/R0/usine-6-12/e1"
+    out = banc["rac"] / "out" / "P2__R0__usine-6-12__e1"
+    out.mkdir(parents=True)
+    (out / "resultat.json").write_text(json.dumps({"termine": True, "a_rejouer": True, "cout_usd": 2.5,
+                                                    "incidents": ["rapport vide (échec du modèle)"]}), encoding="utf-8")
+    shutil.rmtree(banc["rac"] / "prompts", ignore_errors=True)
+    (banc["rac"] / "prompts").write_text("bloque", encoding="utf-8")  # exception après l'archivage du rejeu
+    assert bp.run_plan(banc["plan_path"], workers=1, only=[eid], sans_oracles=True) == 0
+    res = json.loads((out / "resultat.json").read_text(encoding="utf-8"))
+    assert res["incidents"][0].startswith("exception du pilote")
+    assert (res["rejeux"], res["rejeux_precedents"]) == (1, 2.5)
+    assert res["incidents_precedents"] == ["rapport vide (échec du modèle)"]
+    assert bp.a_jouer(banc["rac"], {"id": eid}) is False  # plus de rejeu automatique
+    assert bp.cout_cumule(banc["rac"], banc["plan"]) == 8.5  # 2,5 reportés + 6 réservés (coût inconnu)
+
+
 def test_seuil_pool_de_la_spec():
     assert bp.SEUIL_POOL_GO == 3.0  # spec 0.34.0, « Calendrier » ; réglable par BANC_P2_SEUIL_POOL_GO
 

@@ -39,7 +39,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
@@ -549,6 +549,17 @@ def quota_chemin() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "cost-kit" / "quota.json"
 
 
+def remise_passee(remise) -> bool:
+    """Vrai si `remise` (ISO 8601 du mod suivi-run) est passée. Illisible ou absente : faux (le relevé vaut)."""
+    try:
+        t = datetime.fromisoformat(str(remise).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t <= datetime.now(timezone.utc)
+
+
 def quota_haut(sans_quota: bool = False) -> str | None:
     """Raison d'arrêt : fenêtre à 90 % ou plus, ou relevé absent ou illisible (sauf --sans-quota)."""
     p = quota_chemin()
@@ -564,6 +575,8 @@ def quota_haut(sans_quota: bool = False) -> str | None:
     for f in d["fenetres"]:
         try:
             if float(f.get("pct") or 0) >= SEUIL_QUOTA_PCT:
+                if remise_passee(f.get("remise")):  # relevé d'avant la remise : il ne vaut plus (run-autonome)
+                    continue
                 return f"quota {f.get('genre')} à {f.get('pct')} % (remise {f.get('remise')})"
         except (TypeError, ValueError, AttributeError):
             continue
@@ -597,7 +610,7 @@ def cout_appels(dossier: Path) -> float | None:
 
 # ---------------------------------------------------------------- essai
 
-def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False) -> dict:
+def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict | None = None) -> dict:
     eid, sid, k, cfg = e["id"], e["story"], e["essai"], e["config"]
     s = plan["stories"][sid]
     out = rac / "out" / eid.replace("/", "__")
@@ -608,6 +621,8 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False) -> dict:
         res["rejeux_precedents"] = round((ancien.get("rejeux_precedents") or 0) + cout_compte(e, ancien), 4)
         res["rejeux"] = (ancien.get("rejeux") or 0) + 1
         res["incidents_precedents"] = (ancien.get("incidents_precedents") or []) + (ancien.get("incidents") or [])
+        if report is not None:  # repris par essai_en_echec si une exception suit l'archivage
+            report.update({c: res[c] for c in ("rejeux_precedents", "rejeux", "incidents_precedents")})
         archive = out.with_name(out.name + "__rejeu-" + datetime.now().strftime("%H%M%S"))
         shutil.move(str(out), str(archive))  # un rejeu ne relit pas les manifestes précédents
         res["notes"].append(f"essai rejoué ; sorties précédentes dans {archive.name}")
@@ -779,7 +794,7 @@ def garde_fou(rac: Path, plan: dict, reserve: float = 0.0, sans_quota: bool = Fa
     return None
 
 
-def essai_en_echec(e: dict, rac: Path, ex: BaseException) -> dict:
+def essai_en_echec(e: dict, rac: Path, ex: BaseException, report: dict | None = None) -> dict:
     """Exception du pilote pendant un essai : résultat écrit, coût inconnu (compté à sa réserve)."""
     out = rac / "out" / e["id"].replace("/", "__")
     ancien = lit_json(out / "resultat.json")  # présent si l'exception précède l'archivage du rejeu
@@ -790,6 +805,8 @@ def essai_en_echec(e: dict, rac: Path, ex: BaseException) -> dict:
         r["rejeux_precedents"] = round((ancien.get("rejeux_precedents") or 0) + cout_compte(e, ancien), 4)
         r["rejeux"] = (ancien.get("rejeux") or 0) + 1
         r["incidents_precedents"] = (ancien.get("incidents_precedents") or []) + (ancien.get("incidents") or [])
+    elif report:  # exception après l'archivage du rejeu : report du résultat archivé
+        r.update(report)
     ecrit_json(out / "resultat.json", r)
     return r
 
@@ -827,10 +844,11 @@ def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False,
                 en_vol[e["id"]] = reserve_essai(e)
                 break
         print(f"[{maintenant()}] DÉBUT {e['id']}", flush=True)
+        report: dict = {}
         try:
-            r = exec_essai(e, plan, rac, sans_oracles=sans_oracles)
+            r = exec_essai(e, plan, rac, sans_oracles=sans_oracles, report=report)
         except Exception as ex:  # un essai qui plante ne coupe pas le run ; il est consigné à rejouer
-            r = essai_en_echec(e, rac, ex)
+            r = essai_en_echec(e, rac, ex, report)
         finally:
             with cond:
                 en_vol.pop(e["id"], None)
