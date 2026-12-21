@@ -209,10 +209,43 @@ def test_fusion_dossier_ignore_le_consolide(racine, tmp_path):
     assert consolide["machines"] == ["pc1", "pc2"]
 
 
+def test_fusion_dossier_ecarte_les_json_qui_ne_sont_pas_des_bilans_mensuels(tmp_path, capsys):
+    """Bilans de période, mois invalide, JSON sans schéma ou illisible : écartés (avertissement pour les JSON), pas d'arrêt."""
+    bon = json.dumps({"schema": bt.SCHEMA})
+    for nom in ("2026-12-pc1.json", "2026-12-PC2.json", "2026-12-01_2026-12-15-pc2.json", "2026-13-pc1.json"):
+        (tmp_path / nom).write_text(bon, encoding="utf-8")
+    (tmp_path / "2026-12-comparaison.json").write_text('{"x": 1}', encoding="utf-8")
+    (tmp_path / "2026-12-casse.json").write_text("pas du json", encoding="utf-8")
+    assert [c.name for c in bt.developper_fusion([str(tmp_path)])] == ["2026-12-PC2.json", "2026-12-pc1.json"]
+    err = capsys.readouterr().err
+    assert "2026-12-comparaison.json écarté" in err and "2026-12-casse.json écarté" in err
+
+
+def test_fusion_dossier_vide_et_melange_fichier_dossier(tmp_path, capsys):
+    """Dossier vide : code 2 ; un fichier explicite garde sa place à côté d'un dossier ; --mois choisit le mois."""
+    vide = tmp_path / "vide"
+    vide.mkdir()
+    with pytest.raises(SystemExit) as erreur:
+        bt.developper_fusion([str(vide)])
+    assert erreur.value.code == 2 and "aucun bilan" in capsys.readouterr().err
+    dossier = tmp_path / "d"
+    dossier.mkdir()
+    bon = json.dumps({"schema": bt.SCHEMA})
+    for nom in ("2026-11-pc1.json", "2026-12-pc1.json"):
+        (dossier / nom).write_text(bon, encoding="utf-8")
+    seul = tmp_path / "autre.json"
+    seul.write_text(bon, encoding="utf-8")
+    assert _developper(dossier, seul) == ["2026-12-pc1.json", "autre.json"]
+
+
+def _developper(dossier, seul):
+    return [c.name for c in bt.developper_fusion([str(dossier), str(seul)], "2026-12")]
+
+
 def test_fusion_dossier_plusieurs_mois(tmp_path, capsys):
     """Deux mois sans --mois : code 2 et mois listés ; avec --mois, seul ce mois est retenu."""
     for nom in ("2026-11-pc1.json", "2026-12-pc1.json", "2026-12-pc2.json", "2026-12-consolide.json", "notes.json"):
-        (tmp_path / nom).write_text("{}", encoding="utf-8")
+        (tmp_path / nom).write_text(json.dumps({"schema": bt.SCHEMA}), encoding="utf-8")
     with pytest.raises(SystemExit) as erreur:
         bt.developper_fusion([str(tmp_path)])
     assert erreur.value.code == 2

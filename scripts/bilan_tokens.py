@@ -809,6 +809,18 @@ def charger_bilan(chemin: Path) -> dict:
     return bilan
 
 
+# <AAAA-MM>-<machine>.json ; les bilans de période (<du>_<au>-<machine>.json) n'en sont pas.
+_BILAN_MENSUEL = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])-(?!\d{2}_\d{4}-\d{2}-\d{2}-).+\.json")
+
+
+def _est_bilan(chemin: Path) -> bool:
+    try:
+        bilan = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(bilan, dict) and bilan.get("schema") == SCHEMA
+
+
 def developper_fusion(entrees: list[str], mois: str | None = None) -> list[Path]:
     """Fichiers à fusionner : un dossier donne ses ``<mois>-*.json`` (hors ``*-consolide.json``) pour ``mois``,
     sinon pour l'unique mois présent ; plusieurs mois sans ``mois`` : code 2 avec la liste. Un fichier reste tel quel."""
@@ -818,7 +830,14 @@ def developper_fusion(entrees: list[str], mois: str | None = None) -> list[Path]
         if not dossier.is_dir():
             chemins.append(dossier)
             continue
-        candidats = sorted(c for c in dossier.glob("*.json") if not c.name.endswith("-consolide.json") and re.match(r"\d{4}-\d{2}-", c.name))
+        candidats = []
+        for c in sorted(dossier.glob("*.json"), key=lambda p: p.name):
+            if c.name.endswith("-consolide.json") or not _BILAN_MENSUEL.fullmatch(c.name):
+                continue
+            if not _est_bilan(c):
+                print(f"{c} écarté : ce n'est pas un bilan {SCHEMA}.", file=sys.stderr)
+                continue
+            candidats.append(c)
         presents = sorted({c.name[:7] for c in candidats})
         choisi = mois or (presents[0] if len(presents) == 1 else None)
         if choisi is None:
