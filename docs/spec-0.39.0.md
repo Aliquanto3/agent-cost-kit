@@ -86,6 +86,24 @@ Critères :
 - Étant donné `resetsAt` absent ou illisible, alors aucune flèche, et aucune erreur.
 - `claude plugin validate --strict` et `claude plugin test` passent pour les deux mods, sous 2.1.280 et 2.1.341 (`REVIEW.md` §3).
 
+## Revue — story 3.1
+
+### Passe 1 (2026-12-21, SHA revu 165dae4, CI absente)
+
+Branche `feat/0.39.0-quotas-mods` non poussée (consigne) : pas de run de branche. Base à jour (`origin/master` 543439f), sans rebase. `plugins.yml` rejoué en local sous 2.1.280, 2.1.341 et 2.1.353 : validate --strict et test verts pour les deux mods. Correctifs : 9f25932.
+
+- Important · low · second avis n° 5 · corrigé · `lireLimites` (deux mods) itérait `rateLimits` sans garde : un objet levait, `suivi-run` perdait contexte et coût, et le rendu de la bande de `couts-session` (appel hors `try`) était sauté. Garde `Array.isArray`, test.
+- Important · low · second avis n° 3 · corrigé · une remise déjà passée s'affichait comme future (`→ sam. 14:20`, ou une heure plus tôt le même jour). `quotas` n'affiche plus de flèche quand `remise <= maintenant` ; test, docs des deux mods.
+- Nit · low · second avis n° 4 · corrigé · `Date.now()` au rendu de `couts-session` : remplacé par `$.clock.now()` (lecture, rendu pur), repli sur la dernière heure connue si l'horloge échoue ; le monde de `bande.test.ts` répond à `clock.now`.
+- Nit · low · second avis n° 2 · corrigé · un seul décalage horaire (celui de maintenant) pour une remise de l'autre côté d'un changement d'heure : 1 h d'écart. Le paramètre reste (tests indépendants du fuseau) mais accepte une fonction de l'instant (`Decalage`, `decalagePoste` au point d'appel) ; contrat compatible pour 3.2 et 3.4 (un nombre reste accepté). Test sur le passage à l'heure d'été 2027.
+- Nit · low · second avis n° 6 · corrigé · le test « niveau 1 : ligne Quotas » ne vérifiait que le préfixe (et sa remise de 2000 était passée) : il vérifie maintenant `→ <jour>. HH:MM` et un plafond sans flèche (remise passée).
+- Nit · low · écart déclaré · accepté · pied de `couts-session` changé aussi à l'état étroit : la provenance (`≈ recalculé`, `moteur : … (officiel)`) vaut à toutes les largeurs.
+- Nit · low · écart déclaré · accepté · retour à la ligne par groupe (🧠, ⏱, 💰) dans l'Orchestrateur : la ligne des quotas dépasse souvent la largeur, le repli garde chaque groupe lisible.
+- Nit · low · écart déclaré · accepté · au niveau 0, ⏱ tombe après ⏳ et avant 🧠 : conforme à « il tombe avant le coût, après les sous-agents en cours ».
+- Nit · low · relecteur · reporté · `docs/demo.svg` montre encore l'ancien pied (`💰 Coût : prix API … · /cost du moteur : 4,50 $`) : à régénérer avec le README de la release (hors périmètre de la story, README non touché).
+- Pre-existing · low · relecteur · noté · `lireUsage` de `suivi-run` lit `u.context.percent` sans garde : un `context` absent ferait perdre aussi le coût et les quotas (le `catch` rend `{}`).
+- Complexité : 0 constat (listes de 3 fenêtres au plus, aucun parcours qui grossit).
+
 ## Story 3.2 — Alerte et projection d'épuisement, fichier de quota pour l'orchestrateur (`suivi-run`)
 
 Fiche courte (taille M). Après 3.1. Fichiers : `plugins/suivi-run/hooks/projection.ts` (nouveau, pur), `plugins/suivi-run/hooks/register.tsx`, `plugins/suivi-run/hooks/rendu.ts`, ses tests, `docs/suivi-run.md`, `modeles/run-autonome.md` (consigne de l'orchestrateur), `REVIEW.md` (§4, exception de `quota.json`).
@@ -425,3 +443,17 @@ Tranchés le 2026-12-21 : **tout comme recommandé**, soit 1 B (180 jours), 2 A 
 - L'avertissement de rétention dans la page HTML du bilan.
 - Les classements publics, les clouds d'éditeur et les prix tirés de LiteLLM.
 - La story 3.9 (survie du code jusqu'à la PR), reportée par l'arbitrage 3B ; sa spec reste ci-dessus pour un lot futur.
+
+## Revue
+
+### Story 3.3 — Passe 1 (2026-12-21, SHA revu c5665d3, CI absente : branche non poussée, ruff et tests ciblés en local)
+
+Base à jour (origin/master 543439f, pas de rebase). Correctif be134c6.
+- Important · medium · second avis (Haiku) · corrigé : `relever_retention` écrasait par 180 une valeur ≥ 180 mal typée (`365.0`, `"365"`), contraire à « le kit ne baisse jamais ». `365.0` vaut désormais 365 (`retention.jours_valides`, aussi dans `periode`) ; une valeur illisible mais ≥ 180 est laissée telle quelle avec une alerte. Tests ajoutés.
+- Important · medium · second avis · corrigé : `--fusionner` perdait `avertissements` ; union triée des bilans, clé absente si vide. Test ajouté (deux PC, un seul partiel).
+- Nit · low · second avis · corrigé : `REVIEW.md` §1 nomme `retention` parmi les modules embarqués.
+- Pre-existing · low · second avis · rejeté : `CLAUDE_CONFIG_DIR` ignoré. Le kit ne le lit nulle part (défaut `~/.claude/projects` en dur) ; les réglages sont lus à côté de `--racine`, qui suit donc un dossier de configuration déplacé.
+- Écarts déclarés acceptés : cible Antigravity `retention.py` (nécessaire, `bilan_tokens` l'importe ; `--verifier` vert) ; valeur invalide < 180 remplacée par 180 avec alerte (relève effective, Claude Code l'ignore) ; JJ/MM = mtime de la plus vieille transcription + N (Claude Code nettoie d'après la date de modification).
+- Nit · low · revue · corrigé : phrase T1/T24 de `docs/mesurer-couts.md` exacte (synthèse `complement-2026-12-21-inspiration-mesure.md` de veille-agents-code, arXiv 2610.35496 et 2610.34763) ; `tests-pratiques/T24-caveman` n'existe que sur la branche `t24-caveman-protocole`, désormais précisé.
+- Nit · low · revue · rejeté : l'oracle de la date JJ/MM du test de `mesurer_couts` recalcule mtime + 30 ; l'horloge réelle l'impose, acceptable.
+- Complexité : 0 constat (`plus_vieille` et `taille_dossier` parcourent une fois, à la demande).
