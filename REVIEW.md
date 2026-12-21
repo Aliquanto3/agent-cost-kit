@@ -10,6 +10,7 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 - Compatibilité Claude Code : un mod charge sous la version de la CI la plus ancienne (`plugins.yml`) ; une API absente de cette version est testée par présence (`$.ui.notify ?`), jamais nommée en dur dans un `on(...)` qui ferait échouer le chargement.
 - Paquet `agent-cost-kit` (`pyproject.toml`, essai par `uvx`) : sa version égale celle de `.claude-plugin/plugin.json` (`tests/test_uvx_paquet.py`) ; les modules embarqués sont listés explicitement (`mesurer_couts`, `mesure_codex`, `mesure_copilot`, `mesure_opencode`, `stats_kit`, `retention`) : un nouvel `import` de `mesurer_couts` vers un autre script l'ajoute à la liste ; `tarifs.json` reste une source unique (`plugins/couts-session/donnees/`), copiée dans la roue, jamais dupliquée dans le dépôt.
 - Confidentialité : aucune adresse, jeton ni chemin personnel dans les fixtures, docs ou sorties publiées.
+- Export OTLP (`scripts/export_otlp.py`, script du dépôt hors paquet `uvx`) : aucun envoi sans destination explicite (`--endpoint` ou `AGENT_COST_KIT_OTLP_ENDPOINT`, jamais `OTEL_EXPORTER_OTLP_*`) ; aucun proxy ni redirection implicite (`ProxyHandler({})`, redirections refusées) ; aucune description, chemin, type d'agent ou modèle non reconnu en clair sans `--avec-noms` ; ni en-têtes, ni URL complète, ni corps de réponse affichés.
 
 ## 2. Points d'accroche partagés
 

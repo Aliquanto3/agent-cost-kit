@@ -184,6 +184,25 @@ Trois limites, dites dans `resume.md` :
 - **Données sensibles** : seules trois lectures, `session_v2`, `session_message` et la clé du catalogue dans `kv` ; les tables de comptes et d'identifiants ne sont jamais lues. Du message ne sont gardés que les tokens, le coût, le modèle, l'agent et les dates : aucun texte. Base ouverte en lecture seule.
 - **Limites** : l'agrégation parent/enfants des sessions n'est pas vérifiée sur des sessions réelles (le retrait des enfants du reste d'un parent est une heuristique) ; `/api/show` d'Ollama n'est pas interrogé (le tag, par exemple `qwen3.6:35b-a3b`, est affiché mais n'entre pas dans le calcul, reporté) ; l'hébergeur d'OpenCode Zen ou de DeepSeek n'a pas de PUE publié (proxy) ; les débits par défaut sont identiques pour tous les modèles locaux et ne servent qu'en repli de la durée mesurée, dont l'intervalle peut inclure l'attente ou l'exécution d'outils (plutôt un majorant) ; les paliers `service_tier` et `batch` du catalogue sont ignorés.
 
+## Export OTLP vers un collecteur OpenTelemetry
+
+`scripts/export_otlp.py` envoie le contenu d'un dossier de mesures (`agents.csv`, plus `branches.csv` s'il existe) à un collecteur OpenTelemetry (Datadog, Grafana, MLflow…), en OTLP/HTTP JSON. C'est un script du dépôt, hors paquet `uvx`.
+
+```
+uv run --no-project python scripts/export_otlp.py mesures --apercu apercu.json
+uv run --no-project python scripts/export_otlp.py mesures --endpoint https://collecteur.example:4318
+```
+
+- **Destination** : `--endpoint`, sinon `AGENT_COST_KIT_OTLP_ENDPOINT`. Aucune destination par défaut (code 2). Les variables `OTEL_EXPORTER_OTLP_*` ne sont **pas** lues : elles servent souvent à la télémétrie de Claude Code, et l'export partirait sans qu'on l'ait demandé. `/v1/metrics` est ajouté au chemin s'il n'y est pas. HTTPS exigé, sauf vers `localhost`, `127.0.0.1` ou `[::1]` ; identifiants dans l'URL, paramètres (`?`) et fragment (`#`) refusés. Aucun proxy (ni variables `*_PROXY` ni proxy système ; pas d'option proxy dans cette version) et aucune redirection suivie (code 3). Seuls le schéma, l'hôte et le port s'affichent.
+- **En-têtes** : `AGENT_COST_KIT_OTLP_HEADERS`, au format d'`OTEL_EXPORTER_OTLP_HEADERS` (`clé=valeur,clé2=valeur2`, coupé au premier `=`, valeurs décodées en pourcentage). Jamais affichés.
+- **Métriques** : `agent_cost_kit.agent.cost` (USD, Gauge), `agent_cost_kit.token.usage` (`{token}`, Sum cumulatif et monotone, attribut `agent_cost_kit.token.type` : `cache_write_5m`, `cache_write_1h`, `cache_read`, `output` d'après `sortie_estimee`) et `agent_cost_kit.agent.cache_expirations` (Gauge). Une ligne sans coût (`cout_usd` vide) n'a pas de point de coût. Les tokens commencent à 00:00 UTC du jour de la ligne : réexporter les mêmes mesures redonne les mêmes valeurs, sans double comptage, et un export interrompu (code 3, avec le nombre de lots de 1 000 points déjà partis) se rejoue sans danger.
+- **Correspondance avec `gen_ai`** : `agent_cost_kit.token.usage` correspond à `gen_ai.client.token.usage` des conventions sémantiques, et `agent_cost_kit.token.type` à `gen_ai.token.type`. Le nom propre au kit évite un conflit de type : la convention définit un histogramme par requête, le kit envoie des totaux par agent. Le modèle part dans `gen_ai.request.model`.
+- **Attributs** : session, agent, parent, type d'agent, jour, branche (si `branches.csv`), projet (`--projet-nom`, sinon le dossier parent des mesures) et modèle.
+- **Jamais envoyé** : la colonne `description` (texte de story, nom de client), aucun chemin, ni l'entrée non cachée, absente d'`agents.csv` et donc non exportée.
+- **Pseudonymisation, pas anonymisation** : session, agent, parent, branche et projet partent en HMAC-SHA-256 tronqué à 12 caractères hexadécimaux. Le type d'agent ne part en clair que s'il est connu (agents du kit, avec ou sans préfixe `agent-cost-kit:`, types intégrés de Claude Code, `MAIN`), le modèle que s'il figure dans `tarifs.json` ou `tarifs-openai.json` ; sinon HMAC. La clé est un sel local de 32 octets, `~/.claude/cost-kit/sel-otlp`, créé au premier export, jamais envoyé ni affiché (droits 0600 en POSIX ; sous Windows, les ACL du profil). Les valeurs sont stables d'un export à l'autre sur un même poste, donc recoupables entre elles par qui reçoit les données. `--avec-noms` envoie tout en clair, sauf `description`, et l'aperçu le dit.
+- **Aperçu** : `--apercu FICHIER` écrit la charge utile et n'envoie rien.
+- **Codes** : 0 succès ; 1 mesures absentes, ou `agents.csv` d'un autre format (`--codex`, `--opencode`), avec les colonnes manquantes ; 2 configuration refusée ; 3 échec HTTP, redirection ou connexion.
+
 ## Quand de nouveaux modèles sortent
 
 Les choix de modèles du kit valent pour Opus, Sonnet et Haiku 5.5, aux prix d'octobre 2026. À chaque nouvelle génération ou changement de prix :

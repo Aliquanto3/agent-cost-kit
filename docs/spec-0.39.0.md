@@ -380,6 +380,26 @@ Critères :
 - Étant donné un serveur HTTP de test sur 127.0.0.1 (fil séparé), alors il reçoit `POST /v1/metrics` avec l'en-tête tiré de `AGENT_COST_KIT_OTLP_HEADERS`. S'il répond 500, alors code 3, et la valeur de l'en-tête n'apparaît pas sur stderr. S'il répond 302 vers un autre port, alors code 3, et le second port ne reçoit rien.
 - Étant donné `OTEL_EXPORTER_OTLP_ENDPOINT` défini et ni `--endpoint` ni `AGENT_COST_KIT_OTLP_ENDPOINT`, alors code 2, et rien n'est envoyé.
 
+### Précisions après relecture (2026-12-21)
+
+Second avis Haiku sur la fiche (2 high, 8 medium). Ces décisions priment sur la fiche ci-dessus.
+
+1. **Pas de double comptage au rejeu** : les tokens sont un Sum CUMULATIVE (`aggregationTemporality` 2), `isMonotonic` vrai, `startTimeUnixNano` = début (00:00 UTC) du jour `jour` de la ligne, `timeUnixNano` = instant de l'export. Réexporter les mêmes mesures donne les mêmes valeurs. Test : deux exports successifs vers le collecteur de test donnent les mêmes points et la même somme.
+2. **Nom** : `agent_cost_kit.token.usage` (unité `{token}`), attribut `agent_cost_kit.token.type` (`cache_write_5m`, `cache_write_1h`, `cache_read`, `output`), et non `gen_ai.client.token.usage` (un histogramme dans les conventions). La doc donne la correspondance avec `gen_ai`. `gen_ai.request.model` reste un attribut.
+3. **Pseudonymisation étendue** : `agent_type` part en clair seulement s'il est dans une liste fermée de types connus (agents du kit `dev-story`, `second-avis`, `reviewer`, `lookup`, avec ou sans préfixe `agent-cost-kit:` ; types intégrés de Claude Code `general-purpose`, `Explore`, `Plan`, `statusline-setup`, `claude-code-guide` ; `MAIN`, la session principale écrite par `mesurer_couts`), sinon HMAC. Le modèle part en clair seulement s'il est une clé de `tarifs.json` (modèles ou familles) ou de `tarifs-openai.json` (chaque partie d'un `opus+sonnet`), sinon HMAC. Test avec un type `client-x` et un modèle `alias-inconnu:client-y`.
+4. **Sel** : créé par `open(chemin, 'xb')` (O_EXCL), relu sur `FileExistsError`. Pas de chmod sous Windows (ACL du profil, dit dans la doc), 0600 en POSIX. Accueil = `USERPROFILE` puis `HOME` (les tests patchent les deux). L'aperçu dit « sel existant » ou « sel créé », jamais sa valeur.
+5. **Aucun proxy implicite** : opener construit avec `ProxyHandler({})` ; pas d'option proxy dans ce lot (dit dans la doc).
+6. **Contrôle de destination** sur `urlsplit(url)` : schéma `https`, ou `http` seulement si `hostname` (minuscules) ∈ {`localhost`, `127.0.0.1`, `::1`} exactement ; userinfo, query et fragment refusés (code 2). Tests : `http://localhost.evil.com`, `http://localhost@evil.com`, `http://[::1]:port`, `HTTP://LOCALHOST:port`, `https://h/v1/metrics?token=x`.
+7. **Redirections** : gestionnaire dont `redirect_request` renvoie `None`, sur toutes les requêtes ; en cas d'erreur, seuls le statut et le schéma, l'hôte et le port sont affichés, jamais l'URL complète, le corps de la réponse ni les en-têtes.
+8. **JSON OTLP** : coût en `asDouble` ; tokens et expirations en `asInt` sous forme de chaîne JSON (int64) ; `timeUnixNano` et `startTimeUnixNano` en chaînes. Une ligne à `cout_usd` vide ne donne pas de point de coût (jamais 0).
+9. **Entrée** : les en-têtes d'`ENTETES_AGENTS` sont exigés ; un `agents.csv` issu de `--codex` ou `--opencode`, ou tout autre en-tête, est refusé (code 1, colonnes manquantes nommées).
+10. **Lots de 1 000 points** : un lot en échec après un succès donne le code 3 et un message qui dit combien de lots sont partis ; le rejeu est sans danger (point 1).
+11. **`AGENT_COST_KIT_OTLP_HEADERS`** : paires séparées par `,`, coupées au premier `=`, valeurs décodées en pourcentage (comme `OTEL_EXPORTER_OTLP_HEADERS`) ; test avec une valeur `Basic eHk6eg==`.
+12. Script du dépôt seulement, hors paquet `uvx` (ni `pyproject.toml` ni `MODULES`) ; version lue dans `.claude-plugin/plugin.json` relatif au script.
+13. `REVIEW.md`, invariant ajouté : aucun envoi sans destination explicite ; aucun proxy ni redirection implicite ; aucune description, chemin, type ou modèle non reconnu en clair sans `--avec-noms`.
+
+Destination : une URL dont le chemin finit par `/v1/metrics` est prise telle quelle ; sinon `/v1/metrics` est ajouté au chemin (comme `OTEL_EXPORTER_OTLP_ENDPOINT`). Une valeur vide (`parent`, `branche`) part vide, sans HMAC. Avec `--avec-noms`, le sel n'est ni lu ni créé.
+
 ## Story 3.8 — Plusieurs postes sans service (bilan mensuel)
 
 Voie légère (taille S). Après 3.6 (`bilan_tokens.py`, `docs/bilan-tokens.md`, `SKILL.md`). Fichiers : `scripts/bilan_tokens.py` (`--fusionner` accepte aussi un dossier), `tests/` (cas ajouté au test de fusion existant), `docs/bilan-tokens.md`, `skills/bilan-tokens/SKILL.md` (étape 4, puis `generer_cibles.py`).
