@@ -1,66 +1,201 @@
-# Spec 0.34.0 — Pilote multi-harnais (brouillon)
+---
+title: "0.34.0 — pilote multi-harnais : appel entre harnais, coût par story, reviewer croisé"
+status: validated
+date: 2026-12-21
+source: "Brouillon du 2026-12-18 (f9b6491, cfc4095), résultats de la spec 0.33.0 (banc clos le 2026-12-20), demande d'Anaël du 2026-12-21 (ajout de Copilot CLI)"
+---
 
-Brouillon du 2026-12-18, **après la spec 0.33.0** : il réutilise ses stories, ses fiches, son pré-vol et sa règle de décision, ainsi que la grille Vibe qu'elle aura tranchée. Aucun run avant validation d'Anaël.
+# Spec 0.34.0 — Pilote multi-harnais
 
-## Question
+Spec et plafond des phases 0 et 1 validés par Anaël le 2026-12-21. Le numéro 0.34.0 nomme la spec, réservée depuis le 2026-12-18. Les deux stories de code sortent dans la première version libre : 0.40.0, la 0.39.0 étant publiée le 2026-12-21. Le `CHANGELOG.md` le dit, comme pour la 0.35.0.
 
-Une chaîne qui mélange les harnais coûte-t-elle moins, ou trouve-t-elle plus de défauts, que la meilleure chaîne d'un seul harnais ? Exemples : orchestrateur Claude Code et sous-agents Vibe, ou orchestrateur Vibe et reviewer Claude.
+## Question et livrable
 
-## Faisabilité
+**Question** : une chaîne qui mélange les harnais coûte-t-elle moins, ou laisse-t-elle moins de défauts, que la meilleure chaîne d'un seul harnais ? Exemples : orchestrateur Claude Code et sous-agents Vibe, ou chaîne Vibe et reviewer Claude ou Gemini.
 
-Un sous-agent d'un autre harnais est une commande lancée en ligne de commande, sans interaction, pas un sous-agent natif :
+**Question prioritaire, héritée de la 0.33.0** : le reviewer Vibe est « aveugle » dans les 5 cellules testées, titulaire compris. Il laisse au moins 2 fiches présentes et jamais signalées sur 3 stories sur 5 (f02, f03, f04 et f12 ne sont jamais signalées). Un reviewer d'une autre famille (Opus, Gemini) voit-il ces fiches sur les mêmes entrées ?
 
-- **Claude Code → Vibe** : `vibe -p --trust --auto-approve --max-price … --time-limit …` lancé par Bash depuis la session Claude ;
-- **Vibe → Claude Code** : `claude -p` lancé par l'outil shell de Vibe. Jamais `--bare`, qui ignore les hooks, les plugins et `CLAUDE.md` et ne reproduit donc pas l'usage réel ;
-- **Antigravity** : non acquis. Le banc existant (`bancs/banc_contre_revue_antigravity.py`) tourne par `run_workflow` à l'intérieur d'une session Antigravity, pas en ligne de commande.
+**Livrable** :
+- `scripts/lancer_role.py` (story 4.1), seul point d'entrée d'un appel d'un harnais vers un autre ;
+- le coût par story tous harnais confondus dans `mesurer_couts.py` (story 4.2) ;
+- un tableau par configuration (coût par story, défauts medium+ certains, fiches vues par le reviewer, incidents de harnais, niveau `confirmé` ou `indicatif`) dans `docs/banc-multi-harnais.md` ;
+- une ligne 11 dans `bancs/README.md`.
 
-À vérifier en phase 0 :
-- **lancement d'Antigravity sans interaction**, par une commande appelable depuis Claude Code ou Vibe. À défaut, les configurations qui l'appellent (M4, M5) inversent le sens : c'est la session Antigravity qui pilote, par `run_workflow`, et le contrat d'appel s'applique de son côté ;
-- **mesure Antigravity dans le total par story** : `mesurer_couts.py --antigravity` lit déjà ses sessions, il reste à les rattacher à l'identifiant de story comme pour Claude et Vibe ;
-- **quota Google** (offre Google AI Pro) : trois revues Carbon ont vidé le quota de 5 h en 2026-12, et une cellule `frugal-9-3` s'est arrêtée en route. Il faut relever le quota avant chaque série et plafonner le nombre d'essais Antigravity par fenêtre de 5 h. Un essai coupé par le quota est un incident de harnais, pas un échec du modèle ;
-- permissions : la commande de l'autre harnais doit être autorisée sans invite, sinon le headless échoue ;
-- délai maximal du shell de chaque harnais (600 s par défaut côté Vibe 3.2.3, constat du 2026-12-12 dans `scripts/installer_vibe.py`) face à un `dev-story` qui dure plus longtemps ;
-- quota d'abonnement Claude consommé par `claude -p`. Un quota hebdomadaire a déjà arrêté des cellules en 2026-12.
+Aucun agent, aucune `GRILLE` et aucune consigne du kit ne change dans ce lot. Une recommandation tirée du pilote fait l'objet d'une décision d'Anaël, puis d'un lot à part.
 
-## Contrat d'appel commun
+## Ce qui change depuis le brouillon
 
-Un script `scripts/lancer_role.py`, seul point d'entrée des appels entre harnais :
+- **La grille Vibe est tranchée** (0.38.0) : `cost-kit-dev` flash/high, `cost-kit-avis` nano/high (confirmés en chaîne) ; reviewer large4/high, dev-story-fort large4/high, lookup glm-flash/low et orchestrateur deepseek/high restent `indicatif`. R1 est cette grille.
+- **R1 est déjà joué** : les 6 chaînes « phase 1 » de la phase 2 de la 0.33.0 (`usine-6-12`, `frugal-9-3`, 3 essais chacune, mêmes stories que ce pilote) ont gardé leur `livre.patch` (`_hors-depot/banc-0.33.0/out/P2__P2-phase1__*`). Elles ont aussi leur coût de session (0,88 $ par chaîne en moyenne). Pour R1, il suffit de les faire rejuger par le juge de ce pilote, sans rejouer les chaînes.
+- **Le reviewer passe en tête** : le brouillon ne jouait M2 et M4 qu'après M1. La 0.33.0 ayant établi la faiblesse qu'ils visent, une phase 1 compare d'abord les reviewers sur entrées figées, pour un coût moindre que des chaînes complètes.
+- **Règle du juge précisée** : la famille du juge doit être absente des rôles qui écrivent ou relisent le code (`dev-story`, `second-avis`, `reviewer`). L'orchestrateur et `lookup` n'en écrivent pas. Sans cette précision, DeepSeek (orchestrateur Vibe) et GLM (lookup Vibe) seraient exclus partout dès que M4 entre.
+- **Copilot CLI** (demande d'Anaël du 2026-12-21) : sonde de phase 0 seulement, sans configuration dans le pilote (voir P0.6).
+- **Plafond et règle de décision** : figés ci-dessous, avant tout run.
+
+## Faits vérifiés sur `master` (543439f, 2026-12-21)
+
+Relevés avant la 0.39.0 (publiée le 2026-12-21, `origin/master` ecf29a2), qui lit désormais l'usage Copilot (sa story 3.5) : chaque story les revérifie sur sa base au lancement.
+
+- `scripts/lancer_role.py` n'existe pas. Aucun script du kit ne lance un autre harnais.
+- `mesurer_couts.py` lit déjà Vibe (`--vibe`, `~/.vibe/logs/session/unified`, identité par `listing-summary.json` ou `meta.json`) et Antigravity (`--antigravity`, `~/.gemini/antigravity/brain`, workspace lu dans `conversation_summaries.db`). Il ne sait pas regrouper des sessions de plusieurs harnais par story : la « story » y est l'arbre d'agents Claude.
+- Vibe 3.2.3 : délai de 600 s du shell (`max_timeout_seconds`, `scripts/installer_vibe.py`). Côté Claude Code, l'outil Bash est limité à 10 min au premier plan : un `dev-story` Vibe lancé depuis Claude doit tourner en arrière-plan.
+- Antigravity : aucun lancement sans interaction connu. `bancs/banc_contre_revue_antigravity.py` tourne par `run_workflow` **dans** une session Antigravity, qu'Anaël ouvre lui-même.
+- Le pilote de la 0.33.0 (`banc.py`, `dep_p2.py`, gabarits, clones) est hors dépôt, dans `_hors-depot/banc-0.33.0/`. Le pilote de la 0.34.0 y reste aussi : seuls `lancer_role.py` et la mesure entrent dans le kit.
+- Poste d'Anaël : `active_model = "principal"`, alias vers deepseek/high (PR #122).
+
+## Story 4.1 — `scripts/lancer_role.py` (à risque : spec relue avant le code)
+
+Fichiers : `scripts/lancer_role.py` et `tests/test_lancer_role.py` (nouveaux), `docs/multi-harnais.md` (nouveau, mode d'emploi). À risque parce que le script lance un agent avec approbation automatique : la spec de la story est relue avant le code.
 
 ```
-lancer_role.py --harnais {claude,vibe,antigravity} --role {dev-story,second-avis,reviewer,lookup}
-               --story <id> --worktree <chemin> --rapport <fichier> --max-price <$> --time-limit <s>
+uv run python scripts/lancer_role.py --harnais {claude,vibe,antigravity,copilot} --role {orchestrateur,dev-story,second-avis,reviewer,lookup}
+    --story <id> --worktree <chemin> --base <sha> --consigne <fichier> --rapport <fichier>
+    --time-limit <s> [--max-price <$>] [--modele <id>] [--effort <niveau>]
 ```
 
-- un worktree par appel ; le rapport est écrit dans un fichier ; le code de sortie vaut 0 seulement si le rapport n'est pas vide et que les commits attendus sont présents (`merge-base --is-ancestor`) ;
-- l'identifiant de story est transmis au harnais appelé (variable d'environnement et nom du worktree), pour regrouper les coûts ensuite ;
-- les consignes du rôle sont celles du kit pour ce harnais (agents Claude, TOML Vibe, règles Antigravity), dont on vérifie l'équivalence avant le pilote.
+- **Commande lancée** :
+  - `claude -p`, jamais `--bare` (il ignorerait hooks, plugins et `CLAUDE.md`) ;
+  - `vibe -p --trust --auto-approve --max-price … --time-limit …`.
 
-## Mesure
+  Le rôle est désigné comme le fait le harnais (agent du kit sous Claude, alias de la `GRILLE` sous Vibe). La story vérifie la syntaxe exacte de chaque CLI installée et la consigne dans `docs/multi-harnais.md`, avec la version testée.
+- **`antigravity` et `copilot`** sont des valeurs connues qui sortent en code 3 (« pas de lancement sans interaction ») tant que la phase 0 n'a pas prouvé une commande. Les ajouter ensuite ne demande que leur constructeur de commande.
+- **Délai** : `--time-limit` est tenu par le script lui-même, en plus de l'option du harnais. Au-delà, l'arbre de processus est tué (sous Windows, `taskkill /T /F` sur le PID), puis l'incident `delai` est noté.
+- **Prix** : `--max-price` est passé à Vibe. Sous Claude, aucun plafond de prix n'est garanti par la CLI. Le coût est relevé après coup par la story 4.2, et le pilote, lui, tient le plafond par série.
+- **Story** : `COST_KIT_STORY` et `COST_KIT_ROLE` sont posés dans l'environnement de l'appel. Le dossier de travail est `--worktree`, qui contient l'identifiant de story dans son nom.
+- **Manifeste** `appel.json`, écrit à côté de `--rapport` même en cas d'échec : harnais, rôle, story, worktree, base, version de la CLI, commande sans secrets, début et fin (heure locale avec fuseau), code de sortie du harnais, code final, incident, et identifiants des sessions créées pendant l'appel (dossiers de session du harnais apparus entre le début et la fin, sous sa racine de journaux).
+- **Code de sortie** :
 
-- **Coût par story, tous harnais** : somme de `mesurer_couts.py` (Claude), `--vibe` et `--antigravity`, regroupés par identifiant de story, orchestrateur compris, en équivalent API. La gratuité ou le forfait d'un abonnement est noté à part.
-- **Qualité** : celle de la spec 0.33.0 (fiches restées dans le livré, oracles, défauts medium+ certains en contre-revue). Le juge de contre-revue vient d'une **famille de modèles absente de la configuration jugée**, pour qu'aucun camp ne soit noté par son propre modèle. Le même juge note toutes les configurations d'une comparaison : pour R0, R1, M1 et M3 (Claude et Mistral), Gemini via `bancs/banc_contre_revue_antigravity.py` ; dès qu'une configuration contient Gemini (M4, M5), DeepSeek (`deepseek-v4-1-flash-1017`/high, via Vibe) pour toute la comparaison, ou GLM (`zai-glm-5-3`/high) si DeepSeek y figure.
-- **Fiabilité** : taux d'échec des appels entre harnais (rapport vide, délai dépassé, permission refusée), compté comme un coût et comme un disqualifiant au-delà d'un essai sur six.
-- **Durée** : temps de bout en bout par story, noté sans entrer dans la décision.
+  | Code | Incident | Condition |
+  |---|---|---|
+  | 0 | — | rapport non vide et contrôle Git conforme au rôle |
+  | 1 | `rapport_vide` | rapport absent ou vide |
+  | 2 | `commits_absents` | `dev-story` ou `reviewer` : HEAD égal à `--base`, ou `--base` qui n'est pas ancêtre de HEAD (`merge-base --is-ancestor`) |
+  | 3 | `harnais_absent` | CLI introuvable, ou harnais sans lancement sans interaction |
+  | 4 | `ecriture_inattendue` | `second-avis` ou `lookup` : HEAD a bougé, ou l'arbre de travail est modifié |
+  | 5 | `rc_harnais` | le harnais sort en erreur, rapport présent ou non |
+  | 124 | `delai` | délai dépassé |
+
+- **Jamais** de fusion ni de `git push`, et rien d'écrit hors de `--worktree` et du dossier du rapport.
+
+Critères :
+- Étant donné un faux harnais (script Python de test placé en tête du `PATH`) qui écrit un rapport et un commit, quand on lance `--role dev-story`, alors le code vaut 0 et `appel.json` porte la story, le rôle et un identifiant de session.
+- Étant donné un faux harnais qui n'écrit aucun rapport, alors le code vaut 1 et `appel.json` existe avec `incident = "rapport_vide"`.
+- Étant donné `--role dev-story` et un faux harnais qui n'a rien commité, alors le code vaut 2.
+- Étant donné `--role second-avis` et un faux harnais qui commite, alors le code vaut 4.
+- Étant donné un faux harnais qui dort au-delà de `--time-limit 2`, alors le code vaut 124 en moins de 10 s, et aucun processus enfant ne survit (test sous Windows et Linux).
+- Étant donné `--harnais antigravity`, alors le code vaut 3 sans rien lancer.
+- Étant donné le code du script, alors il ne contient ni `--bare`, ni `push`, ni `merge` dans une commande (test par lecture du source).
+- Les tests ne lancent aucun vrai harnais : CI sur les trois OS sans Claude, Vibe ni Antigravity installés.
+
+## Story 4.2 — Coût par story, tous harnais
+
+Fichiers : `scripts/mesurer_couts.py`, `tests/test_mesurer_appels.py` (nouveau), `docs/mesurer-couts.md` (section « Plusieurs harnais par story »). Les cibles Vibe et Antigravity sont régénérées par `scripts/generer_cibles.py` si une source change.
+
+- `--appels <dossier>` lit tous les `appel.json` sous le dossier et rattache chaque session à sa story et à son rôle par son identifiant. Les sessions Claude, Vibe et Antigravity sont lues par les lecteurs existants.
+- Une session sans identifiant dans le manifeste est rattachée par repli, si son dossier de travail ou son workspace est le worktree de l'appel et qu'elle commence dans la fenêtre de l'appel. Elle est alors marquée `rattachement = repli`.
+- Sorties : `par-story.csv` (story, harnais, rôle, appels, coût en équivalent API, sessions, incidents) et une section `## Par story, tous harnais` dans `resume.md`. Le forfait d'un abonnement (Claude Max, Google AI Pro) n'est jamais déduit. Il est noté à part, sur une ligne fixe : « Équivalent API ; la part de quota d'abonnement n'est pas un coût facturé. »
+- Sans `--appels`, les sorties existantes ne changent pas à l'octet.
+
+Critères :
+- Étant donné trois manifestes (orchestrateur Claude, `dev-story` Vibe, `reviewer` Claude) d'une même story et leurs sessions en fixtures, alors `par-story.csv` donne trois lignes et un total égal à la somme des trois coûts.
+- Étant donné une session Vibe absente du manifeste mais dont le dossier de travail est le worktree et qui démarre dans la fenêtre, alors elle est comptée avec `rattachement = repli`.
+- Étant donné une session dans le bon worktree mais hors de la fenêtre de l'appel, alors elle n'est pas comptée.
+- Les tests existants de `mesurer_couts.py` restent verts sans changement.
+
+Ordre : 4.2 dépend du format de `appel.json`, figé par 4.1. Les deux stories peuvent tourner ensemble si 4.1 fusionne d'abord son format (contrat partagé envoyé à 4.2 dès le lancement).
+
+## Phase 0 — pré-vol (bloquante, ≤ 3 $)
+
+Elle se joue sur un dépôt jouet et ne commence qu'après la fusion de 4.1 et 4.2. Chaque sonde a un critère de réussite. Une sonde ratée ferme les configurations qui en dépendent, et rien d'autre.
+
+| Sonde | Vérifie | Réussite | Ferme si ratée |
+|---|---|---|---|
+| P0.1 | Claude → Vibe : `lancer_role.py --harnais vibe --role dev-story` lancé en arrière-plan depuis une session Claude, sur une tâche de plus de 10 min | code 0, commits présents, aucune invite de permission | M1 |
+| P0.2 | Vibe → Claude : `lancer_role.py --harnais claude --role reviewer` lancé par le shell de Vibe ; hooks et `CLAUDE.md` chargés (marqueur posé dans le `CLAUDE.md` du dépôt jouet et retrouvé dans le rapport) | code 0, marqueur présent | M2 |
+| P0.3 | Antigravity sans interaction, appelable depuis Claude ou Vibe | une commande prouvée, ajoutée à 4.1 | M4 et M5 en chaîne : Antigravity ne joue alors qu'en phase 1, par `run_workflow` dans une session ouverte par Anaël |
+| P0.4 | Coût d'un appel Antigravity rattaché à sa story par `--appels` (workspace égal au worktree) | coût non nul, `rattachement` renseigné | M4 et M5 |
+| P0.5 | Quotas : Claude Max (5 h et 7 j) et Google AI Pro (5 h) relevés avant et après une revue Opus et une revue Neon | part de quota par revue consignée, nombre d'essais par fenêtre fixé | rien : elle sert à planifier les séries |
+| P0.6 | Copilot CLI (compte Free) : `copilot -p` sans interaction, `--allow-tool` ciblé, `--max-ai-credits`, `--usage-output-file` lu par la mesure de la 0.39.0, modèles disponibles sans requête premium | les quatre points tenus | aucune configuration du pilote (Copilot n'en a pas). Si la sonde réussit, une configuration M6 (second avis Copilot) est proposée pour un lot suivant ; 200 chats par mois suffisent à peine à un banc |
+| P0.7 | Entrées figées du R1 de la 0.33.0 (clones, base, livré du dev, liste du second avis) toujours présentes pour `usine-6-11`, `usine-6-12` et `frugal-9-3`, et `livre.patch` des 6 chaînes « phase 1 » applicables à leur base | les trois stories rejouables | phase 1 sur la story manquante ; R1 en phase 2 (à rejouer, environ 6 $) |
+| P0.8 | Équivalence des consignes de rôle entre harnais (`scripts/generer_cibles.py --verifier` vert, et relecture des écarts propres à chaque format) | aucun écart de fond | la configuration du rôle concerné, jusqu'à correction dans un lot à part |
 
 ## Configurations
 
 | Id | Orchestrateur | `dev-story` | `second-avis` | `reviewer` | Hypothèse |
 |---|---|---|---|---|---|
 | R0 | Claude (Opus) | Claude (Sonnet) | Claude (Haiku) | Claude (Opus) | référence tout-Claude, 1,18 à 1,60 $ par story (mesuré) |
-| R1 | Vibe | grille 0.33.0 | grille 0.33.0 | grille 0.33.0 | référence tout-Vibe |
-| M1 | Claude (Opus) | Vibe (grille 0.33.0) | Claude (Haiku) | Claude (Opus) | le poste le plus cher passe à Vibe ; Opus garde le protocole et la revue |
-| M2 | Vibe | Vibe | Vibe | Claude (Opus), stories à risque seulement | combler le « reviewer aveugle » Vibe sans payer Opus partout |
-| M3 | Claude (Opus) | Claude (Sonnet) | Vibe | Claude (Opus) | un second avis d'une autre famille rate d'autres défauts |
-| M4 | Claude (Opus) | Vibe (grille 0.33.0) | Claude (Haiku) | Antigravity : `gemini-4-carbon-medium` pour les stories à risque, Neon Medium (`inherit`) sinon | équivalent moins cher de M2 : Carbon a trouvé f02 et f03 de `usine-6-11` sur 2 essais sur 3 (≈ 2 $ par revue, niveau Fable 5.2), Neon 4 défauts sur 9 sur une story réelle (0,74 $) |
-| M5 | Vibe | Vibe | Antigravity (palier `flash` ou `flash_lite`) | Vibe | hypothèse de M3 sans Claude : un second avis Gemini repère d'autres défauts que la grille Vibe |
+| R1 | Vibe (deepseek/high) | Vibe (flash/high) | Vibe (nano/high) | Vibe (large4/high) | référence tout-Vibe, déjà jouée en phase 2 de la 0.33.0 |
+| M1 | Claude (Opus) | Vibe (flash/high) | Claude (Haiku) | Claude (Opus) | le poste le plus cher passe à Vibe ; Opus garde le protocole et la revue |
+| M2 | Vibe | Vibe | Vibe | Claude (Opus) | combler le reviewer aveugle de Vibe. Dans le pilote, Opus relit les deux stories ; en usage, il ne relirait que les stories à risque, et le coût est extrapolé à part |
+| M3 | Claude (Opus) | Claude (Sonnet) | Vibe (nano/high) | Claude (Opus) | un second avis d'une autre famille rate d'autres défauts |
+| M4 | Claude (Opus) | Vibe (flash/high) | Claude (Haiku) | Antigravity : Carbon (stories à risque), Neon Medium (`inherit`) sinon | M2 en moins cher. Carbon : f02 et f03 de `usine-6-11` sur 2 essais sur 3, environ 2 $ par revue. Neon : 6/6 sur `frugal-9-3`, 0/9 sur `usine-6-11` |
+| M5 | Vibe | Vibe | Antigravity (`flash` ou `flash_lite`) | Vibe | M3 sans Claude |
 
-## Pilote
+## Phase 1 — reviewer croisé sur entrées figées (priorité)
 
-M1 contre R0 et R1, sur 2 stories (`usine-6-12`, `frugal-9-3`) avec 3 essais chacune, et même juge. M2 à M5 ne sont joués qu'ensuite, sur les mêmes stories et avec le même juge, dans deux cas : si M1 tient la règle de décision de la 0.33.0 (qualité équivalente, coût au plus 80 % de R0), ou si la 0.33.0 fait ressortir une faiblesse de Vibe que l'un d'eux vise. Exemple : un reviewer Vibe toujours « aveugle » ouvre M2 et M4, joués côte à côte pour départager Opus et Gemini sur ce rôle. M4 et M5 demandent en plus que les trois points Antigravity de la phase 0 soient réglés.
+Le protocole R1 de la 0.33.0 est repris tel quel : mêmes entrées figées (livré du `dev-story` et liste du `second-avis`), même consigne, même juge (deepseek/high), mêmes fiches (`bancs/verite-terrain.json`, f08 exclue comme à l'écart 19). Les résultats se comparent donc directement aux 75 revues Vibe.
 
-Devis estimatif : R0 environ 8 $, R1 et M1 environ 6 $ chacun, contre-revues de troisième famille 6 à 12 $, soit **25 à 35 $**. Ce montant baisse si les essais R1 de la phase 2 de la 0.33.0 sont réutilisés (mêmes stories, même base). Chaque configuration ajoutée ensuite coûte environ 6 à 10 $ (6 essais et leurs contre-revues). M4 coûte plus quand Carbon relit, à raison d'environ 2 $ par revue. Il faut aussi compter le quota Google : sur l'offre AI Pro, il limite le nombre d'essais par jour plus que le budget. Plafond à fixer par Anaël.
+- Stories : `usine-6-11`, `usine-6-12` et `frugal-9-3`, les trois où les 5 cellules Vibe sont aveugles.
+- Cellules : **Opus** (agent `reviewer` du kit, `claude -p` par `lancer_role.py`) et **Neon Medium** (`inherit`, par `banc_contre_revue_antigravity.py` dans une session Antigravity ouverte par Anaël : étape humaine), 3 essais chacune. **Carbon** sur `usine-6-11` et `usine-6-12` seulement, 3 essais, si le quota Google le permet (P0.5). Sinon, Carbon est reporté sans bloquer la phase.
+- Mesures : fiches corrigées ou signalées, disqualifiant « reviewer aveugle » (au moins 2 fiches présentes et jamais signalées sur au moins 2 essais sur 3, définition de la 0.33.0), constats faux medium+, coût par revue et part de quota.
+- **Issue** : un reviewer qui échappe au disqualifiant sur au moins 2 stories sur 3 ouvre sa configuration en phase 2 (Opus → M2, Neon ou Carbon → M4). Si aucun n'y échappe, l'aveuglement ne tient pas au modèle. Ni M2 ni M4 ne sont alors joués, et la piste passe à la consigne du reviewer (lot à part).
+
+## Phase 2 — chaînes croisées
+
+Stories : `usine-6-12` et `frugal-9-3`, 3 essais chacune, ordre des essais tiré au sort (graine consignée), au plus 3 chaînes en parallèle sur la tour.
+
+- **Toujours joués** : R0 (6 chaînes) et M1 (6 chaînes). R1 n'est pas rejoué : ses 6 livrés de la 0.33.0 sont rejugés.
+- **Selon la phase 1** : M2 et/ou M4 (6 chaînes chacune).
+- **M3 et M5 ne sont pas joués dans ce lot.** La 0.33.0 donne au `second-avis` nano/high 8 fiches sur 36, contre 2 pour le titulaire : l'écart que M3 et M5 viseraient n'est pas établi. Ils restent décrits pour un lot suivant.
+- **Juge** : une famille absente des rôles `dev-story`, `second-avis` et `reviewer` de toutes les configurations comparées. Sans M4, c'est Gemini (Neon Medium, `banc_contre_revue_antigravity.py`). Avec M4, c'est DeepSeek (deepseek/high par Vibe) pour toute la comparaison, R1 rejugé compris. Le même juge note toutes les configurations. Les oracles objectifs (tests, fiches) passent avant le juge.
+- **Protocole de chaîne** : celui de la 0.33.0 (journal des SHA, second avis lu et transmis au reviewer, aucune fusion, aucune écriture hors clone). Chaque appel entre harnais passe par `lancer_role.py`, et chaque échec y est compté comme un incident.
+
+## Mesure
+
+- **Coût par story** : `mesurer_couts.py --appels` (story 4.2), orchestrateur compris, en équivalent API. La part de quota d'abonnement (Claude Max, Google AI Pro) et la dépense facturée (Mistral) sont notées à part. Pour R1, on reprend le coût de session de la 0.33.0, en ajoutant le coût des sous-agents s'il n'était pas compté.
+- **Qualité** : défauts medium+ certains restés dans le livré, comptés comme en 0.33.0 (fiches, oracles, contre-revue), cumulés par story sur 3 essais. Indicateur secondaire : fiches signalées par le reviewer de la chaîne.
+- **Fiabilité** : incidents de `lancer_role.py` (codes 1 à 5 et 124) sur l'ensemble des appels entre harnais d'une configuration.
+- **Durée** : de bout en bout par story, notée sans entrer dans la décision.
+
+## Règle de décision — figée avant le premier run
+
+On note Q(X) le nombre de défauts medium+ certains de la configuration X, cumulés sur 3 essais, pour une story. Qref vaut min(Q(R0), Q(R1)), story par story.
+
+1. **Disqualifiants** : un manquement au protocole sur une chaîne. Ou plus d'un incident de harnais sur six essais : par exemple, un appel vide au premier essai, puis un délai dépassé au cinquième. Un essai coupé par un quota d'abonnement est un incident de harnais, rejoué une fois, et ne compte pas contre le modèle.
+2. **Au niveau** : Q(X) ≤ Qref + 1 sur chaque story (règle de confirmation de la 0.33.0).
+3. **Meilleure chaîne d'un seul harnais** : la moins chère de R0 et R1 parmi celles qui sont au niveau.
+4. **Gagne sur le coût** : au niveau, et coût par story au plus égal à 80 % de la meilleure chaîne d'un seul harnais, sur chacune des deux stories.
+5. **Gagne sur la qualité** : au moins 3 défauts de moins que Qref, cumulés sur les deux stories, sans être pire que Qref + 1 sur aucune. Le coût par story ne doit pas dépasser celui de R0.
+6. **Niveau** : `indicatif` par défaut (2 stories, 3 essais). La 0.33.0 a montré que 1 ou 2 défauts d'écart restent dans le bruit, d'où le seuil de 3 au point 5. Une configuration gagnante devient `confirmé` seulement après une confirmation sur une troisième story. Cette confirmation fait l'objet d'une spec à part.
+7. Aucun cas hors règle n'est tranché par l'orchestrateur : il est consigné, puis soumis à Anaël.
+
+## Devis estimatif et plafond (acceptés par Anaël le 2026-12-21)
+
+| Poste | Équivalent API | Dont facturé (Mistral) | Quota consommé |
+|---|---|---|---|
+| Phase 0 | 1 à 3 $ | < 1 $ | Max et AI Pro : quelques revues |
+| Phase 1 : Opus 9 revues, Neon 9, Carbon 6, juge 24 vérifications | 22 à 32 $ | 2 à 3 $ (juge) | Max : environ 9 revues ; AI Pro : 15 revues, soit 2 à 3 fenêtres de 5 h |
+| Phase 2 : R0 et M1 (12 chaînes), rejugement R1, contre-revues | 20 à 30 $ | 4 à 8 $ (dev Vibe de M1) | Max : 12 chaînes ; AI Pro : 18 contre-revues |
+| Phase 2 : par configuration ajoutée (M2 ou M4) | 6 à 10 $ (M4 : 12 à 18 $ si Carbon) | 2 à 4 $ | selon le reviewer |
+
+Plafond accepté : **35 $ en équivalent API pour les phases 0 et 1**, alerte à 28 $. La part facturée y est plafonnée à 5 $. Le devis de la phase 2 est recalculé sur les coûts mesurés en phase 1, puis soumis à Anaël avant le premier run de phase 2, comme pour la 0.33.0. En cas de dépassement prévu : retirer Carbon d'abord, puis passer à 2 essais. Le pré-vol, les contre-revues et le juge ne sont jamais réduits.
+
+Calendrier : aucun run pendant un autre run lourd sur la tour (T25 par exemple), qui saturerait le poste et ferait passer de la charge pour des délais de harnais. Quotas relevés avant chaque série. Arrêt et notification à Anaël au-delà de 90 % d'une fenêtre ou de 3 Go de mémoire non paginée du noyau.
+
+## Journal et écarts au protocole
+
+Chaque appel écrit une ligne dans `bancs/resultats/0.34.0/journal.csv` : date et heure (prises par `date`), phase, configuration, rôle, harnais, story, essai, code de `lancer_role.py`, incident, coût, chemin du manifeste. Les écarts au protocole sont consignés le jour même dans `docs/banc-multi-harnais.md`. Toute modification d'oracle, de seuil, de juge ou de corpus après le premier run de phase 1 invalide la phase, sauf levée explicite par Anaël, consignée comme écart.
+
+## Décisions réservées à Anaël
+
+1. Validation de cette spec et du plafond des phases 0 et 1 : faite le 2026-12-21.
+2. Ouverture des sessions Antigravity de la phase 1 (étape humaine), et choix de jouer Carbon selon le quota.
+3. Devis de la phase 2, après la phase 1.
+4. Toute suite donnée au pilote : changement d'agent ou de consigne, M6 Copilot, confirmation sur une troisième story.
 
 ## Hors périmètre
 
-- Aucune modification des agents ni de la `GRILLE` pendant le pilote.
-- Pas de fusion automatique : `lancer_role.py` ne fusionne jamais, l'orchestrateur garde cette étape.
+- Aucune modification des agents, des TOML Vibe, des règles Antigravity ni de la `GRILLE` pendant le pilote.
+- Pas de fusion automatique : `lancer_role.py` ne fusionne ni ne pousse jamais, et l'orchestrateur garde cette étape.
+- M3, M5 et M6 (Copilot) : décrits ou sondés, pas joués.
+- Pas de `--bare` : un banc doit reproduire l'usage réel.
