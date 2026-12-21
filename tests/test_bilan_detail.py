@@ -594,7 +594,7 @@ def test_reco_modele_ancien():
     reco = next(r for r in d["recos"] if r["id"] == "modele-ancien")
     lecture = 10_000_000 * 0.2 / 1e6
     assert reco["gain"] == [pytest.approx(0.9 * lecture * 0.5, abs=0.01), pytest.approx(1.1 * lecture * 0.5, abs=0.01)]
-    assert "Sonnet 5 " in reco["mesure"] and "Sonnet 5.5" in reco["mesure"]
+    assert "Sonnet 5 " in reco["mesure"] and "Sonnet 5.6" in reco["mesure"]
     assert "modele-ancien" not in ids_recos(construire([appel(mid="a", modele=SONNET, lu=10_000_000)], {"/x/S1.jsonl": info()}))
     # sous 1 % du coût total : ignoré
     petit = [appel(mid="a", modele="claude-sonnet-5", lu=1000), appel(mid="b", modele=OPUS, lu=100_000_000)]
@@ -602,8 +602,8 @@ def test_reco_modele_ancien():
 
 
 def test_plus_recent_famille_et_prix():
-    assert bd.plus_recent("claude-sonnet-5") == "claude-sonnet-5-5"
-    assert bd.plus_recent("claude-opus-4-6") == "claude-opus-5-5"
+    assert bd.plus_recent("claude-sonnet-5") == "claude-sonnet-5-6"
+    assert bd.plus_recent("claude-opus-4-6") == "claude-opus-5-6"
     assert bd.plus_recent("claude-opus-5-5") is None
     assert bd.plus_recent("claude-haiku-4-5-20251001") == "claude-haiku-5-5"
     assert bd.plus_recent("inconnu") is None

@@ -19,7 +19,7 @@ These choices come from measurements on 109 stories and about $1,850 of API-equi
 > **Try it in 30 seconds** (no plugin install, needs [`uv`](https://docs.astral.sh/uv/)):
 >
 > ```
-> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.40.0 agent-cost-kit-mesurer --projet .
+> uvx --from git+https://github.com/Aliquanto3/agent-cost-kit@v0.40.1 agent-cost-kit-mesurer --projet .
 > ```
 >
 > It reads your local Claude Code transcripts (`~/.claude/projects/`) and writes its report under `mesures-couts/`. Nothing is sent anywhere.
@@ -98,7 +98,7 @@ The tool compares effort, not quality: for quality, see the benchmarks (`bancs/R
 orchestrator (Opus, medium) -> dev-story (Sonnet) -> second-avis (Haiku) -> reviewer (Opus) -> merge
 ```
 
-Each call is blocking, review is one pass by default (rerun only after fixing a real medium or high finding, three passes at most), and a subagent never spawns another subagent. Optional and experimental steps: [guided mutation](docs/mutation-guidee.md), [in-browser check](docs/verif-front.md), [routing without scoping](docs/aiguillage-stories.md).
+The orchestrator waits for each agent's report before the next step, review is one pass by default (rerun only after fixing a real medium or high finding, three passes at most), and a subagent never spawns another subagent. Optional and experimental steps: [guided mutation](docs/mutation-guidee.md), [in-browser check](docs/verif-front.md), [routing without scoping](docs/aiguillage-stories.md).
 
 Experimental fix and doc levels: a change of at most ~30 lines and 3 files, with no new module, no shared contract changed and its decision already recorded, goes through dev-story then second-avis only, with a reviewer on a medium or high finding; a documentation-only change needs no review; the full suite is not rerun after each fix ([routing](docs/aiguillage-stories.md)).
 
@@ -128,7 +128,7 @@ Regenerate with `uv run --no-project python scripts/generer_cibles.py`; check wi
 
 - [Where the kit comes from](docs/genese.md), [the measurements](docs/mesures.md), [measuring costs and footprint](docs/mesurer-couts.md), [monthly token report](docs/bilan-tokens.md), [autonomous-run pitfalls](docs/pieges-runs.md).
 - [Experimental catalogue](docs/experimental.md), [light path](docs/spec-0.24.0.md), [Mistral Vibe support](docs/installation.md#mistral-vibe), [Vibe calibration bench](docs/banc-vibe.md), [re-testing at a model release](bancs/README.md).
-- [Changelog](CHANGELOG.md) (version 0.40.0).
+- [Changelog](CHANGELOG.md) (version 0.40.1).
 
 **Contributing**: CI runs the tests on Linux and Windows and validates the plugin (`claude plugin validate . --strict`) on every PR; `master` is protected and a PR merges only when CI is green.
 

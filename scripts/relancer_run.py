@@ -99,7 +99,7 @@ def principal(argv: list[str] | None = None) -> int:
     ap.add_argument("--seuil", type=int, default=130_000, help="pic de contexte (tokens) au-delà duquel on ouvre une nouvelle session")
     ap.add_argument("--max-sessions", type=int, default=12)
     ap.add_argument("--max-tours", type=int, default=40)
-    ap.add_argument("--modele", default="claude-opus-5-5")
+    ap.add_argument("--modele", default="claude-opus-5-6", help="identifiant complet (Opus 5.6 demande Claude Code 2.1.354)")
     ap.add_argument("--effort", default="medium")
     ap.add_argument("--budget-tour", type=float, default=10.0, help="$ par tour (--max-budget-usd)")
     ap.add_argument("--permission-mode", default="acceptEdits")

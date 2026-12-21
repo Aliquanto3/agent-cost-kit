@@ -2,10 +2,10 @@
 export const TARIFS = {
   "version": 2,
   "prix": {
-    "source": "https://platform.claude.com/docs/en/about-claude/pricing ; https://docs.mistral.ai/inference/pricing (Mistral, 2026-12 ; GLM 5.3 et GLM 5.3 Flash relevés le 2026-12-10 ; Mistral 5 Flash et Nano relevés le 2026-12-17) ; https://ai.google.dev/gemini-api/docs/pricing (Google Gemini 4 & 3.5 Flash-Lite, 2026-12-10 ; Gemini Helium, 2026-12-18)",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing ; https://docs.mistral.ai/inference/pricing (Mistral, 2026-12 ; GLM 5.3 et GLM 5.3 Flash relevés le 2026-12-10 ; Mistral 5 Flash et Nano relevés le 2026-12-17) ; https://ai.google.dev/gemini-api/docs/pricing (Google Gemini 4 & 3.5 Flash-Lite, 2026-12-10 ; Gemini Helium, 2026-12-18) ; Opus 5.6 et Sonnet 5.6 relevés le 2026-12-22",
     "verifie_le": "2026-12-18",
     "unite": "USD par million de tokens",
-    "note": "Une entrée par identifiant de modèle : le plus long préfixe de l'identifiant l'emporte, sinon repli par 'familles' (la première dont le nom figure dans l'identifiant, au tarif de la dernière génération). Lecture du cache = 'lecture' (0,1 x l'entrée, 0,05 x pour Opus 5.5, Sonnet 5.5 et Gemini 4, 0,025 x pour Fable 5.1 et Fable 5.2). Écriture du cache = entrée x 'ecriture_cache' (5 min ou 1 h). 'long_contexte' : une requête dont le prompt (entrée + lecture + écriture du cache) dépasse le seuil paie tous ses prix x facteur. 'geo_us' : false pour les modèles antérieurs à Claude 4.6, hors du multiplicateur inference_geo. Mistral (sessions Vibe) : lecture du cache à 10 % de l'entrée, 0,007 $ pour DeepSeek V4.1 Flash, environ 12 % pour Mistral 5 Flash et Nano (0,025 $ et 0,0125 $). Mistral (sessions Vibe) et Google Gemini 4 (sessions Antigravity) : écriture sans surcoût (ecriture_cache 1.0). Mistral 5 Flash et Nano (sessions Vibe, ids mistral-5-0-flash / mistral-5-0-nano, relevés le 2026-12-17) ont leur propre entrée : le plus long préfixe l'emporte sur le repli famille mistral (tarif large-4). Écriture du cache non documentée pour ces deux modèles au 2026-12-17 : pattern des entrées mistral (5m/1h à 1,0 x l'entrée).",
+    "note": "Une entrée par identifiant de modèle : le plus long préfixe de l'identifiant l'emporte, sinon repli par 'familles' (la première dont le nom figure dans l'identifiant, au tarif de la dernière génération). Lecture du cache = 'lecture' (0,1 x l'entrée, 0,05 x pour Opus 5.5 et 5.6, Sonnet 5.5 et 5.6 et Gemini 4, 0,025 x pour Fable 5.1 et Fable 5.2). Écriture du cache = entrée x 'ecriture_cache' (5 min ou 1 h). 'long_contexte' : une requête dont le prompt (entrée + lecture + écriture du cache) dépasse le seuil paie tous ses prix x facteur. 'geo_us' : false pour les modèles antérieurs à Claude 4.6, hors du multiplicateur inference_geo. Mistral (sessions Vibe) : lecture du cache à 10 % de l'entrée, 0,007 $ pour DeepSeek V4.1 Flash, environ 12 % pour Mistral 5 Flash et Nano (0,025 $ et 0,0125 $). Mistral (sessions Vibe) et Google Gemini 4 (sessions Antigravity) : écriture sans surcoût (ecriture_cache 1.0). Mistral 5 Flash et Nano (sessions Vibe, ids mistral-5-0-flash / mistral-5-0-nano, relevés le 2026-12-17) ont leur propre entrée : le plus long préfixe l'emporte sur le repli famille mistral (tarif large-4). Écriture du cache non documentée pour ces deux modèles au 2026-12-17 : pattern des entrées mistral (5m/1h à 1,0 x l'entrée).",
     "modeles": {
       "claude-fable-5-2": {
         "entree": 8.0,
@@ -36,6 +36,11 @@ export const TARIFS = {
         "entree": 10.0,
         "sortie": 50.0,
         "lecture": 1.0
+      },
+      "claude-opus-5-6": {
+        "entree": 4.0,
+        "sortie": 20.0,
+        "lecture": 0.2
       },
       "claude-opus-5-5": {
         "entree": 4.0,
@@ -79,6 +84,11 @@ export const TARIFS = {
         "sortie": 75.0,
         "lecture": 1.5,
         "geo_us": false
+      },
+      "claude-sonnet-5-6": {
+        "entree": 2.0,
+        "sortie": 10.0,
+        "lecture": 0.1
       },
       "claude-sonnet-5-5": {
         "entree": 2.0,
@@ -350,8 +360,14 @@ export const TARIFS = {
   "ecologits": {
     "source": "https://ecologits.ai/latest/methodology/llm_inference/",
     "donnees": "EcoLogits, commit d0b76e3 (Anthropic, 2026-10-14) et main (Google Gemini 4 / Mistral, 2026-12-10 ; Mistral 5 Flash et Nano, poids ouverts relevés le 2026-12-17)",
-    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, aucun repli silencieux dans mesurer_couts.py (tokens signalés comme non estimés). Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), mistral-large-3 (HF mistralai/Mistral-Large-3-675B-Instruct-2512, 675 Md, 39 Md actifs pour le langage, 41 Md avec l'encodeur de vision), mistral-small-4 (HF mistralai/Mistral-Small-4-119B-2603, 119 Md, 6,5 Md actifs), deepseek-v4-1-flash-1017 (HF deepseek-ai/DeepSeek-V4.1-Flash, 552 Md ; 8 Md actifs au prefill, 16 Md au décodage : seuls les 16 Md comptent, la formule n'applique les paramètres actifs qu'aux tokens de sortie, le prefill de la méthode impactia passant par le TTFT). Mistral Medium (poids fermés) : estimations EcoLogits main du 2026-12-10 pour mistral-medium-3 (128 Md, dense) et mistral-medium (70 à 120 Md), reprises de la branche Antigravity ; hors de ces préfixes, repli de la famille mistral (Large 4), signalé dans les mises en garde. Mistral 5 Flash et Nano (poids ouverts relevés le 2026-12-17) : 422,1 Md total / 24,1 Md actifs (MoE) pour Flash, 95,2 Md / 6,7 Md actifs pour Nano ; contexte 1 M tokens ; licence « Mistral 5 Ecosystem Open-Weight License » (MIT modifié : restrictions pour revenus > 1 Md$ ou services hébergés).",
+    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, aucun repli silencieux dans mesurer_couts.py (tokens signalés comme non estimés). Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), mistral-large-3 (HF mistralai/Mistral-Large-3-675B-Instruct-2512, 675 Md, 39 Md actifs pour le langage, 41 Md avec l'encodeur de vision), mistral-small-4 (HF mistralai/Mistral-Small-4-119B-2603, 119 Md, 6,5 Md actifs), deepseek-v4-1-flash-1017 (HF deepseek-ai/DeepSeek-V4.1-Flash, 552 Md ; 8 Md actifs au prefill, 16 Md au décodage : seuls les 16 Md comptent, la formule n'applique les paramètres actifs qu'aux tokens de sortie, le prefill de la méthode impactia passant par le TTFT). Mistral Medium (poids fermés) : estimations EcoLogits main du 2026-12-10 pour mistral-medium-3 (128 Md, dense) et mistral-medium (70 à 120 Md), reprises de la branche Antigravity ; hors de ces préfixes, repli de la famille mistral (Large 4), signalé dans les mises en garde. Opus 5.6 : valeurs d'Opus 5.5 reprises faute de donnée publique (2026-12-22). Mistral 5 Flash et Nano (poids ouverts relevés le 2026-12-17) : 422,1 Md total / 24,1 Md actifs (MoE) pour Flash, 95,2 Md / 6,7 Md actifs pour Nano ; contexte 1 M tokens ; licence « Mistral 5 Ecosystem Open-Weight License » (MIT modifié : restrictions pour revenus > 1 Md$ ou services hébergés).",
     "parametres": {
+      "claude-opus-5-6": [
+        670,
+        670,
+        70,
+        200
+      ],
       "claude-opus-5-5": [
         670,
         670,
@@ -628,7 +644,7 @@ export const TARIFS = {
     "source": "https://github.com/mlco2/ecologits/pull/259",
     "pr_sha": "4c552f64a1770514525914e2bbebc6368104374f",
     "statut": "Méthode expérimentale : PR EcoLogits #259 (Impact'IA, https://github.com/SNCFdevelopers/ImpactIA) ouverte, non fusionnée ; voir docs/impact-input-impactia.md.",
-    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits. TTFT Vibe : mistral-large-4 1,11 s (EcoLogits main, 2026-12-10) ; zai-glm-5-3 et deepseek-v4-1-flash-1017 0,5 s (médiane des bancs publics jour/nuit : GLM 0,35-0,66 s, DeepSeek 0,25-0,83 s) ; familles glm et deepseek 0,5 s, mistral 1,11 s. Mistral 5 Flash et Nano : pas de médiane TTFT publique au 2026-12-17 (modèles sortis le 2026-12-17), repli famille mistral 1,11 s.",
+    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits. TTFT Vibe : mistral-large-4 1,11 s (EcoLogits main, 2026-12-10) ; zai-glm-5-3 et deepseek-v4-1-flash-1017 0,5 s (médiane des bancs publics jour/nuit : GLM 0,35-0,66 s, DeepSeek 0,25-0,83 s) ; familles glm et deepseek 0,5 s, mistral 1,11 s. Mistral 5 Flash et Nano : pas de médiane TTFT publique au 2026-12-17 (modèles sortis le 2026-12-17), repli famille mistral 1,11 s. Opus 5.6 et Sonnet 5.6 : TTFT des 5.5 repris faute de médiane publique (2026-12-22).",
     "prefill_coef_ref_s_par_token": 6.2e-05,
     "prefill_ttft_ref_s": 0.44,
     "prefill_ordonnee_s": 0.01788,
@@ -639,12 +655,14 @@ export const TARIFS = {
     "ttft_s": {
       "claude-fable-5-1": 3.89,
       "claude-fable-5": 3.58,
+      "claude-opus-5-6": 2.68,
       "claude-opus-5-5": 2.68,
       "claude-opus-5": 1.84,
       "claude-opus-4-8": 0.87,
       "claude-opus-4-7": 1.75,
       "claude-opus-4-6": 1.95,
       "claude-opus-4-5": 5.03,
+      "claude-sonnet-5-6": 2.21,
       "claude-sonnet-5-5": 2.21,
       "claude-sonnet-5": 1.76,
       "claude-sonnet-4-6": 1.15,

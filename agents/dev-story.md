@@ -33,4 +33,4 @@ Livrables :
 2. Le code et les tests dans le worktree, commités avec le préfixe de commit du projet.
 3. Pas de fusion ni de mise à jour du suivi de sprint : l'orchestrateur fait relire le diff (second-avis, puis reviewer), puis intègre.
 
-Rapport final, 5 lignes au plus : statut, SHA du commit, tests, reports, fichiers principaux.
+Rapport final court : statut, SHA du commit, tests, reports, fichiers principaux, puis une ligne par échec restant, par supposition faite et par point non lu ou non testé. N'omets aucun de ces points pour faire court, et n'affirme que ce que tes sorties d'outils montrent.
