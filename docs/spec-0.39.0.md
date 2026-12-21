@@ -408,6 +408,50 @@ Critères :
 - Étant donné un serveur HTTP de test sur 127.0.0.1 (fil séparé), alors il reçoit `POST /v1/metrics` avec l'en-tête tiré de `AGENT_COST_KIT_OTLP_HEADERS`. S'il répond 500, alors code 3, et la valeur de l'en-tête n'apparaît pas sur stderr. S'il répond 302 vers un autre port, alors code 3, et le second port ne reçoit rien.
 - Étant donné `OTEL_EXPORTER_OTLP_ENDPOINT` défini et ni `--endpoint` ni `AGENT_COST_KIT_OTLP_ENDPOINT`, alors code 2, et rien n'est envoyé.
 
+### Précisions après relecture (2026-12-21)
+
+Second avis Haiku sur la fiche (2 high, 8 medium). Ces décisions priment sur la fiche ci-dessus.
+
+1. **Pas de double comptage au rejeu** : les tokens sont un Sum CUMULATIVE (`aggregationTemporality` 2), `isMonotonic` vrai, `startTimeUnixNano` = début (00:00 UTC) du jour `jour` de la ligne, `timeUnixNano` = instant de l'export. Réexporter les mêmes mesures donne les mêmes valeurs. Test : deux exports successifs vers le collecteur de test donnent les mêmes points et la même somme.
+2. **Nom** : `agent_cost_kit.token.usage` (unité `{token}`), attribut `agent_cost_kit.token.type` (`cache_write_5m`, `cache_write_1h`, `cache_read`, `output`), et non `gen_ai.client.token.usage` (un histogramme dans les conventions). La doc donne la correspondance avec `gen_ai`. `gen_ai.request.model` reste un attribut.
+3. **Pseudonymisation étendue** : `agent_type` part en clair seulement s'il est dans une liste fermée de types connus (agents du kit `dev-story`, `second-avis`, `reviewer`, `lookup`, avec ou sans préfixe `agent-cost-kit:` ; types intégrés de Claude Code `general-purpose`, `Explore`, `Plan`, `statusline-setup`, `claude-code-guide` ; `MAIN`, la session principale écrite par `mesurer_couts`), sinon HMAC. Le modèle part en clair seulement s'il est une clé de `tarifs.json` (modèles ou familles) ou de `tarifs-openai.json` (chaque partie d'un `opus+sonnet`), sinon HMAC. Test avec un type `client-x` et un modèle `alias-inconnu:client-y`.
+4. **Sel** : créé par `open(chemin, 'xb')` (O_EXCL), relu sur `FileExistsError`. Pas de chmod sous Windows (ACL du profil, dit dans la doc), 0600 en POSIX. Accueil = `USERPROFILE` puis `HOME` (les tests patchent les deux). L'aperçu dit « sel existant » ou « sel créé », jamais sa valeur.
+5. **Aucun proxy implicite** : opener construit avec `ProxyHandler({})` ; pas d'option proxy dans ce lot (dit dans la doc).
+6. **Contrôle de destination** sur `urlsplit(url)` : schéma `https`, ou `http` seulement si `hostname` (minuscules) ∈ {`localhost`, `127.0.0.1`, `::1`} exactement ; userinfo, query et fragment refusés (code 2). Tests : `http://localhost.evil.com`, `http://localhost@evil.com`, `http://[::1]:port`, `HTTP://LOCALHOST:port`, `https://h/v1/metrics?token=x`.
+7. **Redirections** : gestionnaire dont `redirect_request` renvoie `None`, sur toutes les requêtes ; en cas d'erreur, seuls le statut et le schéma, l'hôte et le port sont affichés, jamais l'URL complète, le corps de la réponse ni les en-têtes.
+8. **JSON OTLP** : coût en `asDouble` ; tokens et expirations en `asInt` sous forme de chaîne JSON (int64) ; `timeUnixNano` et `startTimeUnixNano` en chaînes. Une ligne à `cout_usd` vide ne donne pas de point de coût (jamais 0).
+9. **Entrée** : les en-têtes d'`ENTETES_AGENTS` sont exigés ; un `agents.csv` issu de `--codex` ou `--opencode`, ou tout autre en-tête, est refusé (code 1, colonnes manquantes nommées).
+10. **Lots de 1 000 points** : un lot en échec après un succès donne le code 3 et un message qui dit combien de lots sont partis ; le rejeu est sans danger (point 1).
+11. **`AGENT_COST_KIT_OTLP_HEADERS`** : paires séparées par `,`, coupées au premier `=`, valeurs décodées en pourcentage (comme `OTEL_EXPORTER_OTLP_HEADERS`) ; test avec une valeur `Basic eHk6eg==`.
+12. Script du dépôt seulement, hors paquet `uvx` (ni `pyproject.toml` ni `MODULES`) ; version lue dans `.claude-plugin/plugin.json` relatif au script.
+13. `REVIEW.md`, invariant ajouté : aucun envoi sans destination explicite ; aucun proxy ni redirection implicite ; aucune description, chemin, type ou modèle non reconnu en clair sans `--avec-noms`.
+
+Destination : une URL dont le chemin finit par `/v1/metrics` est prise telle quelle ; sinon `/v1/metrics` est ajouté au chemin (comme `OTEL_EXPORTER_OTLP_ENDPOINT`). Une valeur vide (`parent`, `branche`) part vide, sans HMAC. Avec `--avec-noms`, le sel n'est ni lu ni créé.
+
+## Revue — story 3.7
+
+### Passe 1 (2026-12-21, SHA revu 10582b4, CI absente)
+
+La branche `feat/0.39.0-export-otlp` n'a pas été poussée (consigne), donc pas de run de branche ; ruff et tests ciblés en local. Rebase sur `origin/master` ff903da (3.4 fusionnée), sans conflit : 86ae309 devient 10582b4, et le seul commit de la story est conservé. Chaque constat du second avis a été reproduit sur 10582b4 avant correctif (script hors dépôt, serveurs sur 127.0.0.1). Correctifs : 64d1d3a, avec 8 tests qui échouent sans lui. Tests : `tests/test_export_otlp.py` (46) et les 4 fichiers qui citent `REVIEW.md` ou `docs/mesurer-couts.md`, soit 87 verts. Ruff vert.
+
+- Important · high · second avis n° 1 · corrigé · une valeur d'`AGENT_COST_KIT_OTLP_HEADERS` contenant CR/LF (`%0D%0A` décodé) faisait lever `ValueError("Invalid header value b'Bearer SECRET\nx'")` par `http.client`. L'exception n'était pas rattrapée : la trace affichait le jeton sur stderr. Même chose pour un caractère hors Latin-1 (`UnicodeEncodeError`). `lire_entetes` valide maintenant le nom (token RFC 9110) et la valeur (ni contrôle sauf tabulation, ni DEL, ni hors Latin-1). Un refus donne le code 2 et le rang de la paire, sans la valeur, avant tout envoi.
+- Important · medium · second avis n° 2 · corrigé · `http.client.HTTPException` (`BadStatusLine`, `LineTooLong`…) n'était pas rattrapée : sortie 1 avec trace, et le nombre de lots déjà partis était perdu. Elle donne maintenant le code 3 avec le message de connexion et ce nombre. Un test utilise un serveur qui répond une ligne de statut invalide. Un `IncompleteRead` ne se produit plus : la réponse est lue sur 1 Mio au plus (`read(n)` rend une lecture courte), et un 200 tronqué compte comme reçu.
+- Important · low · second avis n° 3 · corrigé · une ligne CSV courte provoquait un `AttributeError` (`None` de `DictReader`) : les colonnes absentes sont désormais tenues pour vides. Un `agents.csv` ou `branches.csv` illisible (`OSError`, `UnicodeDecodeError`, `csv.Error`) donne le code 1 « mesures illisibles (Type) ». Un aperçu impossible à écrire donne le code 2 avec le nom du fichier seulement. « pas d'agents.csv » ne cite plus que le nom du dossier. Aucune trace ni aucun chemin complet sur stderr.
+- Important · low · second avis n° 4 · corrigé · `cout_usd` à `nan` ou `inf` produisait `NaN` ou `Infinity` dans le JSON, et le collecteur rejetait tout le lot ; `1e30` donnait un `asInt` hors int64. Le coût non fini ne donne plus de point. `entier` borne à 0..2**63-1 : un négatif est aussi refusé, la Sum étant monotone.
+- Important · low · second avis n° 5 · corrigé · `jour` partait brut. Il ne part plus que s'il est une date `AAAA-MM-JJ`, vide sinon. Une telle ligne n'avait déjà pas de point de tokens (pas de début de jour).
+- Important · low · second avis n° 6 · corrigé · un 200 avec `partialSuccess.rejectedDataPoints` comptait comme un succès silencieux. Un avertissement donne maintenant le nombre de points rejetés. `errorMessage` n'est pas affiché (corps de réponse, `REVIEW.md` §1).
+- Nit · low · relecteur · corrigé · un chemin d'URL avec espace ou non ASCII faisait lever `http.client` (`InvalidURL` ou `UnicodeEncodeError`, avec trace). Il est refusé en code 2. Les tabulations et sauts de ligne sont déjà retirés par `urlsplit`.
+- Nit · low · relecteur · noté · `DELAI_S` vaut par opération de socket : un collecteur qui distille sa réponse peut prolonger l'envoi au-delà de 10 s. Destination choisie par l'utilisateur, sans fuite ; aucun correctif.
+- Écarts déclarés par le dev, jugés :
+  - `/v1/metrics` ajouté au chemin, valeur vide envoyée vide sans HMAC, `--avec-noms` sans sel : conformes aux précisions (dernier paragraphe) ; acceptés ;
+  - `MAIN` connu : conforme à la précision 3 (`mesurer_couts` l'écrit) ; accepté ;
+  - modèle `a+b` en clair si chaque partie est connue : conforme à la précision 3 ; accepté ;
+  - sel de moins de 32 octets relu 20 fois puis code 2 : couvre l'écriture concurrente (O_EXCL puis `write`) ; un sel tronqué par un arrêt brutal demande sa suppression, et le message le dit ; accepté ;
+  - import de `mesurer_couts` : sens script → `mesurer_couts`, hors paquet, donc `MODULES` inchangé (`REVIEW.md` §1) ; accepté.
+- Reporté · POSIX : le droit 0600 du sel (`test_sel_cree_puis_reutilise`, branche `os.name == "posix"`) n'est pas joué sous Windows. À vérifier : le run Linux de la CI au premier push de la branche, ou ce test sous Linux ou macOS.
+- Vérifié sans défaut (second avis et relecteur) : destination (nip.io, 0.0.0.0, 127.1, userinfo, query, fragment refusés), redirections refusées, `ProxyHandler({})`, aperçu sans fuite, Sum CUMULATIVE, `asInt` en chaîne, lots de 1 000. Compatibilité 3.10 relue (`timezone.utc`, `from __future__ import annotations`).
+- Complexité : 0 constat. Une passe sur les lignes ; chaque lot est sérialisé une fois.
+
 ## Story 3.8 — Plusieurs postes sans service (bilan mensuel)
 
 Voie légère (taille S). Après 3.6 (`bilan_tokens.py`, `docs/bilan-tokens.md`, `SKILL.md`). Fichiers : `scripts/bilan_tokens.py` (`--fusionner` accepte aussi un dossier), `tests/` (cas ajouté au test de fusion existant), `docs/bilan-tokens.md`, `skills/bilan-tokens/SKILL.md` (étape 4, puis `generer_cibles.py`).
