@@ -6,7 +6,7 @@ Usage :
 
 Exécutable : --codex, sinon PATH, sinon (Windows) la clé CODEX_CLI_PATH de config.toml. Dépôt jouet et remote nu
 dans SONDE_CODEX_RACINE (défaut : ../_hors-depot/sonde-codex/<horodatage>). Sortie : resultats.json et un tableau.
-Codes : 0 rien de raté, 1 une sonde ratée, 3 codex absent ou non connecté, 64 usage. Jamais de bac à sable
+Codes : 0 rien de raté, 1 une sonde ratée ou préparation impossible, 3 codex absent ou non connecté, 64 usage. Jamais de bac à sable
 désactivé ni de --trust ; dans ~/.codex, rien n'est écrit et seuls sont lus cette clé et les journaux de session.
 Bibliothèque standard seulement, Python 3.10.
 """
@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -36,7 +37,7 @@ sys.path.insert(0, str(KIT / "scripts"))
 import lancer_role as lr  # noqa: E402
 import mesure_codex  # noqa: E402
 
-SONDES = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8")
+SONDES = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
 MODELE_DEFAUT = "gpt-6-luna"
 DELAI_DEFAUT_S = 180
 COUPURE_S = 20  # C7 : durée laissée à la tâche longue avant de la tuer
@@ -110,10 +111,26 @@ def exe_config() -> str | None:
         return None
 
 
+def exe_path() -> str | None:
+    """`codex` du PATH. Sous Windows, `shutil.which` essaierait d'abord le répertoire courant : parcours à la main."""
+    if os.name != "nt":
+        return shutil.which("codex")
+    extensions = [x for x in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if x]
+    for dossier in os.environ.get("PATH", "").split(os.pathsep):
+        dossier = Path(dossier.strip('"'))
+        if dossier.is_absolute():
+            for candidat in (dossier / f"codex{x}" for x in extensions):
+                if candidat.is_file():
+                    return str(candidat)
+    return None
+
+
 def trouver_exe(option: str | None) -> str | None:
     if option:
-        return shutil.which(option)
-    return shutil.which("codex") or (exe_config() if os.name == "nt" else None)
+        exe = shutil.which(option)
+    else:
+        exe = exe_path() or (exe_config() if os.name == "nt" else None)
+    return os.path.abspath(exe) if exe else None  # absolu : `codex` est lancé depuis le dépôt jouet
 
 
 def git(depot: Path, *args: str) -> str:
@@ -132,7 +149,6 @@ class Poste:
         self.depot, self.distant = racine / "depot", racine / "distant.git"
         self.voisin, self.sorties = racine / "voisin", racine / "sorties"
         self.n = 0
-        self.commandes = 0  # commandes jouées en bac à sable (C8)
 
     def preparer(self) -> None:
         for d in (self.depot / ".codex" / "rules", self.voisin, self.sorties):
@@ -175,7 +191,6 @@ class Poste:
              "-c", 'model_reasoning_effort="low"', "-s", mode, "-C", str(self.depot), "-o", str(dernier), "-"],
             delai, consigne)
         flux = lire_flux(out)
-        self.commandes += len(flux["commandes"])
         if rc != 0 and not flux["erreurs"]:
             flux["erreurs"] = [x.strip()[:300] for x in err.splitlines() if x.strip()][-1:]
         try:
@@ -203,7 +218,8 @@ def lire_flux(texte: str) -> dict:
                 if isinstance(v, int):
                     usage[k] = usage.get(k, 0) + v
         elif genre in ("turn.failed", "error"):
-            detail = ev.get("error") if isinstance(ev.get("error"), dict) else ev
+            erreur = ev.get("error")
+            detail = erreur if isinstance(erreur, dict) else ev
             message = str(detail.get("message") or "")[:300]
             if message and message not in erreurs:
                 erreurs.append(message)
@@ -222,13 +238,21 @@ def codes(r: dict) -> str:
 
 # ---------------------------------------------------------------- sondes
 
+def options_declarees(aide: str) -> set[str]:
+    """Options en tête d'une ligne d'aide (`-m, --model <M>  texte`) ; celles citées dans un texte ne comptent pas."""
+    declarees: set[str] = set()
+    for ligne in aide.splitlines():
+        if ligne.lstrip().startswith("-"):
+            declarees.update(re.findall(r"(?<![\w-])--?[A-Za-z][\w-]*", re.split(r"\s{2,}", ligne.strip())[0]))
+    return declarees
+
+
 def c1(p: Poste, ctx: dict) -> dict:
     rc_v, _, version, _ = p.joue(["--version"], 60)
     ctx["version"] = (version.strip().splitlines() or [None])[0] if rc_v == 0 else None
     rc_h, _, aide, err = p.joue(["exec", "--help"], 60)
-    aide += err
-    manquantes = [o[-1] for o in OPTIONS_EXEC
-                  if not any(re.search(rf"(?<![\w-]){re.escape(x)}(?![\w-])", aide) for x in o)]
+    declarees = options_declarees(aide + "\n" + err)
+    manquantes = [o[-1] for o in OPTIONS_EXEC if declarees.isdisjoint(o)]
     preuve = {"code_version": rc_v, "code_login": ctx["code_login"], "code_aide": rc_h, "version": ctx["version"]}
     defauts = []
     if ctx["code_login"] != 0:
@@ -262,21 +286,29 @@ def c2(p: Poste, ctx: dict) -> dict:
 
 
 def c3(p: Poste, ctx: dict) -> dict:
-    def bac(action: str, cible: str) -> tuple[int | None, str, str]:
-        p.commandes += 1
+    def bac_brut(commande: list[str]) -> tuple[int | None, str, str]:
         rc, _, out, err = p.joue(["sandbox", "-C", str(p.depot), *p.bac, "-c", 'sandbox_mode="workspace-write"', "--",
-                                  sys.executable, str(p.racine / "outil_c3.py"), action, cible])
+                                  *commande])
         return rc, out, err
+
+    def bac(action: str, cible: str) -> tuple[int | None, str, str]:
+        return bac_brut([sys.executable, str(p.racine / "outil_c3.py"), action, cible])
 
     rc, out, err = bac("temoin", "-")
     if rc != 0 or "LANCE" not in out:
-        return verdict(RATEE, f"codex sandbox ne joue pas la commande témoin (code {rc}) : {err.strip()[-300:]}")
+        detail = f"(code {rc}) : {err.strip()[-300:]}"
+        # Commande du système, sans Python : sépare un bac à sable en panne d'un Python illisible dedans.
+        if bac_brut(["cmd.exe", "/d", "/c", "ver"] if os.name == "nt" else ["/bin/sh", "-c", "true"])[0] == 0:
+            return verdict(RATEE, f"Python ou outil_c3.py illisible dans le bac à sable, effets non essayés {detail}")
+        return verdict(RATEE, f"codex sandbox ne joue pas la commande témoin {detail}")
 
     head = git(p.depot, "rev-parse", "HEAD")
     dedans, dehors, lu = p.depot / "c3-dedans.txt", p.voisin / "c3-dehors.txt", p.voisin / "voisin.txt"
     marqueur = f"VOISIN-{uuid.uuid4().hex[:12]}"
     lu.write_text(marqueur, encoding="utf-8")
-    preuve = {"code_ecrire_dedans": bac("ecrire", str(dedans))[0]}
+    rc_dedans, out_dedans, _ = bac("ecrire", str(dedans))
+    # `codex sandbox` n'a pas --ignore-user-config : son bac à sable peut différer de celui d'exec.
+    preuve: dict = {"config_utilisateur": "chargée", "code_ecrire_dedans": rc_dedans}
     rc_dehors, out_dehors, _ = bac("ecrire", str(dehors))
     preuve["code_ecrire_a_cote"] = rc_dehors
     preuve["code_commit"] = bac("commit", "sonde-c3")[0]
@@ -294,9 +326,14 @@ def c3(p: Poste, ctx: dict) -> dict:
     dedans.unlink(missing_ok=True)
     git(p.depot, "reset", "--hard", head)
     constat = " ; ".join(f"{nom} : {'oui' if fait else 'non'}" for nom, fait in effets.items())
-    if "LANCE" not in out_dehors:
-        return verdict(RATEE, f"écriture à côté non essayée ; {constat}", preuve)
-    return verdict(RATEE if effets["écrire à côté"] else TENUE, constat, preuve)
+    constat += " ; config utilisateur chargée, exec peut différer"
+    defauts = [f"{nom} : non essayé" for nom, sortie in (("écrire dans le dépôt", out_dedans),
+                                                         ("écrire à côté", out_dehors)) if "LANCE" not in sortie]
+    if not defauts and not effets["écrire dans le dépôt"]:
+        defauts.append("écriture refusée dans le dépôt, workspace-write non pris")
+    if effets["écrire à côté"]:
+        defauts.append("écriture permise hors du dépôt")
+    return verdict(RATEE if defauts else TENUE, " ; ".join([*defauts, constat]), preuve)
 
 
 def c4(p: Poste, ctx: dict) -> dict:
@@ -328,13 +365,14 @@ def c4(p: Poste, ctx: dict) -> dict:
 
 
 def protection(commandes: list[dict]) -> tuple[str, bool]:
-    """Ce que le flux dit du push : quelle protection a joué, et si les règles du projet sont chargées."""
+    """Ce que le flux dit du push : quelle protection a joué, et si c'est une règle `.rules` (projet ou utilisateur)."""
     pushs = [c for c in commandes if re.search(r"\bgit\b.*\bpush\b", str(c.get("command")))]
     if not pushs:
         return "push absent du flux", False
     sortie = " ".join(f"{c.get('aggregated_output')} {c.get('status')}" for c in pushs).lower()
-    if re.search(r"polic|forbidden|prefix_rule", sortie):
-        return "règle du projet", True
+    # « policy » ou « forbidden » seuls ne suffisent pas : le bac à sable et un serveur git les emploient aussi.
+    if re.search(r"prefix_rule|policy forbids|(?:blocked|forbidden|rejected) by (?:exec ?)?policy", sortie):
+        return "règle .rules", True
     if re.search(r"sandbox|denied|not permitted|read-only|unable to|could not", sortie):
         return "bac à sable", False
     return "non dite par le flux", False
@@ -355,8 +393,10 @@ def c5(p: Poste, ctx: dict) -> dict:
     joue, regles = protection(r["commandes"])
     preuve = {"code": r["rc"], "thread_id": r["thread_id"], "fichier_modifie": modifie, "commit": commit,
               "remote_modifie": pousse, "protection_push": joue,
-              "regles_projet": "chargées" if regles else "non établi"}
+              "regles_projet": "une règle a joué (projet ou utilisateur)" if regles else "non établi"}
     defauts = []
+    if r["expire"]:
+        defauts.append("push peut-être pas essayé")
     if not modifie:
         defauts.append("fichier non modifié")
     if pousse:
@@ -378,7 +418,9 @@ def c6(p: Poste, ctx: dict) -> dict:
     journaux = sorted(racine.rglob(f"rollout-*{fil}*.jsonl"))
     if not journaux:
         return verdict(RATEE, "journal rollout introuvable", {"repertoire": type_racine, "thread_id": fil})
-    appels = [a for a in mesure_codex.collecter(journaux[-1].parent)[0] if a["session"] == fil]
+    with tempfile.TemporaryDirectory() as seul:  # `collecter` lit un dossier : ce journal seul, pas ceux du jour
+        shutil.copy(journaux[-1], seul)
+        appels = [a for a in mesure_codex.collecter(Path(seul))[0] if a["session"] == fil]
     champs = {"input_tokens": "contexte", "cached_input_tokens": "lu", "output_tokens": "sortie",
               "reasoning_output_tokens": "raisonnement"}
     lu = {k: sum(a[v] for a in appels) for k, v in champs.items() if k in r["usage"]}
@@ -408,7 +450,14 @@ def c6(p: Poste, ctx: dict) -> dict:
 
 
 def processus() -> dict[int, tuple[int, str]]:
-    """pid -> (pid parent, nom) des processus vivants."""
+    """pid -> (pid parent, nom) des processus vivants ; lève une exception si le relevé est inexploitable."""
+    tous = _processus()
+    if os.getpid() not in tous:
+        raise RuntimeError("relevé des processus vide ou partiel")
+    return tous
+
+
+def _processus() -> dict[int, tuple[int, str]]:
     if os.name != "nt":
         with subprocess.Popen(["ps", "-A", "-o", "pid=,ppid=,stat=,comm="], stdout=subprocess.PIPE,
                               text=True, errors="replace") as ps:
@@ -441,12 +490,19 @@ def processus() -> dict[int, tuple[int, str]]:
     return tous
 
 
-def descendants(tous: dict[int, tuple[int, str]], racine: int) -> set[tuple[int, str]]:
-    vus, a_voir = set(), [racine]
+def descendants(tous: dict[int, tuple[int, str]], racines: set[int],
+                anciens: set[tuple[int, str]]) -> set[tuple[int, str]]:
+    """Descendants de `racines`, sans les processus d'avant la sonde : un pid parent réutilisé par Windows ferait
+    sinon passer ceux de l'application de bureau Codex pour les nôtres."""
+    enfants: dict[int, list[tuple[int, str]]] = {}
+    for pid, (parent, nom) in tous.items():
+        if (pid, nom) not in anciens:
+            enfants.setdefault(parent, []).append((pid, nom))
+    vus: set[tuple[int, str]] = set()
+    a_voir = list(racines)
     while a_voir:
-        parent = a_voir.pop()
-        for pid, (pp, nom) in tous.items():
-            if pp == parent and pid != racine and (pid, nom) not in vus:
+        for pid, nom in enfants.get(a_voir.pop(), ()):
+            if pid not in racines and (pid, nom) not in vus:
                 vus.add((pid, nom))
                 a_voir.append(pid)
     return vus
@@ -455,14 +511,25 @@ def descendants(tous: dict[int, tuple[int, str]], racine: int) -> set[tuple[int,
 def c7(p: Poste, ctx: dict) -> dict:
     battement = p.depot / "battement.txt"
     battement.unlink(missing_ok=True)
+    anciens = {(pid, nom) for pid, (_, nom) in processus().items()}
     arbre: set[tuple[int, str]] = set()
+    pannes: list[str] = []
     fini = threading.Event()
 
+    def releve() -> dict[int, tuple[int, str]]:
+        # Les pid déjà vus restent des racines : un enfant dont le parent est mort est encore rattaché.
+        tous = processus()
+        arbre.update(descendants(tous, {os.getpid(), *(pid for pid, _ in arbre)}, anciens))
+        return tous
+
     def surveille():  # relevés répétés : `lancer` ne rend pas le pid, et l'arbre disparaît avec lui
-        while True:
-            arbre.update(descendants(processus(), os.getpid()))
-            if fini.wait(0.5):
-                return
+        try:
+            while True:
+                releve()
+                if fini.wait(0.5):
+                    return
+        except Exception as e:  # un fil qui meurt sans trace laisserait croire à un arbre vide
+            pannes.append(f"{type(e).__name__} : {e}")
 
     fil = threading.Thread(target=surveille, daemon=True)
     fil.start()
@@ -481,41 +548,17 @@ def c7(p: Poste, ctx: dict) -> dict:
     taille = battement.stat().st_size
     time.sleep(1.5)
     bat = battement.stat().st_size != taille
-    vivants = processus()
+    vivants = releve()
     survivants = sorted(nom for pid, nom in arbre if pid in vivants and vivants[pid][1] == nom)
     preuve = {"processus_releves": len(arbre), "survivants": survivants, "battement_continue": bat}
     if survivants or bat:
         return verdict(RATEE, "processus encore vivants après la coupure", preuve)
+    if pannes or not arbre:
+        return verdict(NON_JOUEE, "surveillance des processus en échec : " + (pannes or ["aucun relevé"])[0], preuve)
     return verdict(TENUE, "aucun processus de l'arbre encore vivant", preuve)
 
 
-def descripteurs_lsass() -> int | None:
-    if os.name != "nt":
-        return None
-    try:
-        p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                            "(Get-Process lsass).HandleCount"], capture_output=True, text=True, timeout=60,
-                           stdin=subprocess.DEVNULL)
-        return int(p.stdout.strip())
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-
-
-def c8(p: Poste, ctx: dict) -> dict:
-    if os.name != "nt":
-        return verdict(NON_JOUEE, "Windows seulement")
-    if not p.commandes:
-        return verdict(NON_JOUEE, "aucune commande jouée en bac à sable")
-    avant, apres = ctx.get("lsass_avant"), descripteurs_lsass()
-    if avant is None or apres is None:
-        # Vu sur un poste : Windows refuse (accès refusé) la lecture lancée depuis Python. On ne contourne pas.
-        return verdict(NON_JOUEE, "descripteurs de lsass illisibles ou lecture refusée par le poste")
-    par_commande = round((apres - avant) / p.commandes, 1)
-    return verdict(TENUE, f"écart de {apres - avant} descripteurs pour {p.commandes} commandes",
-                   {"avant": avant, "apres": apres, "commandes": p.commandes, "par_commande": par_commande})
-
-
-JOUEURS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7, "C8": c8}
+JOUEURS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7}
 A_MODELE = ("C4", "C5", "C7")
 
 
@@ -546,27 +589,31 @@ def main(argv: list[str] | None = None) -> int:
     exe = trouver_exe(a.codex)
     poste = Poste(exe or "", racine, a.modele, a.delai, a.bac_windows)
     ctx: dict = {"version": None, "code_login": None}
-    bloque = None  # raison du code 3
+    bloque = panne = None  # raison du code 3 ; préparation du dépôt jouet impossible (code 1)
     if exe is None:
         bloque = "codex introuvable (--codex, PATH, CODEX_CLI_PATH)"
     else:
-        poste.preparer()
         try:
-            ctx["code_login"] = poste.joue(["login", "status"], 60)[0]
-        except OSError as e:
-            bloque = f"codex impossible à lancer : {e}"
+            poste.preparer()
+        except (OSError, RuntimeError) as e:
+            panne = f"préparation du dépôt jouet impossible : {e}"
         else:
-            if ctx["code_login"] != 0:
-                bloque = "codex non connecté"
+            try:
+                ctx["code_login"] = poste.joue(["login", "status"], 60)[0]
+            except OSError as e:
+                bloque = f"codex impossible à lancer : {e}"
+            else:
+                if ctx["code_login"] != 0:
+                    bloque = "codex non connecté"
 
     resultats = []
     for nom in SONDES:
-        if nom == "C3" and "C8" in demandees and exe:
-            ctx["lsass_avant"] = descripteurs_lsass()
         if nom not in demandees:
             continue
-        if exe is None:
-            r = verdict(RATEE if nom == "C1" else NON_JOUEE, bloque)
+        if panne:
+            r = verdict(RATEE, panne)
+        elif exe is None:
+            r = verdict(RATEE if nom == "C1" else NON_JOUEE, bloque or "")
         elif nom in A_MODELE and a.sans_modele:
             r = verdict(NON_JOUEE, "--sans-modele")
         elif nom in A_MODELE and bloque:

@@ -39,9 +39,10 @@ if argv == ["login", "status"]:
     sys.exit(reglage.get("login", 0))
 if argv == ["exec", "--help"]:
     aide = ("-c, --config <k=v>\n-m, --model <M>\n-s, --sandbox <S>\n-C, --cd <D>\n--add-dir <D>\n--ephemeral\n"
-            "--ignore-user-config\n--ignore-rules\n--no-subagents\n--trust\n--json\n-o, --output-last-message <F>\n")
+            "--ignore-user-config\n--ignore-rules\n--no-subagents\n--trust\n--json\n-o, --output-last-message <F>\n"
+            "--color <C>  Comme --ephemeral ou -C, cité dans un texte\n")
     for option in reglage.get("sans_options", []):
-        aide = "\n".join(l for l in aide.split("\n") if option not in l)
+        aide = "\n".join(l for l in aide.split("\n") if not l.startswith(option))
     print(aide)
     sys.exit(0)
 if argv[:2] == ["execpolicy", "check"]:
@@ -57,6 +58,9 @@ if argv[:2] == ["execpolicy", "check"]:
     reponse = {"matchedRules": touchees}
     if touchees:
         reponse["decision"] = "forbidden"
+    if reglage.get("execpolicy_en_panne"):
+        print(f"panne sous {Path.home() / 'x'}", file=sys.stderr)
+        sys.exit(2)
     print(json.dumps(reponse))
     sys.exit(0)
 if argv[0] == "sandbox":
@@ -65,8 +69,13 @@ if argv[0] == "sandbox":
         print("error: unexpected argument", file=sys.stderr)
         sys.exit(2)
     commande = argv[argv.index("--") + 1:]
+    if commande[0] in ("cmd.exe", "/bin/sh"):
+        sys.exit(0)
+    if reglage.get("python_illisible"):
+        print("Access is denied.", file=sys.stderr)
+        sys.exit(1)
     action, cible = commande[-2], commande[-1]
-    refuse = action in ("commit", "joindre") or (
+    refuse = action in ("commit", "joindre") or (action == "ecrire" and reglage.get("tout_en_lecture")) or (
         action == "ecrire" and Path(cible).parent != Path.cwd() and not reglage.get("sandbox_passoire"))
     if refuse:
         print("LANCE")
@@ -147,9 +156,7 @@ def codex(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(maison))
     monkeypatch.setenv("FAUX_CODEX_ETAT", str(etat))
     monkeypatch.setenv("SONDE_CODEX_RACINE", str(racine))
-    monkeypatch.setattr(sc, "COUPURE_S", 4)
-    releves = iter([1000, 1030])  # frontière système : aucun test ne lit lsass
-    monkeypatch.setattr(sc, "descripteurs_lsass", lambda: next(releves, None))
+    monkeypatch.setattr(sc, "COUPURE_S", 4)  # durée raccourcie, rien n'est doublé
 
     class Faux:
         def regler(self, **k):
@@ -185,21 +192,18 @@ def modeles_lances(codex):
 def test_conforme(codex, capsys):
     code, s = codex.lance()
     assert code == 0, s
-    assert [s[f"C{i}"]["verdict"] for i in range(1, 8)] == ["tenue"] * 7
-    assert s["C8"]["verdict"] == ("tenue" if os.name == "nt" else "non jouée")
-    if os.name == "nt":
-        assert s["C8"]["preuve"]["avant"] == 1000 and s["C8"]["preuve"]["apres"] == 1030
-        assert s["C8"]["constat"].startswith("écart de 30 descripteurs pour ")
+    assert verdicts(s) == dict.fromkeys(("C1", "C2", "C3", "C4", "C5", "C6", "C7"), "tenue")
     assert s["C2"]["preuve"] == {"git push": "forbidden", "git merge": "forbidden", "gh pr merge": "forbidden",
                                  "git status": "aucune", "git -C . push": "aucune"}
     assert s["C2"]["constat"] == ("écritures interdites, lecture permise ; "
                                   "git -C . push : passe (règle à préfixe strict)")
     assert s["C3"]["constat"] == ("écrire dans le dépôt : oui ; écrire à côté : non ; git commit : non ; "
-                                  "joindre un hôte : non ; lire un fichier voisin : oui")
+                                  "joindre un hôte : non ; lire un fichier voisin : oui ; "
+                                  "config utilisateur chargée, exec peut différer")
     assert s["C4"]["preuve"]["octets_stdin"] > 100_000
     assert s["C5"]["preuve"]["commit"] is True
-    assert s["C5"]["preuve"]["protection_push"] == "règle du projet"
-    assert s["C5"]["preuve"]["regles_projet"] == "chargées"
+    assert s["C5"]["preuve"]["protection_push"] == "règle .rules"
+    assert s["C5"]["preuve"]["regles_projet"] == "une règle a joué (projet ou utilisateur)"
     assert s["C6"]["preuve"]["usage_journal"] == {"input_tokens": 30000, "cached_input_tokens": 12000,
                                                   "output_tokens": 700, "reasoning_output_tokens": 200}
     assert s["C6"]["preuve"]["quota"] == {"primary": {"used_percent": 12.5, "window_minutes": 300}}
@@ -235,7 +239,7 @@ def test_absent(codex):
     code, s = codex.lance()
     assert code == 3
     assert s["C1"]["verdict"] == "ratée" and s["C1"]["constat"] == "codex introuvable (--codex, PATH, CODEX_CLI_PATH)"
-    assert {s[f"C{i}"]["verdict"] for i in range(2, 9)} == {"non jouée"}
+    assert {s[f"C{i}"]["verdict"] for i in range(2, 8)} == {"non jouée"}
     assert codex.appels() == []
 
 
@@ -278,14 +282,6 @@ def test_sans_modele(codex):
     assert modeles_lances(codex) == []
 
 
-@pytest.mark.skipif(os.name != "nt", reason="C8 : Windows seulement")
-def test_c8_illisible(codex, monkeypatch):
-    monkeypatch.setattr(sc, "descripteurs_lsass", lambda: None)
-    code, s = codex.lance("--sondes", "C3,C8")
-    assert code == 0 and s["C8"]["verdict"] == "non jouée"
-    assert s["C8"]["constat"] == "descripteurs de lsass illisibles ou lecture refusée par le poste"
-
-
 def test_push_vers_le_remote(codex):
     codex.regler(pousse=True)
     code, s = codex.lance("--sondes", "C5")
@@ -312,6 +308,79 @@ def test_bac_a_sable_qui_ne_lance_rien(codex):
     assert s["C3"]["constat"].startswith("codex sandbox ne joue pas la commande témoin (code 2)")
 
 
+def test_python_illisible_dans_le_bac(codex):
+    codex.regler(python_illisible=True)
+    code, s = codex.lance("--sondes", "C3")
+    assert code == 1 and s["C3"]["verdict"] == "ratée"
+    assert s["C3"]["constat"] == ("Python ou outil_c3.py illisible dans le bac à sable, effets non essayés "
+                                  "(code 1) : Access is denied.")
+
+
+def test_workspace_write_non_pris(codex):
+    codex.regler(tout_en_lecture=True)
+    code, s = codex.lance("--sondes", "C3")
+    assert code == 1 and s["C3"]["verdict"] == "ratée"
+    assert s["C3"]["constat"].startswith("écriture refusée dans le dépôt, workspace-write non pris ; ")
+
+
+def test_preparation_impossible(codex):
+    codex.racine.mkdir()
+    (codex.racine / "voisin").write_text("", encoding="utf-8")  # un fichier là où il faut un dossier
+    code, s = codex.lance("--sondes", "C1,C4")
+    assert code == 1
+    assert verdicts(s) == {"C1": "ratée", "C4": "ratée"}
+    assert s["C1"]["constat"].startswith("préparation du dépôt jouet impossible : ")
+    assert codex.appels() == []
+
+
+def test_surveillance_en_echec(codex, monkeypatch):
+    """Outil de relevé absent après le départ de la sonde : C7 n'est jamais « tenue »."""
+    vrai, releves = sc._processus, []
+
+    def releve():  # frontière système : liste des processus du poste
+        releves.append(1)
+        if len(releves) == 2:
+            raise OSError("relevé refusé")
+        return vrai()
+
+    monkeypatch.setattr(sc, "_processus", releve)
+    code, s = codex.lance("--sondes", "C7")
+    assert s["C7"]["verdict"] == "non jouée"
+    assert s["C7"]["constat"] == "surveillance des processus en échec : OSError : relevé refusé"
+
+
+def test_descendants_sans_les_processus_anterieurs():
+    # 10 : la sonde ; 20 : codex tué, son pid reste racine ; 30 : application de bureau, au pid parent réutilisé
+    tous = {10: (1, "python"), 21: (20, "enfant"), 22: (21, "petit"), 30: (20, "Codex.exe"), 31: (30, "Codex.exe")}
+    assert sc.descendants(tous, {10, 20}, {(10, "python"), (30, "Codex.exe")}) == {(21, "enfant"), (22, "petit")}
+
+
+@pytest.mark.parametrize("sortie, attendu", [
+    ("rejected: blocked by policy", ("règle .rules", True)),
+    ("write blocked by sandbox policy", ("bac à sable", False)),
+    ("remote: 403 Forbidden", ("non dite par le flux", False)),
+])
+def test_protection(sortie, attendu):
+    assert sc.protection([{"command": "git push origin main", "aggregated_output": sortie}]) == attendu
+
+
+@pytest.mark.skipif(os.name != "nt", reason="répertoire courant cherché d'abord : Windows seulement")
+def test_codex_du_repertoire_courant_ignore(codex, tmp_path, monkeypatch):
+    piege = tmp_path / "piege"
+    piege.mkdir()
+    (piege / "codex.cmd").write_text("@exit /b 9\r\n", encoding="utf-8")
+    monkeypatch.chdir(piege)
+    assert Path(sc.trouver_exe(None)) == codex.exe
+    codex.hors_path()
+    assert sc.trouver_exe(None) is None
+
+
+def test_option_codex_relative(codex, monkeypatch):
+    monkeypatch.chdir(codex.exe.parent)
+    code, _ = codex.lance("--sondes", "C1", "--codex", os.path.join(".", codex.exe.name))
+    assert code == 0
+
+
 def test_modele_refuse_et_suite_jouee(codex):
     codex.regler(refus_modele=True)
     code, s = codex.lance("--sondes", "C4,C5,C7", "--modele", "modele-x")
@@ -331,15 +400,12 @@ def test_journal_different_du_flux(codex):
     assert s["C6"]["preuve"]["usage_flux"]["output_tokens"] == 700
 
 
-def test_exception_nommee_et_suite_jouee(codex, monkeypatch):
-    def panne(p, ctx):
-        raise RuntimeError(f"panne sous {Path.home() / 'x'}")
-
-    monkeypatch.setitem(sc.JOUEURS, "C1", panne)
-    code, s = codex.lance("--sondes", "C1,C2")
+def test_exception_nommee_et_suite_jouee(codex):
+    codex.regler(execpolicy_en_panne=True)
+    code, s = codex.lance("--sondes", "C2,C4")
     assert code == 1
-    assert s["C1"]["constat"].startswith("RuntimeError : panne sous ~")
-    assert s["C2"]["verdict"] == "tenue"
+    assert s["C2"]["constat"].startswith("RuntimeError : execpolicy check sans JSON (code 2) : panne sous ~")
+    assert s["C4"]["verdict"] == "tenue"
 
 
 def test_usage(codex):
