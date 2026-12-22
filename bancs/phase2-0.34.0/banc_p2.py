@@ -18,6 +18,8 @@ Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>
                                   --rejouer. Sans quota.json lisible, arrêt, sauf --sans-quota
   statut [plans/P2.json]          état des essais
   antigravity [plans/P2.json]     diffs, spec et fiches, et prompts des 18 contre-revues à coller
+  contre-revues plans/P2.json [--only ID,..] [--rejouer] [--modele M] [--delai SECONDES]
+                                  joue ces 18 contre-revues par `agy`, sans interaction
   bilan [plans/P2.json]           bilan.csv : coût, oracles, incidents par essai (dépouillement)
 
 Racine de travail : `BANC_P2_RACINE`, défaut `../_hors-depot/banc-0.34.0-p2` relatif au dépôt.
@@ -250,6 +252,15 @@ def pool_non_pagine_go() -> float | None:
         return None
 
 
+def module_agy():
+    """contre_revue_agy, qui réutilise ce module même quand il est lancé en script (`__main__`)."""
+    sys.modules.setdefault("banc_p2", sys.modules[__name__])
+    if str(ICI) not in sys.path:
+        sys.path.insert(0, str(ICI))
+    import contre_revue_agy
+    return contre_revue_agy
+
+
 def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool = True) -> list[str]:
     manque = []
     for outil in OUTILS:
@@ -274,6 +285,7 @@ def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool =
     print(f"plugin agent-cost-kit (portée user) : {v or 'absent'}")
     if v is None or version_tuple(v) < VERSION_KIT_MIN:
         manque.append("plugin agent-cost-kit >= 0.40.0 absent (claude plugin install agent-cost-kit@agent-cost-kit)")
+    print(module_agy().avis_poste())
     mods = modeles_vibe()
     alias, nom, effort = VIBE_DEV
     if not any(m.get("alias") == alias and m.get("name") == nom and m.get("thinking") == effort for m in mods):
@@ -892,13 +904,13 @@ def spec_et_fiches(spec: str, sid: str) -> str:
             "`fXX | ABSENT | fichier:ligne | preuve`. Ne juge que le code, pas la spec.\n\n" + "\n".join(lignes) + "\n")
 
 
-def antigravity(plan_path=None, par_session=9) -> list[Path]:
-    """Diff, spec et fiches de chaque livré, puis prompts de contre-revue à coller dans Antigravity."""
-    plan, _ = charge_plan(plan_path)
-    rac = racine()
+def preparer_revues(plan: dict, rac: Path, only: list[str] | None = None) -> tuple[list[dict], list[str]]:
+    """Diff, spec et fiches de chaque livré, dans l'ordre des contre-revues. Rend (préparées, manquants)."""
     tous = {x["id"]: x for x in plan["essais"] + plan["r1"]}
-    args_list, manquants = [], []
+    revues, manquants = [], []
     for cid in plan["contre_revues"]:
+        if only and cid not in only:
+            continue
         x = tous[cid]
         s = plan["stories"][x["story"]]
         clone = rac / "clones" / x["clone"]
@@ -915,10 +927,21 @@ def antigravity(plan_path=None, par_session=9) -> list[Path]:
         spec = (rac / "specs" / f"{x['story']}.md").read_text(encoding="utf-8")
         (d / "spec-et-fiches.md").write_text(spec_et_fiches(spec, x["story"]), encoding="utf-8")
         (d / "out").mkdir(exist_ok=True)
-        args_list.append({"story": x["story"], "worktree": chemin_posix(clone), "base": s["base"],
-                          "diff_file": chemin_posix(d / "diff.patch"), "spec_file": chemin_posix(d / "spec-et-fiches.md"),
-                          "out": chemin_posix(d / "out"), "etiquette": "p2-" + cid.split("/")[1].lower(),
-                          "modeles": ["inherit"], "essais": 1})
+        args = {"story": x["story"], "worktree": chemin_posix(clone), "base": s["base"],
+                "diff_file": chemin_posix(d / "diff.patch"), "spec_file": chemin_posix(d / "spec-et-fiches.md"),
+                "out": chemin_posix(d / "out"), "etiquette": "p2-" + cid.split("/")[1].lower(),
+                "modeles": ["inherit"], "essais": 1}
+        revues.append({"id": cid, "config": x["config"], "essai": x["essai"], "clone": clone, "dossier": d,
+                       "args": args})
+    return revues, manquants
+
+
+def antigravity(plan_path=None, par_session=9) -> list[Path]:
+    """Diff, spec et fiches de chaque livré, puis prompts de contre-revue à coller dans Antigravity."""
+    plan, _ = charge_plan(plan_path)
+    rac = racine()
+    revues, manquants = preparer_revues(plan, rac)
+    args_list = [r["args"] for r in revues]
     script = chemin_posix(KIT / "bancs" / "banc_contre_revue_antigravity.py")
     fichiers = []
     for i in range(0, len(args_list), par_session):
@@ -1009,6 +1032,15 @@ def main(argv=None) -> int:
     if cmd == "antigravity":
         antigravity(pos)
         return 0
+    if cmd == "contre-revues":
+        if pos is None:
+            print("usage : contre-revues plans/P2.json [--only ID,..] [--rejouer] [--modele M] [--delai SECONDES]")
+            return 64
+        cr = module_agy()
+        only = _option(a, "--only")
+        return cr.contre_revues(pos, only=only.split(",") if only else None, rejouer="--rejouer" in a,
+                                modele=_option(a, "--modele", cr.MODELE_DEFAUT),
+                                delai=int(_option(a, "--delai", cr.DELAI_S)))
     if cmd == "bilan":
         bilan(pos)
         return 0

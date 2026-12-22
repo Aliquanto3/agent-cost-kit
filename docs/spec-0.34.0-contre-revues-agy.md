@@ -1,6 +1,6 @@
 ---
 title: "0.34.0 — contre-revues de la phase 2 par Antigravity CLI (agy)"
-status: ready-for-dev
+status: review
 date: 2026-12-22
 source: "Demande d'Anaël du 2026-12-22 : adapter les contre-revues à agy, pour éviter deux sessions Antigravity ouvertes à la main"
 ---
@@ -58,3 +58,10 @@ Commande : `banc_p2.py contre-revues <plan> [--only ID,…] [--rejouer] [--model
 ## Documentation
 
 `bancs/phase2-0.34.0/README.md` (étape 5 : la commande d'abord, les prompts manuels en repli ; tableau des fichiers ; garde-fous ; étape 5 du prompt de nuit) et l'écart 21 dans `docs/banc-multi-harnais.md` : contre-revues de la phase 2 par `agy` au lieu de `run_workflow`, même modèle et même consigne, les 18 par le même outil ; les chiffres Neon de la phase 1 viennent, eux, de l'application.
+
+## Rapport de développement (2026-12-22)
+
+- Livré : `bancs/phase2-0.34.0/contre_revue_agy.py` ; `preparer_revues`, aiguillage et avis dans `banc_p2.py` ; `tests/test_contre_revue_agy.py` ; README et écart 21. Tests ciblés (48 avec `test_banc_p2.py`) et ruff verts, sur Windows ; aucun vrai `agy` appelé.
+- Choix : le `--add-dir` porte sur `antigravity/<id>/entree/`, pour qu'un rejeu ne montre pas au juge les sorties précédentes. Flux, stderr, stdin, réglages et `echec-*.json` sont horodatés : aucun coût ni trace écrasé. `--delai` en secondes ; `--print-timeout` vaut le délai plus 60 s. L'arbre de processus est tué par `lancer_role.lancer`.
+- Non vérifié sur le vrai `agy` : le code de `agy login --status` hors connexion (0 est lu comme « connecté »), et les noms de champs d'`agy usage --json` au-delà de la fiche. À sonder au premier appel réel (`--only`).
+- Report : le coût d'un sous-agent que le juge lancerait malgré la consigne n'est pas compté (seule sa conversation l'est).

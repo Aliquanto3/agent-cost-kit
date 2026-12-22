@@ -96,6 +96,16 @@ def depot(gh: Path, nom: str, spec: str) -> tuple[str, str, str]:
     return base, tete, patch
 
 
+@pytest.fixture(autouse=True)
+def sans_vrai_agy(tmp_path, monkeypatch):
+    """Le vrai `agy` du poste reste hors d'atteinte : ni par le PATH, ni par le repli %LOCALAPPDATA%."""
+    chemins = [p for p in os.environ["PATH"].split(os.pathsep)
+               if p and not any(Path(p, n).is_file() for n in ("agy", "agy.exe", "agy.cmd", "agy.bat"))]
+    monkeypatch.setenv("PATH", os.pathsep.join(chemins))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    monkeypatch.setenv("BANC_P2_AGY_BRAIN", str(tmp_path / "brain"))
+
+
 @pytest.fixture
 def banc(tmp_path, monkeypatch):
     gh = tmp_path / "gh"
