@@ -332,14 +332,14 @@ def test_run_arrete_par_quota(banc, capsys):
 def test_garde_fou_plafond(banc):
     out = banc["rac"] / "out" / "P2__R0__usine-6-12__e1"
     out.mkdir(parents=True)
-    (out / "resultat.json").write_text(json.dumps({"cout_usd": 20.5, "rejeux_precedents": 0.5}), encoding="utf-8")
-    assert bp.garde_fou(banc["rac"], banc["plan"]).startswith("plafond : 21.00 $ de chaînes")
-    (out / "resultat.json").write_text(json.dumps({"cout_usd": 20.99}), encoding="utf-8")
+    (out / "resultat.json").write_text(json.dumps({"cout_usd": 41.5, "rejeux_precedents": 0.5}), encoding="utf-8")
+    assert bp.garde_fou(banc["rac"], banc["plan"]).startswith("plafond : 42.00 $ de chaînes")
+    (out / "resultat.json").write_text(json.dumps({"cout_usd": 41.99}), encoding="utf-8")
     assert bp.garde_fou(banc["rac"], banc["plan"]) is None
     # chaînes en vol : leur max_price est réservé
-    (out / "resultat.json").write_text(json.dumps({"cout_usd": 15.0}), encoding="utf-8")
+    (out / "resultat.json").write_text(json.dumps({"cout_usd": 36.0}), encoding="utf-8")
     assert bp.garde_fou(banc["rac"], banc["plan"], reserve=6.0).startswith(
-        "plafond : 21.00 $ de chaînes, dont 6.00 $ réservés en vol")
+        "plafond : 42.00 $ de chaînes, dont 6.00 $ réservés en vol")
     assert bp.garde_fou(banc["rac"], banc["plan"], reserve=5.0) is None
 
 
@@ -355,11 +355,11 @@ def test_run_deux_workers_attend_la_reserve(banc, capsys):
     assert bp.prep(banc["plan_path"], sync=False) == 0
     out = banc["rac"] / "out" / "P2__R0__frugal-9-3__e3"
     out.mkdir(parents=True)
-    (out / "resultat.json").write_text(json.dumps({"termine": True, "cout_usd": 15.5}), encoding="utf-8")
+    (out / "resultat.json").write_text(json.dumps({"termine": True, "cout_usd": 36.5}), encoding="utf-8")
     ids = ["P2/R0/usine-6-12/e1", "P2/R0/usine-6-12/e2"]
     assert bp.run_plan(banc["plan_path"], workers=2, only=ids, sans_oracles=True) == 0
     lignes = [x for x in capsys.readouterr().out.splitlines() if "DÉBUT" in x or "FIN" in x]
-    # 15,5 $ + 6 $ réservés pour la première chaîne : la seconde attend sa fin (coût réel 0 $) avant de partir
+    # 36,5 $ + 6 $ réservés pour la première chaîne : la seconde attend sa fin (coût réel 0 $) avant de partir
     assert [x.split("] ")[1].split(" code=")[0] for x in lignes] == [
         "DÉBUT P2/R0/usine-6-12/e1", "FIN P2/R0/usine-6-12/e1", "DÉBUT P2/R0/usine-6-12/e2",
         "FIN P2/R0/usine-6-12/e2"]

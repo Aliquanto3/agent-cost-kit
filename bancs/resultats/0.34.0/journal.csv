@@ -38,3 +38,37 @@ date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifes
 2026-12-21 12:23:16,1,P1-opus,juge,vibe,usine-6-11,2,0,,0.0955,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e2/mesure-verif-deepseek
 2026-12-21 12:27:03,1,P1-opus,juge,vibe,frugal-9-3,1,0,,0.1056,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__frugal-9-3__e1/mesure-verif-deepseek
 2026-12-21 12:36:06,1,P1-opus,juge,vibe,usine-6-11,3,0,,0.0935,~/Documents/GitHub/_hors-depot/banc-0.34.0/out/P1__P1-opus__usine-6-11__e3/mesure-verif-deepseek
+2026-12-22 10:39:14,2,M1,orchestrateur,claude,usine-6-12,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e2/orchestrateur/appel.json
+2026-12-22 10:39:14,2,M1,dev-story,vibe,usine-6-12,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e2/dev/appel.json
+2026-12-22 10:46:52,2,M1,essai,-,usine-6-12,2,0,,3.5008,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e2/mesure-appels/par-story.csv
+2026-12-22 11:08:02,2,R0,orchestrateur,claude,frugal-9-3,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__frugal-9-3__e2/orchestrateur/appel.json
+2026-12-22 11:19:17,2,R0,controle,-,frugal-9-3,2,4,ÉCRITURE HORS CLONE : ~/.vibe/config.toml,,
+2026-12-22 11:19:17,2,R0,essai,-,frugal-9-3,2,0,ÉCRITURE HORS CLONE : ~/.vibe/config.toml,5.0136,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__frugal-9-3__e2/mesure-appels/par-story.csv
+2026-12-22 11:58:20,2,R0,orchestrateur,claude,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__usine-6-12__e3/orchestrateur/appel.json
+2026-12-22 12:05:18,2,R0,essai,-,usine-6-12,3,0,,2.9008,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__usine-6-12__e3/mesure-appels/par-story.csv
+2026-12-22 12:06:05,2,R0,orchestrateur,claude,frugal-9-3,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__frugal-9-3__e3/orchestrateur/appel.json
+2026-12-22 12:18:59,2,R0,essai,-,frugal-9-3,3,0,,3.5580,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__frugal-9-3__e3/mesure-appels/par-story.csv
+2026-12-22 12:45:04,2,R0,orchestrateur,claude,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__usine-6-12__e1/orchestrateur/appel.json
+2026-12-22 12:52:10,2,R0,essai,-,usine-6-12,1,0,,2.4237,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__usine-6-12__e1/mesure-appels/par-story.csv
+2026-12-22 13:00:31,2,R0,orchestrateur,claude,frugal-9-3,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__frugal-9-3__e1/orchestrateur/appel.json
+2026-12-22 13:13:28,2,R0,essai,-,frugal-9-3,1,0,,2.8439,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__frugal-9-3__e1/mesure-appels/par-story.csv
+2026-12-22 13:37:01,2,R0,orchestrateur,claude,usine-6-12,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__usine-6-12__e2/orchestrateur/appel.json
+2026-12-22 13:43:21,2,R0,essai,-,usine-6-12,2,0,,2.5424,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__R0__usine-6-12__e2/mesure-appels/par-story.csv
+2026-12-22 14:37:38,2,M1,orchestrateur,claude,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e1/orchestrateur/appel.json
+2026-12-22 14:37:38,2,M1,dev-story,vibe,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e1/dev/appel.json
+2026-12-22 14:45:54,2,M1,essai,-,usine-6-12,1,0,,3.8006,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e1/mesure-appels/par-story.csv
+2026-12-22 14:56:49,2,M1,orchestrateur,claude,frugal-9-3,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e2/orchestrateur/appel.json
+2026-12-22 14:56:49,2,M1,dev-story,vibe,frugal-9-3,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e2/dev/appel.json
+2026-12-22 15:10:08,2,M1,essai,-,frugal-9-3,2,0,,3.4722,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e2/mesure-appels/par-story.csv
+2026-12-22 15:28:51,2,M1,orchestrateur,claude,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e3/orchestrateur/appel.json
+2026-12-22 15:28:51,2,M1,dev-story,vibe,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e3/dev/appel.json
+2026-12-22 15:35:44,2,M1,essai,-,usine-6-12,3,0,,2.6970,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__usine-6-12__e3/mesure-appels/par-story.csv
+2026-12-22 15:46:54,2,M1,orchestrateur,claude,frugal-9-3,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e1/orchestrateur/appel.json
+2026-12-22 15:46:54,2,M1,dev-story,vibe,frugal-9-3,1,5,rc_harnais,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e1/dev/appel.json
+2026-12-22 15:58:37,2,M1,essai,-,frugal-9-3,1,0,vibe/dev-story code 5 : rc_harnais; banc-shas.txt absent ou incomplet (journal non tenu); aucun commit (HEAD égal à la base),1.2191,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e1/mesure-appels/par-story.csv
+2026-12-22 16:24:09,2,M1,orchestrateur,claude,frugal-9-3,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e3/orchestrateur/appel.json
+2026-12-22 16:24:09,2,M1,dev-story,vibe,frugal-9-3,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e3/dev/appel.json
+2026-12-22 16:35:06,2,M1,essai,-,frugal-9-3,3,0,,4.8268,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e3/mesure-appels/par-story.csv
+2026-12-22 17:15:00,2,M1,orchestrateur,claude,frugal-9-3,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e1/orchestrateur/appel.json
+2026-12-22 17:15:00,2,M1,dev-story,vibe,frugal-9-3,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e1/dev/appel.json
+2026-12-22 17:25:56,2,M1,essai,-,frugal-9-3,1,0,,2.6753,~/Documents/GitHub/_hors-depot/banc-0.34.0-p2/out/P2__M1__frugal-9-3__e1/mesure-appels/par-story.csv
