@@ -26,6 +26,7 @@ import mesurer_couts as mc
 
 ETAT_DEFAUT = "_bmad-output/implementation-artifacts/run-autonome.md"
 ENV_RACINE = "AGENT_COST_KIT_RACINE_TRANSCRIPTIONS"  # surcharge de ~/.claude/projects (tests)
+MAX_DIVERGENCES = 2  # tours de suite servis par un autre modèle avant l'arrêt
 CODES = {"FINI": 0, "ATTENTE_HUMAINE": 2, "BLOQUE": 3}
 # Tolère la mise en forme Markdown courante (puce, citation, gras, code), « ETAT : » et « ETAT: FINI. » : un
 # CONTINUER mal reconnu arrêterait le run (code 3), un FINI mal reconnu laisserait gagner une ligne antérieure.
@@ -84,6 +85,47 @@ def pic_du_tour(dossier: Path, session: str, debut: datetime) -> int:
     return max(pics, default=0)
 
 
+def modele_servi(dossier: Path, session: str, debut: datetime) -> str | None:
+    """Dernier ``message.model`` de la session principale depuis ``debut`` ; ``None`` si introuvable.
+
+    ``<synthetic>`` (message écrit par Claude Code, sans appel) et lignes ``isSidechain`` (sous-agents) ignorés.
+    """
+    servi = None
+    try:
+        lignes = (dossier / f"{session}.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:  # déjà signalé par pic_du_tour
+        return None
+    for ligne in lignes:
+        try:
+            entree = json.loads(ligne)
+            message = entree.get("message") or {}
+            modele = message.get("model")
+            if (message.get("role") == "assistant" and entree.get("isSidechain") is not True
+                    and isinstance(modele, str) and modele and modele != "<synthetic>"
+                    and mc.instant(entree["timestamp"]) >= debut):
+                servi = modele
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return servi
+
+
+def modele_diverge(demande: str, servi: str | None) -> bool | None:
+    """Vrai si ``servi`` n'est pas le modèle demandé (``[1m]``, date, ``-0`` et ``-latest`` ignorés).
+
+    Un alias (``opus``) ne compare que la famille. ``None``, pas de décision : modèle introuvable, alias sans famille
+    fixe (``default``, ``opusplan``) ou identifiant d'un autre fournisseur (``us.anthropic.claude-...``).
+    """
+    def nu(modele: str) -> str:
+        return re.sub(r"-(0|latest)$", "", mc._modele_nu(modele.strip().lower()))
+
+    voulu, obtenu = nu(demande), nu(servi or "")
+    if not re.fullmatch(r"claude-[a-z0-9-]+", obtenu):
+        return None
+    if voulu and voulu == mc.famille(voulu):
+        return mc.famille(obtenu) != voulu
+    return voulu != obtenu if re.fullmatch(r"claude-[a-z0-9-]+", voulu) else None
+
+
 def racine_par_defaut() -> Path:
     """AGENT_COST_KIT_RACINE_TRANSCRIPTIONS, sinon $CLAUDE_CONFIG_DIR/projects, sinon ~/.claude/projects."""
     if os.environ.get(ENV_RACINE):
@@ -136,11 +178,12 @@ def principal(argv: list[str] | None = None) -> int:
     session = None
     cumul_session = 0.0
     pic_precedent = 0
+    divergences, diverge = 0, False  # tours de suite servis par un autre modèle que --modele ; dernier tour concerné
     sessions = tours = relances = 0
     cout = 0.0
     final, raison, code = "BLOQUE", "", 3
     while True:
-        nouvelle = session is None or pic_precedent >= args.seuil
+        nouvelle = session is None or pic_precedent >= args.seuil or diverge
         if tours >= args.max_tours:
             final, raison, code = "BLOQUE", f"--max-tours atteint ({args.max_tours})", 3
             break
@@ -188,13 +231,35 @@ def principal(argv: list[str] | None = None) -> int:
             etat_lu, raison_lue = lire_etat(str(sortie.get("result") or ""))
             if etat_lu is None:
                 etat_lu, raison_lue = "ABSENT", "ligne « ETAT: … » absente du résultat"
+        servi = modele_servi(dossier, session, debut)
+        alerte = ""
+        diverge = modele_diverge(args.modele, servi)
+        if diverge:
+            divergences += 1
+            alerte = f"modèle servi {servi} au lieu de {args.modele}"
+            if etat_lu == "CONTINUER" and divergences >= MAX_DIVERGENCES:
+                alerte += f" ; {divergences} tours de suite, arrêt du relanceur"
+            elif etat_lu == "CONTINUER" and sessions < args.max_sessions and tours < args.max_tours:
+                alerte += " ; nouvelle session au tour suivant"
+            print(f"Alerte : {alerte}.", flush=True)
+        elif diverge is False:  # None (modèle introuvable ou non reconnu) : pas de décision, le compte reste tel quel
+            divergences = 0
         ligne = {
             "debut": debut_local, "fin": datetime.now().astimezone().isoformat(timespec="seconds"),
             "session": session, "mode": "nouvelle" if nouvelle else "reprise", "pic": pic_precedent,
             "cout_usd": cumule, "cout_delta_usd": round(delta, 6), "etat": etat_lu, "raison": raison_lue, "code": proc.returncode,
         }
+        if alerte:
+            ligne |= {"modele_servi": servi, "alerte": alerte}
         with journal.open("a", encoding="utf-8") as f:
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+        if etat_lu == "CONTINUER" and diverge and divergences >= MAX_DIVERGENCES:
+            final, code = "BLOQUE", 3
+            raison = (
+                f"{divergences} tours de suite servis par un autre modèle que {args.modele} (dernier : {servi}) ; décision "
+                "attendue : relancer avec --modele sur le modèle voulu, ou chercher la cause de la bascule"
+            )
+            break
         if etat_lu == "CONTINUER":
             continue
         final, raison = etat_lu, raison_lue

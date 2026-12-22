@@ -347,3 +347,27 @@ describe('bande', () => {
     expect(await texte(ui)).toEqual(['sondage'])
   })
 })
+
+describe('changement de modèle en direct', () => {
+  test('par fil : la session principale qui change est notée, un sous-agent sur un autre modèle non', async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const m = monde(on, store)
+    await $.agent.spawn(lancement('Story', 'dev-story'))
+    await $.turn.complete(tour('claude-opus-5-6', 10))
+    await $.turn.complete(tour('claude-sonnet-5-5', 10, 'A1'))
+    m.now += 60_000
+    await $.turn.complete(tour('claude-opus-5-5', 10))
+    expect((store['session:S1'] as Cumul).fils).toEqual({
+      '': [{ modele: 'claude-opus-5-6', instant: m.now - 60_000 }, { modele: 'claude-opus-5-5', instant: m.now }],
+      A1: [{ modele: 'claude-sonnet-5-5', instant: m.now - 60_000 }],
+    })
+  })
+  test('niveau 0 : ⚠ bascule dès le changement, rien avant', async ($, on) => {
+    monde(on)
+    const niveau0 = async () => JSON.stringify(await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: props(160), viewport: plein })).find({ key: 'niveau' }))
+    await $.turn.complete(tour('claude-opus-5-6', 2000))
+    expect(await niveau0()).not.toContain('⚠')
+    await $.turn.complete(tour('claude-opus-5-5', 2000))
+    expect(await niveau0()).toMatch(/💰 ≈ [^·]+ · ⚠ bascule · 📖 /)
+  })
+})

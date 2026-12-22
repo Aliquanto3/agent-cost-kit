@@ -140,7 +140,9 @@ def session_de_fichier(chemin: Path) -> str:
     return chemin.stem
 
 
-def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dict], dict[str, dict]]:
+def collecter_bruts(
+    projets: list[Path], detail: bool = False, fils: list[tuple[Path, list[dict]]] | None = None
+) -> tuple[list[dict], dict[str, dict]]:
     """Appels des ``*.jsonl`` de ``projets`` (sous-agents compris), dédoublonnés par ``message.id``, et infos de fichiers.
 
     Chaque appel reçoit une clé ``session`` (identifiant repris tel quel dans la clé ``sessions`` du bilan) :
@@ -156,6 +158,8 @@ def collecter_bruts(projets: list[Path], detail: bool = False) -> tuple[list[dic
                 liste, infos[str(chemin)] = bd.lire_fichier(chemin)
             else:
                 liste = mc.appels(chemin)
+            if fils is not None:
+                fils.append((chemin, liste))
             session = session_de_fichier(chemin)
             for a in liste:
                 if not a.get("session"):
@@ -584,6 +588,8 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
         else:
             gwp_txt = f"{'N/A':>14}"
         print(f"{m['modele']:28} {entree_tot / 1e6:12.2f} M {m['sortie'] / 1e6:8.2f} M {cout_txt} {gwp_txt}")
+    for modele, cle in mc.tarifs_anciens(m["modele"] for m in modeles if not m.get("source")):
+        print(f"Tarif d'une version plus ancienne : {modele} au tarif de {cle} (compléter tarifs.json).")
     couv = couverture_modeles(modeles)
     if couv:
         total_tok = sum(m["entree"] + m["ecrit_5m"] + m["ecrit_1h"] + m["lu"] + m["sortie"] for m in modeles)
@@ -611,6 +617,19 @@ def afficher_tableau(modeles: list[dict], titre: str, entete_codex: dict | None 
         print(ligne_kilo)
     for ligne_opencode in mo.lignes_console(modeles, entete_opencode):
         print(ligne_opencode)
+
+
+def compter_changements(fils: list[tuple[Path, list[dict]]], retenus: set[str]) -> int:
+    """Changements de modèle dans un fil (voir ``mc.changements_modele``) dont le premier appel est retenu.
+
+    Une session reprise recopie les réponses de l'ancienne : un changement est compté une fois (message.id).
+    """
+    return len({
+        c["id"]
+        for chemin, liste in fils
+        for c in mc.changements_modele(chemin, liste, principal=chemin.parent.name != "subagents")
+        if c["id"] in retenus
+    })
 
 
 def commande_collecte(options) -> int:
@@ -654,7 +673,8 @@ def commande_collecte(options) -> int:
     if not projets and vibe is None and antigravity is None and codex is None and copilot is None and kilo is None and opencode is None:
         print(f"Aucun dossier de transcriptions sous {', '.join(map(str, racines))}" + (f" pour {options.dossier}" if options.dossier else ""), file=sys.stderr)
         return 1
-    uniques_claude, infos = collecter_bruts(projets, detail) if projets else ([], {})
+    fils: list[tuple[Path, list[dict]]] = []
+    uniques_claude, infos = collecter_bruts(projets, detail, fils) if projets else ([], {})
     uniques = list(uniques_claude)
     bruts_vibe = collecter_bruts_vibe(vibe) if vibe is not None else []
     bruts_ag = collecter_bruts_antigravity(antigravity) if antigravity is not None else []
@@ -777,6 +797,9 @@ def commande_collecte(options) -> int:
                  langues_demandees(getattr(options, "langues", None)))
     afficher_tableau(modeles, f"Bilan {libelle} — {options.machine}", bilan.get(mcx.SOURCE), bilan.get(mo.SOURCE),
                      bilan.get(mcp.SOURCE), bilan.get(mk.SOURCE))
+    changements = compter_changements(fils, {a["id"] for a in retenus})
+    if changements:
+        print(f"Changements de modèle dans un fil : {changements} (détail : mesurer_couts.py).")
     return 0
 
 

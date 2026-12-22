@@ -23,6 +23,9 @@ export type AgentEnCours = {
   debut: number
 }
 
+/** Un modèle d'un fil et l'heure (ms) à partir de laquelle il y est. */
+export type Segment = { modele: string; instant: number }
+
 /** Les cumuls d'une session : tous les tours par modèle, et les sous-agents à part. */
 export type Cumul = {
   sessionId: string
@@ -37,6 +40,8 @@ export type Cumul = {
    * `jusqua` en ms depuis l'époque, `partielle` si un fichier trop gros ou illisible a été sauté.
    */
   reprise?: { jusqua: number; partielle?: boolean }
+  /** Modèles successifs par fil (`''` : session principale, sinon l'id du sous-agent). */
+  fils?: Record<string, Segment[]>
 }
 
 /** 0 : une ligne ; 1 : tableau par modèle et sous-agents ; 2 : plus le contexte. */

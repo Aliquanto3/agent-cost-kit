@@ -233,6 +233,47 @@ def racine_vibe() -> Path:
     return vibe_home() / "logs" / "session" / "unified"
 
 
+def objet(valeur) -> dict:
+    return valeur if isinstance(valeur, dict) else {}
+
+
+def lire_objet_json(chemin: Path) -> dict:
+    try:
+        return objet(json.loads(chemin.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
+def parents_vibe(dossier: Path, meta: dict) -> set[str]:
+    """Liens de parenté de meta.json et, pour une fille qui n'en a pas, de listing-summary.json."""
+    entree = objet(lire_objet_json(dossier / "listing-summary.json").get("entry"))
+    liens = [meta.get(c) for c in ("parent_session_id", "spawned_by_session_id", "started_by_session_id")]
+    liens += [objet(entree.get("identity")).get("parent_session_id"), objet(entree.get("session")).get("parentSessionId")]
+    return {x for x in liens if isinstance(x, str)}
+
+
+def dans_worktree(meta: dict, worktree: Path) -> bool:
+    """Session ouverte dans le worktree ou un sous-dossier, hors dépôt imbriqué (`.claude/worktrees/x`)."""
+    cwd, extraction = objet(meta.get("environment")).get("working_directory"), meta.get("checkout_root")
+    if not isinstance(cwd, str) or not cwd:
+        return False
+    try:
+        top, dossier = worktree.resolve(), Path(cwd).resolve()
+        if not dossier.is_relative_to(top):  # sous-dossier admis, pas `wt-2`
+            return False
+        if isinstance(extraction, str) and extraction:  # noté par Vibe : vaut encore si le worktree est supprimé
+            racine = Path(extraction).resolve()
+            if racine != top and racine.is_relative_to(top):
+                return False
+        while dossier != top:
+            if (dossier / ".git").exists():
+                return False
+            dossier = dossier.parent
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
     if harnais == "claude":
         racine = racine_claude(worktree)
@@ -241,7 +282,7 @@ def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
         racine = racine_vibe()
         attendu = racine / sid
     liste = [{"id": sid, "chemin": str(attendu) if attendu.exists() else None}]
-    vus = {sid}
+    candidats: dict[str, Path] = {}
     try:
         entrees = sorted(racine.iterdir())
     except OSError:
@@ -255,14 +296,20 @@ def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
             continue
         if harnais == "claude" and e.is_file() and e.suffix == ".jsonl":
             ident = e.stem
-        elif e.is_dir():
+        elif e.is_dir() and (harnais != "claude" or any(e.glob("subagents/agent-*.jsonl"))):  # ni memory
             ident = e.name
         else:
             continue
-        if ident not in vus:
-            vus.add(ident)
-            liste.append({"id": ident, "chemin": str(e)})
-    return liste
+        if ident != sid:
+            candidats.setdefault(ident, e)
+    retenues = set(candidats)
+    if harnais != "claude":  # racine Vibe commune à tous les projets : worktree de l'appel ou descendance
+        metas = {i: lire_objet_json(e / "meta.json") for i, e in candidats.items()}
+        parents = {i: parents_vibe(candidats[i], m) for i, m in metas.items()}
+        retenues = {sid} | {i for i, m in metas.items() if dans_worktree(m, worktree)}
+        while filles := {i for i, p in parents.items() if i not in retenues and p & retenues}:
+            retenues |= filles
+    return liste + [{"id": i, "chemin": str(e)} for i, e in candidats.items() if i in retenues]
 
 
 # ---------------------------------------------------------------- commande

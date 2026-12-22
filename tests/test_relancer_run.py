@@ -43,7 +43,8 @@ dossier.mkdir(parents=True, exist_ok=True)
 pic = tour.get("pic", 0)
 ligne = {
     "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-    "message": {"id": f"msg_{etat['tour']}", "role": "assistant", "model": "claude-opus-5-5",
+    "message": {"id": f"msg_{etat['tour']}", "role": "assistant",
+                "model": tour.get("modele", argv[argv.index("--model") + 1]),
                 "content": [{"type": "text", "text": "ok"}],
                 "usage": {"input_tokens": 10, "cache_read_input_tokens": pic - 30,
                           "cache_creation_input_tokens": 20, "output_tokens": 5}},
@@ -51,6 +52,9 @@ ligne = {
 if not tour.get("sans_transcription"):
     with open(dossier / f"{session}.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(ligne) + "\n")
+        for extra in tour.get("lignes", []):  # lignes écrites après l'appel principal
+            message = {**ligne["message"], "id": "msg_extra", "model": extra["modele"]}
+            f.write(json.dumps({**ligne, "message": message, "isSidechain": extra.get("annexe", False)}) + "\n")
 if tour.get("sortie_invalide"):
     print("pas du json")
     sys.exit(1)
@@ -316,3 +320,107 @@ def test_avancement_run_ignore_un_tableau_de_vagues_dans_le_brief(projet, capsys
 def test_defaut_seuil_130k_sans_option(banc):
     assert banc.lancer([continuer(120_000), FINI]) == 0
     assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "reprise"]
+
+
+REPLI = "claude-opus-5-5"  # servi à la place du modèle demandé par défaut, claude-opus-5-6
+
+
+def test_modele_divergent_ouvre_une_nouvelle_session(banc, capsys):
+    assert banc.lancer([continuer(60_000) | {"modele": REPLI}, continuer(60_000), FINI]) == 0
+    premier, second, troisieme = banc.appels()
+    assert "--resume" not in second["argv"]
+    s1, s2 = (a["argv"][a["argv"].index("--session-id") + 1] for a in (premier, second))
+    assert s1 != s2
+    assert second["prompt"] == premier["prompt"] and "## Brief" in second["prompt"]
+    assert troisieme["argv"][troisieme["argv"].index("--resume") + 1] == s2
+    alerte = "modèle servi claude-opus-5-5 au lieu de claude-opus-5-6 ; nouvelle session au tour suivant"
+    lignes = banc.lignes()
+    assert (lignes[0]["modele_servi"], lignes[0]["alerte"], lignes[0]["etat"]) == (REPLI, alerte, "CONTINUER")
+    assert all("alerte" not in x and "modele_servi" not in x for x in lignes[1:])
+    sortie = capsys.readouterr().out
+    assert sortie.count("Alerte : ") == 1 and f"Alerte : {alerte}.\n" in sortie
+    assert "Sessions : 2 ; tours : 3 ; relances : 1 ; coût : 2.50 $" in sortie
+
+
+def test_deux_divergences_de_suite_arretent(banc, capsys):
+    assert banc.lancer([continuer(60_000) | {"modele": REPLI}] * 5) == 3
+    assert len(banc.appels()) == 2
+    assert banc.lignes()[1]["alerte"].endswith("; 2 tours de suite, arrêt du relanceur")
+    sortie = capsys.readouterr().out
+    assert ("État final : BLOQUE — 2 tours de suite servis par un autre modèle que claude-opus-5-6 "
+            "(dernier : claude-opus-5-5) ; décision attendue") in sortie
+    assert "(code 3)" in sortie
+
+
+def test_divergences_non_consecutives_continuent(banc):
+    diverge = continuer(60_000) | {"modele": REPLI}
+    assert banc.lancer([diverge, continuer(60_000), diverge, FINI]) == 0
+    assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "nouvelle", "reprise", "nouvelle"]
+
+
+def test_modele_introuvable_ne_decide_rien(banc, capsys):
+    # Tour 2 sans transcription : reprise ensuite, mais le compte des divergences n'est pas remis à zéro.
+    diverge = continuer(60_000) | {"modele": REPLI}
+    assert banc.lancer([diverge, continuer(60_000) | {"sans_transcription": True}, diverge, FINI]) == 3
+    assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "nouvelle", "reprise"]
+    assert "alerte" not in banc.lignes()[1]
+    assert "2 tours de suite servis" not in banc.lignes()[1]["raison"]
+
+
+def test_modele_non_reconnu_ne_remet_pas_le_compte_a_zero(banc):
+    diverge = continuer(60_000) | {"modele": REPLI}
+    inconnu = continuer(60_000) | {"modele": "us.anthropic.claude-opus-5-6-v1:0"}
+    assert banc.lancer([diverge, inconnu, diverge, FINI]) == 3
+    assert len(banc.appels()) == 3
+    assert "alerte" not in banc.lignes()[1]
+
+
+@pytest.mark.parametrize("option, limite", [("--max-sessions", "1"), ("--max-tours", "1")])
+def test_divergence_respecte_les_plafonds(banc, capsys, option, limite):
+    assert banc.lancer([continuer(60_000) | {"modele": REPLI}] * 3, option, limite) == 3
+    assert len(banc.appels()) == 1
+    sortie = capsys.readouterr().out
+    assert f"{option} atteint (1)" in sortie
+    assert "Alerte : " in sortie and "nouvelle session" not in sortie
+
+
+def test_divergence_au_dernier_tour_garde_l_etat_final(banc, capsys):
+    assert banc.lancer([FINI | {"modele": REPLI}]) == 0
+    assert banc.lignes()[0]["alerte"] == "modèle servi claude-opus-5-5 au lieu de claude-opus-5-6"
+    assert "État final : FINI" in capsys.readouterr().out
+
+
+def test_synthetic_et_sous_agents_ignores(banc, capsys):
+    lignes = [{"modele": "claude-haiku-5-5", "annexe": True}, {"modele": "<synthetic>"}]
+    assert banc.lancer([continuer(60_000) | {"lignes": lignes}, FINI]) == 0
+    assert [x["mode"] for x in banc.lignes()] == ["nouvelle", "reprise"]
+    assert "Alerte" not in capsys.readouterr().out
+
+
+def test_dernier_modele_du_tour_l_emporte(banc):
+    assert banc.lancer([continuer(60_000) | {"lignes": [{"modele": REPLI}]}, FINI]) == 0
+    assert banc.lignes()[0]["modele_servi"] == REPLI
+    assert banc.lignes()[1]["mode"] == "nouvelle"
+
+
+@pytest.mark.parametrize(
+    "demande, servi, attendu",
+    [
+        ("claude-opus-5-6", "claude-opus-5-6", False),
+        ("claude-opus-5-6[1m]", "claude-opus-5-6-20261001", False),
+        ("claude-opus-5-6", "claude-opus-5-5", True),
+        ("claude-opus-5", "claude-opus-5-6", True),
+        ("claude-opus-4-0", "claude-opus-4-20250514", False),
+        ("claude-3-5-haiku-latest", "claude-3-5-haiku-20241022", False),
+        ("opus", "claude-opus-4-8", False),
+        ("Opus[1m]", "claude-opus-5-6", False),
+        ("opus", "claude-sonnet-5-6", True),
+        ("default", "claude-sonnet-5-6", None),
+        ("opusplan", "claude-sonnet-5-6", None),
+        ("us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-5", None),
+        ("claude-opus-5-6", None, None),
+        ("claude-opus-5-6", "<synthetic>", None),
+    ],
+)
+def test_modele_diverge(demande, servi, attendu):
+    assert rr.modele_diverge(demande, servi) is attendu

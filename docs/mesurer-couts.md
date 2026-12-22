@@ -30,6 +30,8 @@ Le résumé donne :
 - les expirations médianes par agent ;
 - le coût qu'aurait l'autre TTL.
 
+Un changement de modèle entre deux appels réécrit le cache (chaque modèle a le sien) : cette écriture n'est comptée ni comme une expiration, ni comme un gain ou une perte de l'autre TTL ; le coût réel ne change pas. Au retour sur un modèle déjà utilisé (A, B, puis A), le script ne cherche pas si l'ancien cache avait expiré : les expirations sont alors un minimum.
+
 La méthode : faites 3 à 5 stories avec votre méthode actuelle, installez le kit, refaites 3 à 5 stories, comparez.
 
 Les prix (vérifiés sur la page de prix officielle, 5.6 relevés le 2026-12-22) sont dans `plugins/couts-session/donnees/tarifs.json` : Opus 5.5 et 5.6 à 4 / 20 $, Sonnet 5.5 et 5.6 à 2 / 10 $ avec une lecture du cache à 0,10 $, Haiku 5.5 à 0,10 / 0,50 $, et 5 fois plus au-delà de 100 k tokens de prompt.
@@ -128,6 +130,12 @@ uv run --no-project python scripts/cout_par_pr.py mesures-couts/ --hors-ligne pr
 `cout_par_pr.py` regroupe les agents par branche, rattache chaque branche à sa PR et écrit `cout_par_pr.md` et `cout_par_pr.json` dans le dossier. Quatre catégories exclusives : **fusionné**, **abandonné** (PR fermée sans fusion), **en cours** (PR ouverte), **sans PR** (travail local, PR supprimée ou hors des 1 000 dernières ; le rapport signale la limite quand elle est atteinte). Sans `--repo`, `gh` interroge le dépôt du dossier courant : lancer depuis le projet mesuré. Les sessions principales (quelle que soit leur branche), `master` et `main` sont rangées à part (« orchestration et hors story »), les agents sans branche aussi. Part abandonnée = abandonné / (fusionné + abandonné). Par PR : coût, nombre d'agents, passes de revue (agents de type `reviewer`) ; les 5 plus chères de chaque état.
 
 Limites : une branche réutilisée par plusieurs PR est rattachée à la plus récente créée au plus tard le jour du premier appel de l'agent, ou à la plus ancienne si le travail précède toutes les PR ; la comparaison se fait au jour près. Le coût d'une PR est celui des sous-agents rattachés à sa branche, jamais celui d'une session principale.
+
+## Tarif d'une version plus ancienne, changement de modèle
+
+Un modèle absent de `tarifs.json` prend le tarif du plus long préfixe. Quand ce qui suit la clé est un numéro de version (`claude-opus-5` + `-7` ; une date `-20261001`, `[1m]` ou `-0` ne compte pas), une mise en garde de `resume.md`, aussi écrite sur stderr, nomme le modèle, la clé et le fichier à compléter. Le montant ne change pas.
+
+Quand `message.model` change (`[1m]` et date ignorés) entre deux appels consécutifs d'un même fil (session principale ou un sous-agent, appels dédoublonnés, `<synthetic>` ignoré), `resume.md` ajoute une section « Changements de modèle dans un fil » : modèles, heure (UTC), nombre d'appels consécutifs sur le nouveau. Avec `--comparer`, `comparaison.json` gagne la clé `changements_modele`. La section et la clé n'existent que s'il y a un changement. Il peut être volontaire (`/model`) : « refus » n'est indiqué que si la transcription porte à cet endroit un événement système `model_refusal_fallback` (un `model_fallback`, modèle en panne ou surchargé, n'est pas un refus). Claude Code seulement ; `--appels` ne fait aucun des deux signalements.
 
 ## Alerte de dérapage
 
