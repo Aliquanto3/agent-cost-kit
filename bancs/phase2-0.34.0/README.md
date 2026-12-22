@@ -68,8 +68,10 @@ Il joue les 18 contre-revues par Antigravity CLI (`agy`, connecté par `agy logi
 
 - Options : `--only <identifiants>`, `--rejouer` (refait aussi les réussies ; l'ancien JSON devient `ancien-…`, son coût reste compté), `--modele` (défaut `gemini-4-neon-medium`), `--delai` en secondes (défaut 1800 ; à l'expiration, tout l'arbre de processus est tué).
 - Sortie : `antigravity/<id>/out/cr-<story>-<étiquette>-e1.json`. Un échec (code, délai, statut, réponse vide, autre modèle) écrit `echec-…json`, que `bilan` ignore ; relancer la commande le rejoue. Trois échecs de suite arrêtent (code 3) ; des échecs isolés rendent le code 1.
-- Le juge ne voit, par `--add-dir`, que `antigravity/<id>/entree/` (consigne, diff, spec et fiches) ; répertoire courant : le clone. Réglages d'appel : écriture et commandes Git qui modifient refusées, `useG1Credits` à `false`. Flux, stderr, stdin et réglages de chaque essai restent dans `antigravity/<id>/`.
+- Le juge ne reçoit, par `--add-dir`, que `entree-juge/<id>/` (consigne, diff, spec et fiches ; vidé à chaque appel) ; répertoire courant : le clone. Réglages d'appel : écriture et commandes Git qui modifient refusées ; `read_file` refusé sur les dépôts du kit, les clones de travail voisins des deux projets, et toute la racine sauf ce clone et cette entrée ; `useG1Credits` à `false`. Flux, stderr, stdin et réglages de chaque essai restent dans `antigravity/<id>/`.
 - Arrêts (code 3) : quota Gemini à 10 % de reste ou moins sur une fenêtre, ou illisible (`agy usage --json`) ; plafond de la phase. Un `HEAD` ou un `git status` du clone qui change est un incident, sans nettoyage.
+- Incident « isolement du juge » : `uv run python -c` lit partout malgré les refus, donc le flux est relu après chaque appel. Un outil qui cite `verite-terrain` ou un chemin interdit est consigné, avec « (refusé) » si `agy` l'a bloqué. Un accès non refusé peut fausser le verdict : lire le flux, puis rejouer par `--only <id> --rejouer` s'il a abouti. Un chemin construit par le code du juge échappe à ce contrôle.
+- Une seule commande `contre-revues` à la fois par racine (code 3 sinon). `--modele` n'accepte qu'un modèle Gemini, seul groupe de quota surveillé (code 64).
 
 **Repli manuel** (application Antigravity) :
 

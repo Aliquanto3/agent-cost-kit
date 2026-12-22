@@ -62,6 +62,24 @@ Commande : `banc_p2.py contre-revues <plan> [--only ID,…] [--rejouer] [--model
 ## Rapport de développement (2026-12-22)
 
 - Livré : `bancs/phase2-0.34.0/contre_revue_agy.py` ; `preparer_revues`, aiguillage et avis dans `banc_p2.py` ; `tests/test_contre_revue_agy.py` ; README et écart 21. Tests ciblés (48 avec `test_banc_p2.py`) et ruff verts, sur Windows ; aucun vrai `agy` appelé.
-- Choix : le `--add-dir` porte sur `antigravity/<id>/entree/`, pour qu'un rejeu ne montre pas au juge les sorties précédentes. Flux, stderr, stdin, réglages et `echec-*.json` sont horodatés : aucun coût ni trace écrasé. `--delai` en secondes ; `--print-timeout` vaut le délai plus 60 s. L'arbre de processus est tué par `lancer_role.lancer`.
+- Choix : le `--add-dir` porte sur `antigravity/<id>/entree/` (devenu `entree-juge/<id>/` à la revue), pour qu'un rejeu ne montre pas au juge les sorties précédentes. Flux, stderr, stdin, réglages et `echec-*.json` sont horodatés : aucun coût ni trace écrasé. `--delai` en secondes ; `--print-timeout` vaut le délai plus 60 s. L'arbre de processus est tué par `lancer_role.lancer`.
 - Non vérifié sur le vrai `agy` : le code de `agy login --status` hors connexion (0 est lu comme « connecté »), et les noms de champs d'`agy usage --json` au-delà de la fiche. À sonder au premier appel réel (`--only`).
 - Report : le coût d'un sous-agent que le juge lancerait malgré la consigne n'est pas compté (seule sa conversation l'est).
+
+## Revue
+
+### Passe 1 (2026-12-22, SHA revu ec179d1, CI absente)
+
+Base à jour (`origin/master` 450524e, 0 commit de retard). Vrai `agy` jamais appelé pendant la revue ; « vérifié » renvoie aux essais de l'orchestrateur sur `agy` 1.6.1.
+
+- **Important**, medium, second avis 1 — isolement du juge : `read_file` atteignait `verite-terrain.json`, les autres verdicts et les autres clones. Corrigé : entrée dans `entree-juge/<id>/`, vidée à chaque appel ; `read_file` refusé sur les dépôts du kit (worktrees compris), les clones de travail voisins des deux projets, et toute la racine sauf le clone jugé et son entrée. Racine placée dans un dépôt interdit : code 64.
+- **Important**, medium, second avis 2 — `git -C x commit` et `git -c k=v commit` passaient. Corrigé : `git( .*)? (…)( .*)?` (vérifié ; `git log` et `git diff` passent).
+- **Important**, medium, second avis 2 — `uv run python -c "open(…)"` lit et écrit partout, sans trace. Corrigé par détection : les paramètres d'outils du flux sont relus après l'appel, un chemin interdit ou `verite-terrain` donne l'incident « isolement du juge », avec « (refusé) » si `agy` a bloqué. Contrôle essayé sur le flux réel de l'essai de l'orchestrateur : les deux accès sont trouvés, le premier marqué refusé. Limite : un chemin construit par le code du juge échappe au contrôle.
+- **Important**, medium, orchestrateur — `--modele` acceptait un modèle Claude alors que seul le quota Gemini est lu. Corrigé : code 64 hors `gemini-*`.
+- **Important**, low, second avis 5 — deux `contre-revues` en parallèle payaient deux fois. Corrigé : verrou de l'OS sur `contre-revues.lock`, libéré à la mort du processus ; code 3.
+- **Nit**, low, second avis 3 — `tests/test_contre_revue_agy.py` lancé seul échouait à l'import. Corrigé.
+- **Nit**, low, second avis 4 — option sans valeur, ou `--delai`/`--workers` non entier : traceback. Corrigé : code 64 (vaut aussi pour `run`).
+- **Nit**, low, second avis 6 — nom de modèle affiché différent du slug : rejeté, égalité vérifiée pour `gemini-4-hydrogen-low`. `agy login --status` : vérifié connecté ; hors connexion, reporté (se déconnecter, puis `verifier-poste` doit dire « NON connecté »).
+- **Nit**, low, relecteur — reporté : non vérifié que le refus `read_file` couvre `list_dir`, `grep_search` et `find_by_name`, ni la forme sans lettre de lecteur pour une racine hors de `C:`. Le contrôle du flux couvre ces outils. À lire au premier appel réel (`--only`).
+- Portabilité Linux : relue, non exécutée (ni WSL ni Docker disponibles). Faux `agy` à shebang, `LOCALAPPDATA` absent géré, verrou `fcntl`, chemins sans lecteur. À confirmer par la CI de la PR.
+- Complexité : 0 constat (flux relu une fois par appel).

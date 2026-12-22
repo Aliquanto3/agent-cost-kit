@@ -7,13 +7,15 @@ sous tmp_path, lu par le vrai mesurer_couts. Fixtures partagées avec tests/test
 import csv
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
-import contre_revue_agy as cr
 import pytest
 from test_banc_p2 import BANC, banc, bp, sans_vrai_agy  # noqa: F401 - fixtures partagées
+
+cr = bp.module_agy()  # après test_banc_p2, qui met le dossier du banc dans sys.path
 
 RAPPORT = "high | livre.py:1 | défaut → « été » | preuve\nfusionnable : non"
 FAUX_AGY = r'''
@@ -63,6 +65,13 @@ if mode == "lent":
     fils = "import time,sys\nwhile True:\n    open(sys.argv[1], 'a').write('.')\n    time.sleep(0.1)"
     subprocess.Popen([sys.executable, "-c", fils, str(etat / "battement")])
     time.sleep(60)
+for i, (nom, parametres, erreur) in enumerate(reglage.get("outils") or []):  # forme relevée sur agy 1.6.1
+    for etat_pas in ("ACTIVE", "ERROR" if erreur else "DONE"):
+        info = {"name": nom, "parameters": parametres}
+        if erreur and etat_pas == "ERROR":
+            info["error"] = {"type": "TOOL_ERROR", "message": erreur}
+        emet({"event": "step_update", "step_update": {"conversation_id": conv, "step_index": i, "state": etat_pas,
+                                                      "step_type": "tool", "tool_name": nom, "tool_info": info}})
 if mode == "ecrit":
     Path("intrus.txt").write_text("x", encoding="utf-8")
 emet({"event": "result", "result": {"conversation_id": conv, "status": "ERROR" if mode == "erreur" else "SUCCESS",
@@ -147,7 +156,7 @@ def test_appel_consigne_et_reglages(agy):
     assert "--mode" not in argv and "--dangerously-skip-permissions" not in argv
     assert not any("Lis la consigne" in x for x in argv)
     entree = Path(argv[argv.index("--add-dir") + 1])
-    assert argv.count("--add-dir") == 1 and entree.parent.name == cid.replace("/", "__")
+    assert argv.count("--add-dir") == 1 and entree == agy["rac"] / "entree-juge" / cid.replace("/", "__")
     assert a["entree"] == ["consigne-contre-revue.md", "diff.patch", "spec-et-fiches.md"]
     message = json.loads(a["stdin"])
     assert message["event"] == "user"
@@ -159,8 +168,111 @@ def test_appel_consigne_et_reglages(agy):
     assert texte.endswith("Le rapport complet est ta réponse finale.")
     reglages = json.loads(Path(argv[argv.index("--settings") + 1]).read_text(encoding="utf-8"))
     assert reglages["useG1Credits"] is False
-    assert reglages["permissions"]["deny"][0] == "write_file(*)"
-    assert reglages["permissions"]["deny"][1].startswith("command(regex:git (commit|push|")
+    refus = reglages["permissions"]["deny"]
+    assert refus[0] == "write_file(*)"
+    motif = re.fullmatch(r"command\(regex:(.*)\)", refus[1]).group(1)
+    for c in ("git commit -m x", "git -C . commit", "git -c user.name=x commit", "git push"):
+        assert re.fullmatch(motif, c), c
+    for c in ("git log --oneline -1", "git diff HEAD --stat -- mod.py", "git status", "uv run pytest -q"):
+        assert not re.fullmatch(motif, c), c
+
+
+def test_refus_de_lecture(agy):
+    """Refusés : le kit, antigravity/, sources/ et les autres clones ; jamais un parent du clone ni de l'entrée."""
+    cid = agy["r1"][0]
+    assert lance(agy, "--only", cid) == 0
+    argv = agy["appels"]()[0]["argv"]
+    refus = json.loads(Path(argv[argv.index("--settings") + 1]).read_text(encoding="utf-8"))["permissions"]["deny"]
+    lus = {x[len("read_file("):-1] for x in refus if x.startswith("read_file(")}
+    assert all(x.startswith("/") and "\\" not in x for x in lus)
+
+    def sans_lecteur(p):
+        return p.as_posix()[len(p.drive):]
+
+    rac, clone = agy["rac"], agy["rac"] / "clones" / cid.replace("/", "-")
+    autres = [p for p in (rac / "clones").iterdir() if p != clone]
+    assert len(autres) == 17
+    for p in [BANC.parent.parent, rac / "antigravity", rac / "sources", rac / "specs", *autres]:
+        assert sans_lecteur(p) in lus, p
+    for p in (clone, rac / "entree-juge" / cid.replace("/", "__")):
+        assert not {sans_lecteur(q) for q in (p, *p.parents)} & lus
+
+
+def test_controle_des_outils_apres_coup(agy, capsys):
+    cid = agy["r1"][0]
+    rac, clone = agy["rac"], agy["rac"] / "clones" / cid.replace("/", "-")
+    entree = rac / "entree-juge" / cid.replace("/", "__")
+    autre = rac / "antigravity" / "P2__R0__usine-6-12__e1" / "out" / "cr-x.json"
+    kit = BANC.parent.parent
+    agy["regler"](outils=[
+        ["read_file", {"Path": (entree / "diff.patch").as_posix()}, None],
+        ["read_file", {"Path": str(clone / "livre.py")}, None],
+        ["run_command", {"CommandLine": "git diff main..HEAD -- livre.py", "Cwd": str(clone)}, None],
+        ["run_command", {"CommandLine": "uv run python -c \"print(1/2, 'src/a.py')\""}, None],
+        ["read_file", {"Path": str(autre)}, "Permission denied for read_file(x)."],
+        ["run_command", {"CommandLine": f"uv run python -c \"print(open('{autre.as_posix()}').read())\""}, None],
+        ["run_command", {"CommandLine": "cat ../P2-R0-usine-6-12-e1/livre.py"}, None],
+        ["read_file", {"Path": str(kit / "README.md")}, None],
+        ["run_command", {"CommandLine": "rg -l x --glob verite-terrain.json"}, None],
+        ["read_file", {"Path": str(agy["tmp"] / "brain" / "conv-9" / "t.jsonl")}, None],
+        ["grep_search", {"SearchPath": str(agy["tmp"])}, None]])
+    assert lance(agy, "--only", cid) == 0
+    (f,) = agy["sorties"](cid)
+    (incident,) = json.loads(f.read_text(encoding="utf-8"))["incidents"]
+    assert incident.lower() == (
+        "isolement du juge : read_file racine/antigravity/p2__r0__usine-6-12__e1/out/cr-x.json (refusé), "
+        "run_command racine/antigravity/p2__r0__usine-6-12__e1/out/cr-x.json, "
+        "run_command racine/clones/p2-r0-usine-6-12-e1/livre.py, read_file kit/readme.md, "
+        "run_command verite-terrain et 2 autre(s)")
+    assert "INCIDENT : isolement du juge" in capsys.readouterr().out
+    assert journal(agy)[0][8] == incident[:300]
+
+
+@pytest.mark.parametrize(("texte", "attendu"), [
+    ("cat ..", "racine/clones"), ("ls ../..", "racine"), ("rg x /srv/banc", "parent de racine"),
+    ("cat ~/depots/kit/a.md", "kit/a.md"), ("cat 'file:///srv/banc/rac/out/r.json'", "racine/out/r.json"),
+    ("cat \"/srv/mes depots/kit/a.md\"", "kit/a.md"), ("cat ../P2-A-e10/x", "racine/clones/p2-a-e10/x"),
+    ("sed 's/a/b/' src/x.py", None), ("git diff HEAD~1..HEAD", None), ("cat ../P2-A-e1/x", None),
+    ("ls /srv/banc/rac-bis", None), ("rg / src", None)])
+def test_acces_interdit(monkeypatch, texte, attendu):
+    monkeypatch.setattr(Path, "home", lambda: Path("/home/u"))
+    rac = Path("/srv/banc/rac")
+    clone = rac / "clones" / "P2-A-e1"
+    zones = [("racine", rac), ("kit", Path("/home/u/depots/kit")), ("kit", Path("/srv/mes depots/kit"))]
+    acces = cr.acces_interdit(texte, zones, [clone], clone)
+    assert (acces.lower() if acces else None) == attendu
+
+
+@pytest.mark.skipif(os.name != "nt", reason="formes de chemins Windows")
+@pytest.mark.parametrize("chemin", ["C:\\Banc\\rac\\out\\r", "c:/banc/RAC/out/r", "/c/banc/rac/out/r",
+                                    "C:\\\\Banc\\\\rac\\\\out\\\\r", "file:///C:/Banc/rac/out/r"])
+def test_acces_interdit_formes_windows(chemin):
+    rac = Path("C:/Banc/rac")
+    clone = rac / "clones" / "x"
+    assert cr.acces_interdit(f"open('{chemin}')", [("racine", rac)], [clone], clone) == "racine/out/r"
+
+
+def test_racine_dans_un_depot_interdit(agy, monkeypatch, capsys):
+    monkeypatch.setenv("BANC_P2_RACINE", str(BANC / "rac"))
+    assert lance(agy) == 64
+    assert "BANC_P2_RACINE est dans un dépôt interdit" in capsys.readouterr().out
+    assert not (BANC / "rac").exists()
+
+
+def test_modele_non_gemini_refuse(agy, capsys):
+    """Le quota lu est celui du groupe Gemini : un modèle Claude passerait sans garde-fou."""
+    assert lance(agy, "--modele", "claude-sonnet-5-5-low") == 64
+    assert "modèle Gemini attendu" in capsys.readouterr().out
+    assert agy["appels"]() == []
+
+
+def test_une_seule_commande_a_la_fois(agy, capsys):
+    with cr.verrou(agy["rac"]) as seul:
+        assert seul
+        assert lance(agy, "--only", agy["r1"][0]) == 3
+    assert "tourne déjà" in capsys.readouterr().out
+    assert agy["appels"]() == []
+    assert lance(agy, "--only", agy["r1"][0]) == 0  # libéré
 
 
 def test_consigne_identique_au_script_antigravity():
@@ -286,6 +398,13 @@ def test_usage_et_only_inconnu(agy, capsys):
     assert lance(agy, "--only", "usine-6-12/e1") == 64
     assert "identifiants inconnus" in capsys.readouterr().out
     assert agy["appels"]() == []
+
+
+@pytest.mark.parametrize("options", [["--only"], ["--delai"], ["--only", "--rejouer"], ["--delai", "abc"],
+                                     ["--delai", "0"], ["--modele", ""]])
+def test_option_sans_valeur_ou_invalide(capsys, options):
+    assert bp.main(["contre-revues", "plans/P2.json", *options]) == 64
+    assert f"usage : {options[0]} : " in capsys.readouterr().out
 
 
 def test_avis_de_verifier_poste(agy, monkeypatch):

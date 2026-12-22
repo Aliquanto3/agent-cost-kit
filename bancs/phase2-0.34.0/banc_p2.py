@@ -992,11 +992,35 @@ def bilan(plan_path=None) -> Path:
 
 # ---------------------------------------------------------------- main
 
+class UsageInvalide(Exception):
+    pass
+
+
 def _option(a, nom, defaut=None):
-    return a[a.index(nom) + 1] if nom in a else defaut
+    if nom not in a:
+        return defaut
+    valeur = a[a.index(nom) + 1] if a.index(nom) + 1 < len(a) else ""
+    if not valeur or valeur.startswith("--"):
+        raise UsageInvalide(f"{nom} : valeur attendue")
+    return valeur
+
+
+def _entier(a, nom, defaut) -> int:
+    valeur = str(_option(a, nom, defaut))
+    if not valeur.isdecimal() or int(valeur) < 1:
+        raise UsageInvalide(f"{nom} : entier positif attendu, pas « {valeur} »")
+    return int(valeur)
 
 
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except UsageInvalide as ex:
+        print("usage :", ex)
+        return 64
+
+
+def _main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else ""
     pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
@@ -1023,7 +1047,7 @@ def main(argv=None) -> int:
             print("usage : run plans/P2.json [--workers N]")
             return 64
         only = _option(a, "--only")
-        return run_plan(pos, workers=int(_option(a, "--workers", "2")), only=only.split(",") if only else None,
+        return run_plan(pos, workers=_entier(a, "--workers", 2), only=only.split(",") if only else None,
                         rejouer="--rejouer" in a, sans_oracles="--sans-oracles" in a,
                         sans_quota="--sans-quota" in a)
     if cmd == "statut":
@@ -1040,7 +1064,7 @@ def main(argv=None) -> int:
         only = _option(a, "--only")
         return cr.contre_revues(pos, only=only.split(",") if only else None, rejouer="--rejouer" in a,
                                 modele=_option(a, "--modele", cr.MODELE_DEFAUT),
-                                delai=int(_option(a, "--delai", cr.DELAI_S)))
+                                delai=_entier(a, "--delai", cr.DELAI_S))
     if cmd == "bilan":
         bilan(pos)
         return 0

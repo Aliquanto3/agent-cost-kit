@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
+import re
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -34,8 +37,9 @@ AGENT = bp.KIT / "plugins" / "antigravity" / "agents" / "second-avis.md"
 CONSIGNE = bp.KIT / "bancs" / "consigne-contre-revue.md"
 ECRITURES_GIT = ("commit|push|checkout|switch|restore|stash|reset|clean|add|rm|mv|merge|rebase|cherry-pick|revert|"
                  "apply|am|fetch|pull|update-ref|gc")
-REGLAGES = {"permissions": {"deny": ["write_file(*)", f"command(regex:git ({ECRITURES_GIT})( .*)?)"]},
-            "useG1Credits": False}  # jamais de crédits payants
+# `git( .*)? ` : couvre aussi `git -C x commit` et `git -c k=v commit` (vérifié sur agy 1.6.1)
+REFUS = ["write_file(*)", f"command(regex:git( .*)? ({ECRITURES_GIT})( .*)?)"]
+ENTREES = "entree-juge"  # hors de antigravity/ : un refus l'emporte toujours sur une autorisation
 
 
 # ---------------------------------------------------------------- agy
@@ -132,9 +136,8 @@ def etat_clone(clone: Path) -> tuple[str, str]:
     return bp.git(["rev-parse", "HEAD"], clone)[1].strip(), bp.git(["status", "--porcelain"], clone)[1].rstrip()
 
 
-def lit_flux(chemin: Path) -> tuple[str, str, dict]:
-    """conversation_id, modèle annoncé par `init`, et contenu de l'événement `result` ({} s'il manque)."""
-    conv, modele, result = "", "", {}
+def evenements(chemin: Path):
+    """Événements JSON du flux ; lignes illisibles ignorées."""
     try:
         lignes = chemin.read_text(encoding="utf-8", errors="replace").split("\n")
     except OSError:
@@ -144,8 +147,14 @@ def lit_flux(chemin: Path) -> tuple[str, str, dict]:
             ev = json.loads(ligne)
         except ValueError:
             continue
-        if not isinstance(ev, dict):
-            continue
+        if isinstance(ev, dict):
+            yield ev
+
+
+def lit_flux(chemin: Path) -> tuple[str, str, dict]:
+    """conversation_id, modèle annoncé par `init`, et contenu de l'événement `result` ({} s'il manque)."""
+    conv, modele, result = "", "", {}
+    for ev in evenements(chemin):
         if ev.get("event") == "init":
             conv = str(ev.get("conversation_id") or conv)
             modele = str((ev.get("init") or {}).get("model") or "")
@@ -155,21 +164,131 @@ def lit_flux(chemin: Path) -> tuple[str, str, dict]:
     return conv, modele, result
 
 
+# ---------------------------------------------------------------- isolement du juge
+
+def racines_kit() -> list[Path]:
+    """Ce dépôt, ses autres worktrees et les clones voisins : tous contiennent verite-terrain.json."""
+    trouves = {bp.KIT.resolve()}
+    for ligne in bp.git(["worktree", "list", "--porcelain"], bp.KIT)[1].splitlines():
+        if ligne.startswith("worktree "):
+            trouves.add(Path(ligne[9:]).resolve())
+    trouves |= {p.parent.parent.resolve() for p in bp.KIT.parent.glob("*/bancs/verite-terrain.json")}
+    return sorted(trouves)
+
+
+def zones_interdites(plan: dict, rac: Path) -> list[tuple[str, Path]]:
+    """(nom, dossier) que le juge n'a pas à lire. Dans la racine, seuls son clone et son entrée sont permis."""
+    depots = sorted({s["depot"] for s in plan["stories"].values()})  # clones de travail : ils ont les correctifs
+    return ([("racine", rac)] + [("kit", p) for p in racines_kit()]
+            + [("dépôt", p.resolve()) for p in (bp.KIT.parent / d for d in depots) if p.is_dir()])
+
+
+def reglages_juge(zones: list[tuple[str, Path]], rac: Path, clone: Path) -> dict:
+    """Réglages d'appel : écritures refusées, lecture refusée hors du clone jugé et de son entrée."""
+    refuses = [p for nom, p in zones if nom != "racine"]
+    refuses += [p for p in sorted(rac.iterdir()) if p.name not in ("clones", ENTREES)]
+    refuses += [p for p in sorted((rac / "clones").iterdir()) if p != clone]
+    # forme vérifiée sur agy 1.6.1 : sans lettre de lecteur, barres obliques
+    lectures = [f"read_file({p.as_posix()[len(p.drive):]})" for p in refuses]
+    return {"permissions": {"deny": REFUS + lectures}, "useG1Credits": False}  # jamais de crédits payants
+
+
+def _norme(chemin) -> str:
+    """Forme comparable : barres obliques, sans lecteur ni casse sous Windows (`C:\\x`, `/c/x`, `file:///C:/x`)."""
+    t = re.sub(r"/{2,}", "/", str(chemin).replace("\\", "/"))
+    t = re.sub(r"^file:(?=/)", "", t)
+    if os.name == "nt":
+        t = re.sub(r"^/?[a-z]:(?=/)|^/[a-z](?=/)", "", t.lower())
+    return t
+
+
+def _textes(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, (dict, list)):
+        for y in x.values() if isinstance(x, dict) else x:
+            yield from _textes(y)
+
+
+def _dans(chemin: str, dossier: str) -> bool:
+    return chemin == dossier or chemin.startswith(dossier + "/")
+
+
+def acces_interdit(texte: str, zones: list[tuple[str, Path]], permis: list[Path], clone: Path) -> str | None:
+    """Premier accès interdit cité dans un paramètre d'outil, sans chemin personnel ; None sinon."""
+    if "verite-terrain" in texte.lower():
+        return "verite-terrain"
+    ici, ok = _norme(clone), [_norme(p) for p in permis]
+    interdits = [(nom, _norme(p)) for nom, p in zones]
+    # la valeur entière, puis ses morceaux entre guillemets (chemins à espaces), puis ses mots
+    for m in [texte, *re.split(r"[\"'`]", texte), *re.split(r"[\s\"'`()\[\],;|<>=]+", texte)]:
+        m = m.strip()
+        if "/" not in m and "\\" not in m and ".." not in m:
+            continue
+        if re.match(r"~[/\\]", m):
+            m = str(Path.home()) + m[1:]
+        c = posixpath.normpath(posixpath.join(ici, _norme(m)))
+        if any(_dans(c, p) for p in ok):
+            continue
+        for nom, z in interdits:
+            if _dans(c, z):
+                return nom + c[len(z):]
+            if c.count("/") >= 2 and z.startswith(c + "/"):  # recherche lancée d'un dossier parent
+                return f"parent de {nom}"
+    return None
+
+
+def controle_outils(flux: Path, zones: list[tuple[str, Path]], permis: list[Path], clone: Path) -> list[str]:
+    """Accès interdits cités par les outils du juge (`uv run python -c` échappe aux refus : contrôle après coup)."""
+    vus: dict = {}
+    for ev in evenements(flux):
+        s = ev.get("step_update")
+        if ev.get("event") != "step_update" or not isinstance(s, dict) or s.get("step_type") != "tool":
+            continue
+        info = s.get("tool_info") if isinstance(s.get("tool_info"), dict) else {}
+        for texte in _textes(info.get("parameters")):
+            acces = acces_interdit(texte, zones, permis, clone)
+            if acces:
+                # un même pas est émis ACTIVE puis DONE ou ERROR : le dernier état l'emporte
+                refuse = "Permission denied" in json.dumps(info.get("error") or "")
+                vus[(s.get("step_index"), acces)] = f"{s.get('tool_name')} {acces}{' (refusé)' if refuse else ''}"
+    return list(dict.fromkeys(vus.values()))
+
+
+@contextmanager
+def verrou(rac: Path):
+    """Vrai si ce processus est seul à jouer les contre-revues de cette racine. Libéré par l'OS à sa mort."""
+    rac.mkdir(parents=True, exist_ok=True)
+    with open(rac / "contre-revues.lock", "a+b") as f:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            seul = True
+        except OSError:
+            seul = False
+        yield seul
+
+
 # ---------------------------------------------------------------- une contre-revue
 
-def joue(exe: str, outil: str, r: dict, modele: str, delai: int, quota_avant: dict) -> dict:
+def joue(exe: str, outil: str, r: dict, modele: str, delai: int, quota_avant: dict, zones: list, rac: Path) -> dict:
     """Un appel `agy` sur une contre-revue préparée. Écrit cr-*.json, ou echec-*.json en cas d'échec."""
     d, clone, args = r["dossier"], r["clone"], r["args"]
     h = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    # entree/ : seul dossier montré au juge, sans les sorties des essais précédents
-    entree = d / "entree"
-    bp.rmtree_force(entree)
-    entree.mkdir(parents=True)
+    # seul dossier montré au juge ; vidé à chaque appel, il ne contient jamais l'entrée d'une autre contre-revue
+    entree = rac / ENTREES / d.name
+    bp.rmtree_force(entree.parent)
+    entree.mkdir(parents=True, exist_ok=True)
     for source in (CONSIGNE, d / "diff.patch", d / "spec-et-fiches.md"):
         shutil.copyfile(source, entree / source.name)
     reglages, stdin = d / f"reglages-{h}.json", d / f"stdin-{h}.jsonl"
     flux, stderr = d / f"flux-{h}.jsonl", d / f"stderr-{h}.txt"
-    bp.ecrit_json(reglages, REGLAGES)
+    bp.ecrit_json(reglages, reglages_juge(zones, rac, clone))
     message = {"event": "user", "message": {"content": consigne(args, entree)}}
     stdin.write_bytes((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
     cmd = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--model", modele,
@@ -205,6 +324,11 @@ def joue(exe: str, outil: str, r: dict, modele: str, delai: int, quota_avant: di
     if avant != apres:
         incidents.append(f"écriture dans le clone : HEAD {avant[0][:12]} -> {apres[0][:12]}, "
                          f"status « {avant[1]} » -> « {apres[1]} »")
+    permis = [clone, entree] + ([brain() / conv] if conv else [])
+    acces = controle_outils(flux, [*zones, ("autre conversation", brain())], permis, clone)
+    if acces:
+        incidents.append("isolement du juge : " + ", ".join(acces[:5])
+                         + (f" et {len(acces) - 5} autre(s)" if len(acces) > 5 else ""))
     if cout is None:
         incidents.append(f"coût non mesuré (compté {COUT_INCONNU_USD:.0f} $)")
 
@@ -232,10 +356,25 @@ def contre_revues(plan_path, only=None, rejouer=False, modele=MODELE_DEFAUT, del
             print("--only : identifiants inconnus (id complet attendu, ex. P2/R0/usine-6-12/e1) :",
                   ", ".join(inconnus))
             return 64
+    if not modele.startswith("gemini-"):
+        print(f"--modele {modele} : modèle Gemini attendu, le garde-fou de quota ne lit que ce groupe.")
+        return 64
+    zones = zones_interdites(plan, rac)
+    if any(p == rac or p in rac.parents for nom, p in zones if nom != "racine"):
+        print("ARRÊT : BANC_P2_RACINE est dans un dépôt interdit au juge ; la placer ailleurs.")
+        return 64
     exe = exe_agy()
     if exe is None:
         print("ARRÊT : agy introuvable (PATH et %LOCALAPPDATA%/agy/bin). Repli manuel : commande `antigravity`.")
         return 3
+    with verrou(rac) as seul:
+        if not seul:
+            print("ARRÊT : une autre commande `contre-revues` tourne déjà sur cette racine.")
+            return 3
+        return joue_tout(plan, rac, exe, zones, only, rejouer, modele, delai)
+
+
+def joue_tout(plan, rac, exe, zones, only, rejouer, modele, delai) -> int:
     outil = "agy " + version_agy(exe)
     revues, manquants = bp.preparer_revues(plan, rac, only)
     if manquants:
@@ -260,7 +399,7 @@ def contre_revues(plan_path, only=None, rejouer=False, modele=MODELE_DEFAUT, del
         for p in deja:  # ne répond plus à cr-*.json ; son coût reste au cumul
             p.rename(p.with_name(f"ancien-{h}-{p.name}"))
         print(f"[{bp.maintenant()}] DÉBUT {r['id']}", flush=True)
-        res = joue(exe, outil, r, modele, delai, quota)
+        res = joue(exe, outil, r, modele, delai, quota, zones, rac)
         print(f"[{bp.maintenant()}] FIN {r['id']} coût={res['total_cost_usd']} durée={res['duree_s']} s "
               f"{'ÉCHEC ' + res['erreur'] if res['erreur'] else 'ok'}", flush=True)
         for i in res["incidents"]:
