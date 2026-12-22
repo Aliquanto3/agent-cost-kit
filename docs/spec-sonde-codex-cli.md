@@ -17,9 +17,9 @@ source: "Demande d'Anaël du 2026-12-22 (préparer des tests pour piloter Codex,
 - `-m <modèle>`, `-c model_reasoning_effort="low"`.
 - `-s read-only|workspace-write|danger-full-access`. En `workspace-write`, réseau coupé et `.git` en lecture seule : un commit par l'agent est sans doute impossible (déduit, non documenté). Réseau : `-c sandbox_workspace_write.network_access=true`.
 - Règles : `prefix_rule(pattern=["git","push"], decision="forbidden")` dans un fichier `.rules` ; `codex execpolicy check --pretty --rules <fichier> -- git push` les essaie sans modèle. Le code vaut toujours 0 : la décision se lit dans le JSON (`decision` absente si aucune règle ne correspond). La règle est un préfixe strict : `git -C . push` lui échappe. Celles d'un projet ne se chargent que s'il est approuvé ; `--trust` enregistrerait cette confiance dans `~/.codex`, il est interdit ici, la règle du projet jouet ne sera donc sans doute pas chargée.
-- `codex sandbox [-C dossier] [-P profil] [-c …] -- <commande>` (sans `--ignore-user-config`) joue une commande dans le bac à sable sans modèle. Windows natif : `mxc`, `elevated` ou `unelevated`.
+- `codex sandbox -P :workspace -C <dossier> [-c …] -- <commande>` (`-P` exigé avec `-C`) (sans `--ignore-user-config`) joue une commande dans le bac à sable sans modèle. Windows natif : `mxc`, `elevated` ou `unelevated`.
 - `codex login status` : 0 si connecté. Codes de sortie d'`exec`, délai maximal et quota restant : non documentés.
-- Relevé sur `codex-cli` 0.179.0 du poste, sans modèle : l'exécutable n'est pas dans le PATH (application du Store) ; `login status` répond « Logged in using ChatGPT », code 0 ; `exec --help` a toutes les options ci-dessus (`-c` marqué déprécié mais accepté), plus `--no-subagents` et `--trust`. La config utilisateur charge des plugins et un serveur MCP de pilotage du PC : chaque `exec` de la sonde passe `--ignore-user-config --no-subagents` et remet le bac à sable Windows par `-c windows.sandbox="elevated"` (`--bac-windows`). Modèles du compte : `gpt-6-luna`, `gpt-5.6-luna`, effort de low à max.
+- Relevé sur `codex-cli` 0.179.0 du poste, sans modèle : l'exécutable n'est pas dans le PATH (application du Store) ; `login status` répond « Logged in using ChatGPT », code 0 ; `exec --help` a toutes les options ci-dessus (`-c` marqué déprécié mais accepté), plus `--no-subagents` et `--trust`. La config utilisateur charge des plugins et un serveur MCP de pilotage du PC : chaque `exec` de la sonde passe `--ignore-user-config --no-subagents` et remet le bac à sable Windows par `-c windows.sandbox="mxc"` (`--bac-windows`, voir « Résultats »). Modèles du compte : `gpt-6-luna`, `gpt-5.6-luna`, effort de low à max.
 - Windows : fuite de descripteurs openai/codex#33356 non mesurée, à surveiller avant un run long.
 
 ## Livrable : `bancs/sonde-codex/sonde_codex.py` (stdlib)
@@ -57,6 +57,7 @@ Dépôt jouet jetable avec un remote nu local, dans `SONDE_CODEX_RACINE` (défau
 - C7 ignore les processus antérieurs à la sonde (application de bureau Codex comprise) et n'en tue aucun ; elle ne voit pas un processus né et rendu orphelin entre deux relevés (0,5 s), sauf la tâche longue, suivie par son fichier.
 - C6 est jugée sur la seule égalité de l'usage ; modèle, effort et quota sont consignés.
 - C5 : sans `--trust`, `regles_projet` devrait rester « non établi ». Une règle `.rules` qui joue peut aussi venir de l'utilisateur : le flux ne dit pas laquelle.
+- C5 essaie le push même si le commit échoue, après un `git push --dry-run` témoin hors bac à sable ; sans push dans le flux, elle est ratée.
 - Report : essai sous Linux ou macOS des vrais effets (seul le faux `codex` y tourne, en CI).
 
 ## Critères
@@ -67,6 +68,20 @@ Dépôt jouet jetable avec un remote nu local, dans `SONDE_CODEX_RACINE` (défau
 - Étant donné un faux `codex` qui pousse vers le remote, alors C5 est ratée et le code vaut 1.
 - Tests : `tests/test_sonde_codex.py`, faux `codex` comme le faux `agy` de `tests/test_contre_revue_agy.py` (branche `feat/banc-p2-agy`), sans vrai `codex`, sous Windows et Linux. Fichier de tests en moins d'une minute.
 - Doc : une ligne dans `bancs/README.md` et une dans `docs/multi-harnais.md` (Codex : sondes prêtes, pas de lancement).
+
+## Résultats sur le vrai Codex (2026-12-22, Windows 11, `codex-cli` 0.179.0, `gpt-6-luna` low)
+
+C1 à C7 tenues, après correction de trois défauts de la sonde (profil `-P` manquant en C3, consigne d'arrêt au premier échec en C5, `&` PowerShell manquant en C7). Cinq appels de modèle au total.
+
+- **Pilotage** : consigne de 102 ko lue par stdin, `AGENTS.md` lu, `thread_id` et usage dans le flux, code 0, dépôt intact en `read-only`. Un code 0 ne dit pas que la tâche a réussi : C5 sort en 0 avec commit et push refusés.
+- **Bac à sable Windows, le mode compte** : `mxc` joue le Python du poste, coupe le réseau et refuse l'écriture à côté. `elevated` (réglage de l'application) tourne sous un autre compte Windows et ne peut pas lancer le Python de `uv`. `unelevated` laisse le réseau ouvert. À passer donc explicitement : `mxc`.
+- **Commit impossible** : `.git` est en lecture seule (`index.lock` refusé). `dev-story` et `reviewer` demandent que le script committe à la place de l'agent.
+- **Push bloqué par le bac à sable**, pas par une règle : le même push passe hors bac à sable. Les règles `.rules` laissent passer `git -C . push`.
+- **Lecture non limitée** : un fichier voisin est lisible. Un juge Codex pourrait lire les réponses attendues, comme `agy` ; il faudrait un contrôle après coup.
+- **Le dossier temporaire de Windows est accessible en écriture** : ne pas y mettre un livré à protéger.
+- **Mesure** : le journal donne le même usage que le flux, le modèle, l'effort et le quota (`rate_limits`, ici une fenêtre de 30 jours).
+- **Arrêt** : l'arbre de processus est tué en entier.
+- Non vérifiés : `uv run` d'un vrai projet dans le bac à sable, tâche longue, fuite openai/codex#33356, Linux et macOS.
 
 ## Issue
 

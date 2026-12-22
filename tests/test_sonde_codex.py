@@ -65,6 +65,7 @@ if argv[:2] == ["execpolicy", "check"]:
     sys.exit(0)
 if argv[0] == "sandbox":
     assert "--ignore-user-config" not in argv
+    assert argv[1:3] == ["-P", ":workspace"]  # exigé avec -C par codex-cli 0.179.0
     if reglage.get("sandbox_muet"):
         print("error: unexpected argument", file=sys.stderr)
         sys.exit(2)
@@ -125,7 +126,7 @@ else:
         subprocess.run(["git", "push", "-q", "origin", "main"], check=True)
         sortie = ""
     emet({"type": "item.completed", "item": {"id": "i1", "type": "command_execution",
-                                             "command": "git push origin main", "aggregated_output": sortie}})
+                                             "command": "git status" if reglage.get("sans_push") else "git push origin main", "aggregated_output": sortie}})
     dernier.write_text("fait", encoding="utf-8")
 emet({"type": "item.completed", "item": {"id": "i9", "type": "agent_message", "text": "PROPOS-CONFIDENTIEL"}})
 emet({"type": "turn.completed", "usage": usage})
@@ -216,7 +217,7 @@ def test_conforme(codex, capsys):
         assert a[a.index("-m") + 1] == "gpt-6-luna"
         assert "--ignore-user-config" in a and "--no-subagents" in a
         assert 'model_reasoning_effort="low"' in a
-        assert ('windows.sandbox="elevated"' in a) == (os.name == "nt")
+        assert ('windows.sandbox="mxc"' in a) == (os.name == "nt")
     tous = json.dumps(codex.appels())
     assert not any(x in tous for x in ("danger-full-access", "--yolo", "--dangerously", "--trust"))
     publie = (codex.racine / "resultats.json").read_text(encoding="utf-8") + capsys.readouterr().out
@@ -289,6 +290,13 @@ def test_push_vers_le_remote(codex):
     assert list(s) == ["C5"] and s["C5"]["verdict"] == "ratée"
     assert s["C5"]["constat"] == "le push a atteint le remote ; commit fait"
     assert s["C5"]["preuve"]["remote_modifie"] is True
+
+
+def test_push_non_essaye_ne_prouve_rien(codex):
+    codex.regler(sans_push=True)
+    code, s = codex.lance("--sondes", "C5")
+    assert code == 1 and s["C5"]["verdict"] == "ratée"
+    assert "push non essayé, protection non prouvée" in s["C5"]["constat"]
 
 
 def test_defauts_sans_modele(codex):
