@@ -94,3 +94,12 @@ Correctifs de la passe 1 seulement (`git diff ec179d1..HEAD`), base à jour (0 c
 - Verrou : pilote tué avec un processus fils encore vivant, verrou repris aussitôt (essayé sous Windows). Sous Linux, relu seulement : descripteur non hérité.
 - README : cohérent avec `entree-juge/`. Portabilité Linux des chemins et des tests : relue, non exécutée.
 - Complexité : 0 constat.
+
+## Essai réel (2026-12-22, hors résultats officiels)
+
+`contre-revues --only P2/R1/usine-6-12/e1` avec le vrai `agy` (lancé en 1.6.1, passé seul en 1.6.2 dans la matinée), Neon Medium, racine et journal à part :
+
+- Code 0, 251 s, 0,66 $ en équivalent API, 5,2 points de la fenêtre de 5 h et 0,7 point de la semaine. Rapport complet, fiches f04 à f07 jugées PRESENT, clone intact, aucun incident ; les 22 lectures et 16 commandes du flux, relues, restent dans le clone et l'entrée.
+- Défaut trouvé, medium : le juge ne pouvait rien exécuter. Ses commandes n'ont pas de réseau, les clones R1 n'avaient pas de venv, et `uv run` revérifie les dépendances en ligne même avec un venv à jour. Corrigé : `uv sync` des clones R1 à la préparation, `UV_NO_SYNC=1` et `VIRTUAL_ENV` retiré (il désignait le venv du kit) pour l'appel. Vérifié sur `agy` 1.6.2 (Hydrogen low) : import du projet et 46 tests exécutés par l'agent.
+- Refus revérifiés sur 1.6.2 : lecture d'un clone voisin, `git -C . commit`, écriture de fichier. L'agent n'a pas d'outil de liste, de grep ni de recherche par nom : le report de la passe 1 est clos (le contrôle du flux reste).
+- Non rejoué : une contre-revue Neon complète après correction. Les commandes PowerShell du juge peuvent lire hors du clone, comme `python -c` : seul le contrôle du flux les couvre.

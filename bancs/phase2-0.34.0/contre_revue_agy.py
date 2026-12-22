@@ -292,6 +292,12 @@ def verrou(rac: Path):
 
 # ---------------------------------------------------------------- une contre-revue
 
+def env_juge() -> dict:
+    """Les commandes du juge n'ont pas de réseau (agy 1.6.2) : `uv run` doit prendre le venv du clone tel quel.
+    VIRTUAL_ENV, que `uv run` règle sur le venv du kit, désignerait un dépôt interdit."""
+    return {k: v for k, v in os.environ.items() if k.upper() != "VIRTUAL_ENV"} | {"UV_NO_SYNC": "1"}
+
+
 def joue(exe: str, outil: str, r: dict, modele: str, delai: int, quota_avant: dict, zones: list, rac: Path) -> dict:
     """Un appel `agy` sur une contre-revue préparée. Écrit cr-*.json, ou echec-*.json en cas d'échec."""
     d, clone, args = r["dossier"], r["clone"], r["args"]
@@ -310,10 +316,11 @@ def joue(exe: str, outil: str, r: dict, modele: str, delai: int, quota_avant: di
     cmd = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--model", modele,
            "--settings", str(reglages), "--print-timeout", f"{delai + 60}s",  # notre délai tombe le premier
            "--add-dir", str(entree)]
+    env = env_juge()
     avant = etat_clone(clone)
     t0 = time.monotonic()
     try:
-        code, expire = lr.lancer(cmd, clone, dict(os.environ), stdin, flux, stderr, delai)
+        code, expire = lr.lancer(cmd, clone, env, stdin, flux, stderr, delai)
     except OSError as ex:
         code, expire = 127, False
         stderr.write_text(str(ex), encoding="utf-8")

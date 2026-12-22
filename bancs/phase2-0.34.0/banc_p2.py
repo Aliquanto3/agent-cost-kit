@@ -426,7 +426,8 @@ def prep(plan_path=None, sync=True) -> int:
         if clone_pret(clone):
             print("clone déjà prêt :", r["clone"])
             continue
-        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, patch=ici / r["patch"], sync=False)
+        # venv aussi : les commandes du juge n'ont pas de réseau, R1 doit rester exécutable comme R0 et M1
+        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, patch=ici / r["patch"], sync=sync)
         echecs += not ok
         print("clone", r["clone"], "OK" if ok else "ÉCHEC " + msg[:200], flush=True)
     return 1 if echecs else 0

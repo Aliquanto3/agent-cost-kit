@@ -43,6 +43,7 @@ journal = etat / "appels.jsonl"
 n = len(journal.read_text(encoding="utf-8").splitlines()) if journal.exists() else 0
 with open(journal, "a", encoding="utf-8") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": stdin,
+                        "env": {k: os.environ.get(k) for k in ("VIRTUAL_ENV", "UV_NO_SYNC")},
                         "entree": sorted(os.listdir(sys.argv[sys.argv.index("--add-dir") + 1]))}) + "\n")
 modes = reglage.get("modes") or []
 mode = modes[n] if n < len(modes) else "ok"
@@ -145,7 +146,8 @@ def test_six_r1_dans_l_ordre_et_bilan(agy, capsys):
     assert len(agy["appels"]()) == 6
 
 
-def test_appel_consigne_et_reglages(agy):
+def test_appel_consigne_et_reglages(agy, monkeypatch):
+    monkeypatch.setenv("VIRTUAL_ENV", "venv-du-kit")
     cid = agy["r1"][0]
     assert lance(agy, "--only", cid) == 0
     (a,) = agy["appels"]()
@@ -153,6 +155,7 @@ def test_appel_consigne_et_reglages(agy):
     assert argv[:6] == ["--input-format", "stream-json", "--output-format", "stream-json", "--model",
                         "gemini-4-neon-medium"]
     assert argv[argv.index("--print-timeout") + 1] == "1860s"
+    assert a["env"] == {"VIRTUAL_ENV": None, "UV_NO_SYNC": "1"}
     assert "--mode" not in argv and "--dangerously-skip-permissions" not in argv
     assert not any("Lis la consigne" in x for x in argv)
     entree = Path(argv[argv.index("--add-dir") + 1])

@@ -191,6 +191,19 @@ def test_prep_clones_chaine_et_r1(banc):
     assert bp.prep(banc["plan_path"], sync=False) == 0  # reprise : clones déjà prêts gardés
 
 
+def test_prep_equipe_aussi_les_clones_r1(banc, monkeypatch):
+    """Le juge n'a pas de réseau : sans venv, un livré R1 ne serait pas exécutable, contrairement à R0 et M1."""
+    vus = {}
+
+    def faux(rac, depot, base, clone, patch=None, sync=True):
+        vus[clone.name] = sync
+        return True, "x"
+
+    monkeypatch.setattr(bp, "cree_clone", faux)
+    assert bp.prep(banc["plan_path"]) == 0
+    assert len(vus) == 18 and all(vus.values())
+
+
 def test_prep_sha_absent_de_github(banc, capsys):
     plan = banc["plan"]
     plan["stories"]["frugal-9-3"]["base"] = "0" * 40
