@@ -109,10 +109,10 @@ def modele_servi(dossier: Path, session: str, debut: datetime) -> str | None:
     return servi
 
 
-def modele_diverge(demande: str, servi: str | None) -> bool:
+def modele_diverge(demande: str, servi: str | None) -> bool | None:
     """Vrai si ``servi`` n'est pas le modèle demandé (``[1m]``, date, ``-0`` et ``-latest`` ignorés).
 
-    Un alias (``opus``) ne compare que la famille. Dans le doute, faux : modèle introuvable, alias sans famille
+    Un alias (``opus``) ne compare que la famille. ``None``, pas de décision : modèle introuvable, alias sans famille
     fixe (``default``, ``opusplan``) ou identifiant d'un autre fournisseur (``us.anthropic.claude-...``).
     """
     def nu(modele: str) -> str:
@@ -120,10 +120,10 @@ def modele_diverge(demande: str, servi: str | None) -> bool:
 
     voulu, obtenu = nu(demande), nu(servi or "")
     if not re.fullmatch(r"claude-[a-z0-9-]+", obtenu):
-        return False
+        return None
     if voulu and voulu == mc.famille(voulu):
         return mc.famille(obtenu) != voulu
-    return bool(re.fullmatch(r"claude-[a-z0-9-]+", voulu)) and voulu != obtenu
+    return voulu != obtenu if re.fullmatch(r"claude-[a-z0-9-]+", voulu) else None
 
 
 def racine_par_defaut() -> Path:
@@ -237,11 +237,12 @@ def principal(argv: list[str] | None = None) -> int:
         if diverge:
             divergences += 1
             alerte = f"modèle servi {servi} au lieu de {args.modele}"
-            if etat_lu == "CONTINUER":
-                alerte += (" ; nouvelle session au tour suivant" if divergences < MAX_DIVERGENCES
-                           else f" ; {divergences} tours de suite, arrêt du relanceur")
+            if etat_lu == "CONTINUER" and divergences >= MAX_DIVERGENCES:
+                alerte += f" ; {divergences} tours de suite, arrêt du relanceur"
+            elif etat_lu == "CONTINUER" and sessions < args.max_sessions and tours < args.max_tours:
+                alerte += " ; nouvelle session au tour suivant"
             print(f"Alerte : {alerte}.", flush=True)
-        elif servi:  # modèle introuvable : pas de décision, le compte reste tel quel
+        elif diverge is False:  # None (modèle introuvable ou non reconnu) : pas de décision, le compte reste tel quel
             divergences = 0
         ligne = {
             "debut": debut_local, "fin": datetime.now().astimezone().isoformat(timespec="seconds"),

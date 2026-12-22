@@ -11,7 +11,7 @@ source: "Audit Opus 5.6, points P0 et P1"
 2. Un changement de `message.model` dans un fil est signalé par les trois ; « refus » seulement avec `model_refusal_fallback`.
 3. `tarifs.json` : TTFT de Fable 5.2 à 3,89 s (valeur de Fable 5.1) ; aucun modèle Claude tarifé ne retombe sur une version plus ancienne dans `ttft_s` ni `parametres` (13 entrées de paramètres ajoutées, valeurs de leur génération).
 4. `couts()` : un changement de modèle (`_modele_nu`) n'est ni une expiration ni un gain ou une perte de l'autre TTL. Mêmes volumes écrits et lus, au prix de l'autre TTL ; A → B → A traité de même, sans chercher si l'ancien cache de A avait expiré. Coût réel inchangé.
-5. `relancer_run.py` : modèle servi différent de `--modele`, alerte et nouvelle session au tour suivant ; deux divergences de suite, arrêt (code 3). Un tour au modèle introuvable ne décide rien et ne remet pas le compte à zéro.
+5. `relancer_run.py` : modèle servi différent de `--modele`, alerte et nouvelle session au tour suivant ; deux divergences de suite, arrêt (code 3). Un tour au modèle introuvable ou non reconnu ne décide rien et ne remet pas le compte à zéro.
 6. Mod, niveau 0 : `⚠ bascule`, `⚠ tarif` ; ordre de coupe : `⏳`, `⚠`, `⏱`, 🧠, libellés.
 
 Acceptation : `tests/test_signalements_modele.py`, `tests/test_relancer_run.py`, `plugins/couts-session/tests/signalements.test.ts`. Sans cas détecté, sorties inchangées.
@@ -25,7 +25,7 @@ Acceptation : `tests/test_signalements_modele.py`, `tests/test_relancer_run.py`,
 - Mod : un modèle par tour (`usage.model`) ; comportement sur un tour qui change de modèle en cours de route non vérifié.
 - `bancs/cache_ttl.py` a sa propre lecture des pauses (« relu » ou « réécrit ») et compte encore un changement de modèle comme une réécriture : non corrigé, ses résultats publiés datent d'avant.
 - Compte à rebours du cache du mod (`surcoutCache`) : il prévoit une relance sur le même modèle, pas le coût d'un `/model`.
-- `relancer_run.py` : comportement sur une vraie bascule non observé (faux `claude` dans les tests).
+- `relancer_run.py` : comportement sur une vraie bascule non observé (faux `claude` dans les tests). Si Claude Code écrivait un jour un appel auxiliaire d'un autre modèle en fin de fil principal, il serait pris pour une divergence : à relire dans `relancer-run.jsonl` (`modele_servi`) au premier run réel.
 
 ## Revue
 
@@ -41,4 +41,15 @@ CI absente : branche non poussée, à la demande de l'orchestrateur. Base à jou
 - Nit, low (second avis 5) : CHANGELOG trop affirmatif sur la bascule. Corrigé.
 - Nit, low (reviewer) : noms de champs supposés. Corrigé : les deux écritures sont lues, champs absents tolérés, `model_fallback` (panne ou surcharge) jamais compté comme refus.
 - Pre-existing, low (reviewer) : `test_mutant_au_dela_du_timeout_test_tue_sans_orphelin` est instable sur ce poste Windows (deux échecs puis un succès sur la branche, un succès sur 450524e). Ni le test ni `mutation_story.py` ne sont touchés par la story ; cause non établie. Non corrigé.
+- Complexité : 0 constat.
+
+### Passe 2 (2026-12-22, SHA revu e0cde49, CI absente)
+
+CI absente : commits non poussés, à la demande de l'orchestrateur. Base à jour (0 commit de retard sur `origin/master`). Diff relu : `45e496d..e0cde49`.
+
+- Nit, low (second avis 1, annoncé medium) : appel auxiliaire d'un autre modèle en fin de fil principal, fausse divergence. Rejeté : aucun cas dans les transcriptions locales (6 sessions principales et 38 sous-agents, 764 appels, un seul modèle par fil). Échantillon petit ; ignorer un dernier appel isolé cacherait une vraie bascule de fin de tour. Reporté ci-dessus.
+- Nit, low (second avis 2) : un identifiant servi non reconnu remettait le compte des divergences à zéro. Corrigé : `modele_diverge` rend `None` (pas de décision), le compte ne change pas ; test ajouté.
+- Nit, low (second avis 3) : `--modele claude-sonnet-5` servi par `claude-sonnet-5-6`, divergence. Rejeté : deux modèles distincts, chacun avec son entrée de tarif ; l'alias `sonnet` ne compare que la famille.
+- Nit, low (second avis 4) : « nouvelle session au tour suivant » annoncée alors que `--max-sessions` ou `--max-tours` arrête le run. Corrigé : mention omise dans ce cas ; test complété.
+- Pre-existing, low (second avis 5) : mythos sans paramètres d'impact. Hors périmètre, non corrigé.
 - Complexité : 0 constat.

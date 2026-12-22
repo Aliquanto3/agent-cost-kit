@@ -367,11 +367,21 @@ def test_modele_introuvable_ne_decide_rien(banc, capsys):
     assert "2 tours de suite servis" not in banc.lignes()[1]["raison"]
 
 
+def test_modele_non_reconnu_ne_remet_pas_le_compte_a_zero(banc):
+    diverge = continuer(60_000) | {"modele": REPLI}
+    inconnu = continuer(60_000) | {"modele": "us.anthropic.claude-opus-5-6-v1:0"}
+    assert banc.lancer([diverge, inconnu, diverge, FINI]) == 3
+    assert len(banc.appels()) == 3
+    assert "alerte" not in banc.lignes()[1]
+
+
 @pytest.mark.parametrize("option, limite", [("--max-sessions", "1"), ("--max-tours", "1")])
 def test_divergence_respecte_les_plafonds(banc, capsys, option, limite):
     assert banc.lancer([continuer(60_000) | {"modele": REPLI}] * 3, option, limite) == 3
     assert len(banc.appels()) == 1
-    assert f"{option} atteint (1)" in capsys.readouterr().out
+    sortie = capsys.readouterr().out
+    assert f"{option} atteint (1)" in sortie
+    assert "Alerte : " in sortie and "nouvelle session" not in sortie
 
 
 def test_divergence_au_dernier_tour_garde_l_etat_final(banc, capsys):
@@ -405,11 +415,11 @@ def test_dernier_modele_du_tour_l_emporte(banc):
         ("opus", "claude-opus-4-8", False),
         ("Opus[1m]", "claude-opus-5-6", False),
         ("opus", "claude-sonnet-5-6", True),
-        ("default", "claude-sonnet-5-6", False),
-        ("opusplan", "claude-sonnet-5-6", False),
-        ("us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-5", False),
-        ("claude-opus-5-6", None, False),
-        ("claude-opus-5-6", "<synthetic>", False),
+        ("default", "claude-sonnet-5-6", None),
+        ("opusplan", "claude-sonnet-5-6", None),
+        ("us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-5", None),
+        ("claude-opus-5-6", None, None),
+        ("claude-opus-5-6", "<synthetic>", None),
     ],
 )
 def test_modele_diverge(demande, servi, attendu):
