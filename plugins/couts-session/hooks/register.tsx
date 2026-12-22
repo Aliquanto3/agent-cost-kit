@@ -1,7 +1,7 @@
 import type { EngineInterface, Register, Timer, TurnUsage } from 'claude-code'
 
 import type { Compteurs, Cumul, Niveau } from '../types'
-import { additionner, compteCache, VIDE } from './calcul'
+import { additionner, compteCache, enchainer, VIDE } from './calcul'
 import type { CacheEtat, Ttl } from './calcul'
 import { analyser, fusionner, idSousAgent, nombre, nomDossierProjet, retrancher, ttlCache } from './historique'
 import type { Historique, ParModele } from './historique'
@@ -132,7 +132,8 @@ async function lireHistorique(
     }
   }
   const principal = await lire(`${dossier}/${id}.jsonl`)
-  if (principal !== undefined) h.modeles = analyser(principal, fenetre, vus, true)
+  const fils: NonNullable<Historique['fils']> = (h.fils = {})
+  if (principal !== undefined) h.modeles = analyser(principal, fenetre, vus, true, (fils[''] = []))
   if (Object.keys(h.modeles).length > 0) lues.add('')
 
   const sous = `${dossier}/${id}/subagents`
@@ -142,7 +143,7 @@ async function lireHistorique(
     if (!agentId || enTour.has(agentId)) continue
     const texte = await lire(`${sous}/${f.name}`)
     if (texte === undefined) continue
-    const modeles: ParModele = analyser(texte, fenetre, vus)
+    const modeles: ParModele = analyser(texte, fenetre, vus, false, (fils[agentId] = []))
     if (Object.keys(modeles).length === 0) continue
     let meta: { agentType?: unknown; description?: unknown } = {}
     try {
@@ -484,6 +485,12 @@ export const register: Register = on => {
           }
         }
         cumul = ajouter(cumul && cumul.sessionId === courant.sessionId ? cumul : courant, usage, agentId, agent)
+        // Modèle du fil, pour signaler un changement ; une horloge en échec ne perd que ce signalement.
+        await sansEchec($, async () => {
+          if (!usage.model || usage.model === '<synthetic>') return
+          const instant = await $.clock.now()
+          if (cumul) cumul = { ...cumul, fils: { ...cumul.fils, [boucle]: enchainer([...(cumul.fils?.[boucle] ?? []), { modele: usage.model, instant }]) } }
+        })
         await persister($)
         if (agentId) retirer([agentId]) // arrête le minuteur s'il ne reste rien
         await $.ui.invalidate('ui.render')

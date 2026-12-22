@@ -1,5 +1,5 @@
-import type { Compteurs, Cumul } from '../types'
-import { additionner, VIDE } from './calcul'
+import type { Compteurs, Cumul, Segment } from '../types'
+import { additionner, enchainer, VIDE } from './calcul'
 
 /** Fenêtre de temps (ms depuis l'époque) des réponses à compter, bornes comprises. */
 export type Fenetre = { debut: number; fin: number }
@@ -17,6 +17,8 @@ export type Historique = {
   agents: Record<string, AgentRepris>
   partielle: boolean
   jusqua: number
+  /** Modèles successifs par fil (`''` : session principale, sinon l'id du sous-agent). */
+  fils?: Record<string, Segment[]>
 }
 
 type Usage = Record<string, unknown>
@@ -29,8 +31,14 @@ export const nombre = (x: unknown) => (typeof x === 'number' && Number.isFinite(
  * l'ancienne). Ignorés : lignes non JSON, sans id, hors assistant, modèle `<synthetic>`, hors
  * fenêtre, et `isSidechain: true` si `sansSidechain` (fichier de la session principale).
  */
-export function analyser(texte: string, fenetre: Fenetre, vus: Set<string>, sansSidechain = false): ParModele {
-  const appels = new Map<string, { modele: string; usage: Usage }>()
+export function analyser(
+  texte: string,
+  fenetre: Fenetre,
+  vus: Set<string>,
+  sansSidechain = false,
+  suite?: Segment[],
+): ParModele {
+  const appels = new Map<string, { modele: string; usage: Usage; instant: number }>()
   for (const ligne of texte.split('\n')) {
     if (!ligne.trim()) continue
     let entree: any
@@ -49,8 +57,10 @@ export function analyser(texte: string, fenetre: Fenetre, vus: Set<string>, sans
     if (vus.has(message.id)) continue
     const usage: Usage = message.usage ?? {}
     const avant = appels.get(message.id)
-    if (!avant || nombre(usage.output_tokens) >= nombre(avant.usage.output_tokens)) appels.set(message.id, { modele, usage })
+    if (!avant || nombre(usage.output_tokens) >= nombre(avant.usage.output_tokens)) appels.set(message.id, { modele, usage, instant: avant?.instant ?? instant })
   }
+  // `suite` reçoit les modèles successifs de cette transcription.
+  suite?.push(...enchainer([...appels.values()].map(a => ({ modele: a.modele, instant: a.instant }))))
   const modeles: ParModele = {}
   for (const [id, { modele, usage }] of appels) {
     vus.add(id)
@@ -110,6 +120,12 @@ export function retrancher(h: Historique, modele: string, tour: Compteurs, agent
   h.tours = Math.max(0, h.tours - 1)
 }
 
+function fusionnerFils(a: Cumul['fils'], b: Cumul['fils']): Record<string, Segment[]> {
+  const fils = { ...a }
+  for (const [fil, suite] of Object.entries(b ?? {})) fils[fil] = enchainer([...(fils[fil] ?? []), ...suite])
+  return fils
+}
+
 /**
  * Ajoute l'historique au cumul (qui a pu recevoir des `turn.complete` pendant la lecture) et pose la
  * marque `reprise`. Un sous-agent déjà connu du cumul voit ses tokens additionnés, pas écrasés.
@@ -125,6 +141,7 @@ export function fusionner(c: Cumul, h: Historique): Cumul {
     tours: c.tours + h.tours,
     modeles: sommer(c.modeles, h.modeles),
     agents,
+    fils: fusionnerFils(h.fils, c.fils),
     reprise: { jusqua: h.jusqua, ...(h.partielle ? { partielle: true } : {}) },
   }
 }

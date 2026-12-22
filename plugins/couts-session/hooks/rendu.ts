@@ -1,5 +1,5 @@
 import type { Cumul, Limite, Niveau } from '../types'
-import { bilan, carbone, compteCache, cout, dollars, impact, METHODE, minutesCache, nomCourt, SEUIL_CACHE_MS, surcoutCache, tokens, VIDE } from './calcul'
+import { bilan, carbone, changements, compteCache, cout, dollars, impact, METHODE, minutesCache, nomCourt, SEUIL_CACHE_MS, surcoutCache, tokens, totalTokens, versionAnterieure, VIDE } from './calcul'
 import type { CacheEtat } from './calcul'
 import { TARIFS } from './tarifs'
 
@@ -341,6 +341,21 @@ export function contexte(c: Contexte | undefined, largeur: number): string[] {
   return [tete, ...rangs].map(l => couper(l, largeur))
 }
 
+/** Lignes discrètes des niveaux 1 et 2 : tarif d'une version plus ancienne, changements de modèle. Vide le plus souvent. */
+export function signalements(cumul: Cumul | null, maintenant: number, decalage: Decalage): string[] {
+  const lignes = Object.entries(cumul?.modeles ?? {}).flatMap(([modele, c]) => {
+    const cle = totalTokens(c) > 0 ? versionAnterieure(modele) : undefined
+    return cle ? [`⚠ ${nomCourt(modele)} au tarif de ${nomCourt(cle)}, version plus ancienne (tarifs.json à compléter)`] : []
+  })
+  const suite = changements(cumul?.fils)
+  const dernier = suite[suite.length - 1]
+  if (dernier) {
+    const nombre = suite.length > 1 ? `${suite.length} changements de modèle, dernier` : 'Changement de modèle'
+    lignes.push(`${nombre} : ${nomCourt(dernier.de)} → ${nomCourt(dernier.vers)} (${remise(dernier.instant, maintenant, decalage)})`)
+  }
+  return lignes
+}
+
 /** Les lignes de texte sous la ligne de tête, selon le niveau. */
 export function corps(entree: Entree): string[] {
   const { cumul, niveau, largeur, lignesMax } = entree
@@ -351,6 +366,7 @@ export function corps(entree: Entree): string[] {
   const q = quotas(entree.limites ?? [], entree.instant ?? 0, entree.decalage ?? decalagePoste)
   const ligneQuotas = q.length > 0 ? [couper(`Quotas (officiels) : ${q.join(' · ')}`, largeur)] : []
   const ligneDuCache = ligneCache(entree.cache, entree.instant ?? 0, entree.tokensContexte).map(l => couper(l, largeur))
-  const place = lignesMax - 1 - modeles.length - ligneDuCache.length - ligneQuotas.length - basDePage.length - ctx.length
-  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...ligneDuCache, ...ligneQuotas, ...basDePage, ...ctx]
+  const alertes = signalements(cumul, entree.instant ?? 0, entree.decalage ?? decalagePoste).map(l => couper(l, largeur))
+  const place = lignesMax - 1 - modeles.length - alertes.length - ligneDuCache.length - ligneQuotas.length - basDePage.length - ctx.length
+  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...alertes, ...ligneDuCache, ...ligneQuotas, ...basDePage, ...ctx]
 }

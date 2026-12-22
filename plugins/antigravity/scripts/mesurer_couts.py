@@ -489,6 +489,111 @@ def hors_liste(modeles) -> list[str]:
     )
 
 
+def version_anterieure(modele: str) -> str | None:
+    """Clé de tarif d'une version plus ancienne appliquée à ``modele`` (claude-opus-5 pour claude-opus-5-7), sinon ``None``.
+
+    Seul un numéro de version après la clé compte (``-`` puis 1 ou 2 chiffres) : ni date, ni ``[1m]``.
+    """
+    candidats = [cle for cle in PRIX_MODELES if prefixe(modele, cle)]
+    if not candidats:
+        return None
+    cle = max(candidats, key=len)
+    return cle if re.match(r"-\d{1,2}(?!\d)", modele[len(cle) :]) else None
+
+
+def avertissement_version(modele: str, cle: str) -> str:
+    return (
+        f"Attention : {modele} est chiffré au tarif de {cle}, une version plus ancienne ; "
+        "complétez plugins/couts-session/donnees/tarifs.json."
+    )
+
+
+def tarifs_anciens(modeles) -> list[tuple[str, str]]:
+    """(modèle, clé) des identifiants chiffrés au tarif d'une version plus ancienne."""
+    return sorted((m, cle) for m in set(modeles) if (cle := version_anterieure(m)))
+
+
+def _evenements_fil(chemin: Path) -> tuple[list[dict], set[str]]:
+    """Événements ``model_refusal_fallback`` d'une transcription et message.id de ses lignes ``isSidechain``."""
+    refus: list[dict] = []
+    annexes: set[str] = set()
+    for ligne in chemin.read_text(encoding="utf-8").splitlines():
+        try:
+            entree = json.loads(ligne)
+        except ValueError:
+            continue
+        if entree.get("type") == "system" and entree.get("subtype") == "model_refusal_fallback" and entree.get("timestamp"):
+            refus.append(entree)
+        if entree.get("isSidechain") is True and (entree.get("message") or {}).get("id"):
+            annexes.add(entree["message"]["id"])
+    return refus, annexes
+
+
+def _modele_nu(modele) -> str:
+    return re.sub(r"-\d{8}$", "", re.sub(r"\[.*\]$", "", str(modele or "")))
+
+
+def changements_modele(chemin: Path, liste: list[dict], *, principal: bool, comptes: set[str] | None = None) -> list[dict]:
+    """Changements de ``message.model`` entre deux appels consécutifs d'un fil (une transcription).
+
+    ``liste`` : les appels de ``appels(chemin)``. ``principal`` : session principale, ses lignes ``isSidechain``
+    ne sont pas du même fil. ``comptes`` : les message.id comptés ici (les autres, recopiés d'une autre
+    session, servent de précédent mais ne sont ni signalés ni comptés). ``appels`` : nombre d'appels consécutifs
+    sur le nouveau modèle. ``cause`` : « refus » si un événement ``model_refusal_fallback`` est à cet endroit
+    (entre les deux appels, ou écrit plus loin dans la même série en nommant les deux modèles), sinon ``None``.
+    """
+    if len({a["modele"] for a in liste}) < 2:
+        return []
+    refus, annexes = _evenements_fil(chemin)
+    fil = sorted((a for a in liste if not (principal and a["id"] in annexes)), key=lambda a: instant(a["ts"]))
+    debuts = [i for i in range(1, len(fil)) if fil[i]["modele"] != fil[i - 1]["modele"]]
+    resultat = []
+    for rang, i in enumerate(debuts):
+        fin = debuts[rang + 1] if rang + 1 < len(debuts) else len(fil)
+        premier = fil[i]
+        if comptes is not None and premier["id"] not in comptes:
+            continue
+        de, vers = fil[i - 1]["modele"], premier["modele"]
+        avant, debut = instant(fil[i - 1]["ts"]), instant(premier["ts"])
+        apres = instant(fil[fin]["ts"]) if fin < len(fil) else None
+        cause = None
+        for evenement in refus:
+            t = instant(evenement["timestamp"])
+            origine, repli = _modele_nu(evenement.get("originalModel")), _modele_nu(evenement.get("fallbackModel"))
+            entre = avant <= t <= debut and repli in ("", _modele_nu(vers))
+            ensuite = (debut < t and (apres is None or t < apres)
+                       and origine == _modele_nu(de) and repli == _modele_nu(vers))
+            if entre or ensuite:
+                cause = "refus"
+                break
+        resultat.append(
+            {
+                "id": premier["id"],
+                "de": de,
+                "vers": vers,
+                "heure": premier["ts"],
+                "appels": sum(1 for a in fil[i:fin] if comptes is None or a["id"] in comptes),
+                "cause": cause,
+            }
+        )
+    return resultat
+
+
+def section_changements(changements: list[dict]) -> list[str]:
+    if not changements:
+        return []
+    sortie = ["", "## Changements de modèle dans un fil", ""]
+    for c in changements:
+        heure = instant(c["heure"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        cause = " Cause : refus (`model_refusal_fallback`)." if c["cause"] == "refus" else ""
+        sortie.append(
+            f"- `{c['session']}` {c['agent']} : changement de modèle `{c['de']}` → `{c['vers']}`, {heure}, "
+            f"{c['appels']} appel{'s' if c['appels'] > 1 else ''} sur `{c['vers']}`.{cause}"
+        )
+    sortie += ["", "Un changement peut être volontaire (`/model`) ; un refus n'est indiqué que si la transcription le dit."]
+    return sortie
+
+
 def tarif_appel(appel: dict, *, strict_prix: bool = True) -> dict | None:
     """Prix effectifs d'un appel en $/Mtok : entrée, sortie, lecture, écriture 5 min et 1 h.
 
@@ -2253,6 +2358,8 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     par_modele: dict = defaultdict(lambda: {g: {"min": 0.0, "max": 0.0} for g in GRANDEURS})
     identifiants: set[str] = set()
     retenus = []
+    transcriptions: set[Path] = set()  # fils Claude Code : seuls suivis pour les changements de modèle
+    changements: list[dict] = []
     if dossier.is_dir():
         for session, ident, chemin, meta in agents_du_projet(dossier, options.session):
             if motif and not motif.search(str(meta.get("description", ""))):
@@ -2260,6 +2367,7 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
             liste = appels(chemin)
             if liste:
                 retenus.append((session, ident, chemin, meta, liste))
+                transcriptions.add(chemin)
     if options.vibe is not None:
         for session, ident, chemin, meta, liste in agents_vibe(options.vibe, options.session):
             if motif and not motif.search(str(meta.get("description", ""))):
@@ -2334,6 +2442,11 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
                 non_chiffres_total[k] += nc[k]
             non_chiffres_total["modeles"].update(nc["modeles"])
         appels_comptes.extend(liste)
+        if chemin in transcriptions:
+            changements += [
+                {"session": session[:8], "agent": ident[-8:], **{k: v for k, v in x.items() if k != "id"}}
+                for x in changements_modele(chemin, tous, principal=ident == "MAIN", comptes={a["id"] for a in liste})
+            ]
         identifiants |= {a["modele"] for a in liste}
         est_main = ident == "MAIN"
         for fam in {a["fam"] for a in liste}:
@@ -2426,11 +2539,17 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
             l for l, s in zip(lignes_arbres, arbres_stats)
             if (not options.du or s["date"] >= options.du) and (not options.au or s["date"] <= options.au)
         ]
+    changements.sort(key=lambda c: instant(c["heure"]))
+    anciens = tarifs_anciens(a["modele"] for a in appels_comptes if a.get("source") != "vibe-alias-inconnu")
+    for modele, cle in anciens:
+        print(avertissement_version(modele, cle), file=sys.stderr)
     comparaison = None
     if options.comparer:
         comparaison = comparer_periodes(arbres_stats, *options.comparer)
         if avertissements:
             comparaison["avertissements"] = avertissements
+        if changements:
+            comparaison["changements_modele"] = changements
         (options.out / "comparaison.json").write_text(
             json.dumps(comparaison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
@@ -2444,7 +2563,7 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
     tokens_total = sum(a["entree"] + a["ecrit_5m"] + a["ecrit_1h"] + a["lu"] + a["sortie"] for a in appels_comptes)
     resume(options.out, options.projet, lignes_retenues, lignes_arbres, par_modele, options.mix, hors_liste(identifiants), doublons,
            bool(options.session or options.filtre or options.agent), options.methode, non_estimes=non_estimes, non_chiffres=non_chiffres,
-           tokens_total=tokens_total, agent=options.agent, comparaison=comparaison)
+           tokens_total=tokens_total, agent=options.agent, comparaison=comparaison, changements=changements, anciens=anciens)
     # Tableau par agent sur la sortie standard.
     print(f"{'session':8} {'agent':8} {'modèle':7} {'appels':>6} {'min':>6} {'1er ctx':>8} {'pic':>7} {'exp':>3} {'coût $':>8} {'gCO2e':>11}  description")
     for l in lignes_retenues:
@@ -2492,6 +2611,7 @@ def resume(
     dossier: Path, projet: Path, lignes: list[dict], arbres: list[dict], par_modele: dict, mix: str, replis: list[str] | None = None, doublons: int = 0,
     partiel: bool = False, methode: str = METHODE_DEFAUT, *, non_estimes: dict | None = None, non_chiffres: dict | None = None,
     tokens_total: int = 0, agent: str | None = None, comparaison: dict | None = None,
+    changements: list[dict] | None = None, anciens: list[tuple[str, str]] | None = None,
 ) -> None:
     sous = [l for l in lignes if l["type"] != "MAIN"]
     main_ = [l for l in lignes if l["type"] == "MAIN"]
@@ -2557,6 +2677,7 @@ def resume(
             s = [l for l in sous if l["jour"] == jour]
             sortie.append(f"| {jour} | {len(s)} | {mediane([l['premier_ctx'] for l in s]) / 1000:.1f} k | {mediane([l['pic_ctx'] for l in s]) / 1000:.0f} k |")
     sortie += section_derapage(sous)
+    sortie += section_changements(changements or [])
     sortie += ["", f"## Impact environnemental ({NOM_METHODE[methode]})", ""]
     if methode == "impactia":
         sortie.append(
@@ -2610,6 +2731,7 @@ def resume(
             "- Modèles absents de la table du script, estimés avec les paramètres de leur famille : "
             + ", ".join(f"`{m}`" for m in replis) + "."
         )
+    sortie += [f"- {avertissement_version(f'`{m}`', f'`{cle}`')}" for m, cle in anciens or []]
     if non_chiffres and non_chiffres.get("tokens"):
         part_nc = f" ({non_chiffres['tokens'] / tokens_total:.1%} des tokens)" if tokens_total else ""
         sortie.append(

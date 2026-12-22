@@ -129,6 +129,12 @@ uv run --no-project python scripts/cout_par_pr.py mesures-couts/ --hors-ligne pr
 
 Limites : une branche réutilisée par plusieurs PR est rattachée à la plus récente créée au plus tard le jour du premier appel de l'agent, ou à la plus ancienne si le travail précède toutes les PR ; la comparaison se fait au jour près. Le coût d'une PR est celui des sous-agents rattachés à sa branche, jamais celui d'une session principale.
 
+## Tarif d'une version plus ancienne, changement de modèle
+
+Un modèle absent de `tarifs.json` prend le tarif du plus long préfixe. Quand ce qui suit la clé est un numéro de version (`claude-opus-5` + `-7` ; une date `-20261001` ou `[1m]` ne compte pas), une mise en garde de `resume.md`, aussi écrite sur stderr, nomme le modèle, la clé et le fichier à compléter. Le montant ne change pas.
+
+Quand `message.model` change entre deux appels consécutifs d'un même fil (session principale ou un sous-agent, appels dédoublonnés, `<synthetic>` ignoré), `resume.md` ajoute une section « Changements de modèle dans un fil » : modèles, heure (UTC), nombre d'appels consécutifs sur le nouveau. Avec `--comparer`, `comparaison.json` gagne la clé `changements_modele`. La section et la clé n'existent que s'il y a un changement. Il peut être volontaire (`/model`) : « refus » n'est indiqué que si la transcription porte à cet endroit un événement système `model_refusal_fallback`. Claude Code seulement ; `--appels` ne fait aucun des deux signalements.
+
 ## Alerte de dérapage
 
 `resume.md` liste, dans une section « Alerte de dérapage », les agents `dev-story` et `reviewer` dont le nombre d'appels dépasse 2 x la médiane des agents du même type dans le projet mesuré, avec leur coût. C'est une alerte, jamais une coupure : sur 2 109 sous-agents, couper un `dev-story` à 2 x la médiane de son dépôt économiserait 6,7 % mais interromprait 9,7 % des agents, qu'il faudrait reprendre ([veille-agents-code](https://github.com/Aliquanto3/veille-agents-code), tests-pratiques/T1). La section n'apparaît que s'il y a au moins un dépassement. Chaque sous-agent compte pour lui seul : les appels d'un sous-agent imbriqué ne s'ajoutent pas à ceux de son parent (`dev-story` et `reviewer` n'en lancent pas).

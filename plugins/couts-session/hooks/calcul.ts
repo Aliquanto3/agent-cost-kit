@@ -1,4 +1,4 @@
-import type { Compteurs } from '../types'
+import type { Compteurs, Segment } from '../types'
 import { TARIFS } from './tarifs'
 
 const PRIX = TARIFS.prix
@@ -52,6 +52,34 @@ export function tarif(modele: string): Tarif | undefined {
   const nom = famille(modele)
   const familles: Record<string, Tarif> = PRIX.familles
   return nom ? familles[nom] : undefined
+}
+
+/**
+ * Clé de tarif d'une version plus ancienne appliquée à `modele` (claude-opus-5 pour claude-opus-5-7), comme
+ * `version_anterieure` de mesurer_couts.py : un numéro de version après la clé, ni date ni `[1m]`.
+ */
+export function versionAnterieure(modele: string): string | undefined {
+  const candidats = Object.keys(PRIX.modeles).filter(cle => prefixe(modele, cle))
+  if (candidats.length === 0) return undefined
+  const cle = candidats.reduce((a, b) => (b.length > a.length ? b : a))
+  return /^-\d{1,2}(?!\d)/.test(modele.slice(cle.length)) ? cle : undefined
+}
+
+/** Les modèles successifs d'un fil : triés par heure, une entrée par série (`[1m]` et date ignorés). */
+export function enchainer(segments: readonly Segment[]): Segment[] {
+  const suite: Segment[] = []
+  for (const s of [...segments].sort((a, b) => a.instant - b.instant)) {
+    const avant = suite[suite.length - 1]
+    if (!avant || nomCourt(avant.modele) !== nomCourt(s.modele)) suite.push(s)
+  }
+  return suite
+}
+
+/** Les changements de modèle de tous les fils, par heure. Deux fils sur deux modèles n'en font aucun. */
+export function changements(fils: Record<string, Segment[]> | undefined): { de: string; vers: string; instant: number }[] {
+  return Object.values(fils ?? {})
+    .flatMap(suite => suite.slice(1).map((s, i) => ({ de: suite[i]!.modele, vers: s.modele, instant: s.instant })))
+    .sort((a, b) => a.instant - b.instant)
 }
 
 /**

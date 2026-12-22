@@ -347,3 +347,19 @@ describe('bande', () => {
     expect(await texte(ui)).toEqual(['sondage'])
   })
 })
+
+describe('changement de modèle en direct', () => {
+  test('par fil : la session principale qui change est notée, un sous-agent sur un autre modèle non', async ($, on) => {
+    const store: Record<string, unknown> = {}
+    const m = monde(on, store)
+    await $.agent.spawn(lancement('Story', 'dev-story'))
+    await $.turn.complete(tour('claude-opus-5-6', 10))
+    await $.turn.complete(tour('claude-sonnet-5-5', 10, 'A1'))
+    m.now += 60_000
+    await $.turn.complete(tour('claude-opus-5-5', 10))
+    expect((store['session:S1'] as Cumul).fils).toEqual({
+      '': [{ modele: 'claude-opus-5-6', instant: m.now - 60_000 }, { modele: 'claude-opus-5-5', instant: m.now }],
+      A1: [{ modele: 'claude-sonnet-5-5', instant: m.now - 60_000 }],
+    })
+  })
+})
