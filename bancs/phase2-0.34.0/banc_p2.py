@@ -18,6 +18,8 @@ Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>
                                   --rejouer. Sans quota.json lisible, arrêt, sauf --sans-quota
   statut [plans/P2.json]          état des essais
   antigravity [plans/P2.json]     diffs, spec et fiches, et prompts des 18 contre-revues à coller
+  contre-revues plans/P2.json [--only ID,..] [--rejouer] [--modele M] [--delai SECONDES]
+                                  joue ces 18 contre-revues par `agy`, sans interaction
   bilan [plans/P2.json]           bilan.csv : coût, oracles, incidents par essai (dépouillement)
 
 Racine de travail : `BANC_P2_RACINE`, défaut `../_hors-depot/banc-0.34.0-p2` relatif au dépôt.
@@ -250,6 +252,15 @@ def pool_non_pagine_go() -> float | None:
         return None
 
 
+def module_agy():
+    """contre_revue_agy, qui réutilise ce module même quand il est lancé en script (`__main__`)."""
+    sys.modules.setdefault("banc_p2", sys.modules[__name__])
+    if str(ICI) not in sys.path:
+        sys.path.insert(0, str(ICI))
+    import contre_revue_agy
+    return contre_revue_agy
+
+
 def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool = True) -> list[str]:
     manque = []
     for outil in OUTILS:
@@ -274,6 +285,7 @@ def verifier_poste(rac: Path, pool_go: float | None = None, mesurer_pool: bool =
     print(f"plugin agent-cost-kit (portée user) : {v or 'absent'}")
     if v is None or version_tuple(v) < VERSION_KIT_MIN:
         manque.append("plugin agent-cost-kit >= 0.40.0 absent (claude plugin install agent-cost-kit@agent-cost-kit)")
+    print(module_agy().avis_poste())
     mods = modeles_vibe()
     alias, nom, effort = VIBE_DEV
     if not any(m.get("alias") == alias and m.get("name") == nom and m.get("thinking") == effort for m in mods):
@@ -345,6 +357,11 @@ def clone_pret(clone: Path) -> bool:
     return head == m.read_text(encoding="utf-8").strip() and not git(["status", "--porcelain"], clone)[1].strip()
 
 
+def venv_pret(clone: Path) -> bool:
+    """Le clone a un venv garni (un venv vide, créé par un `uv run` sans réseau, ne compte pas)."""
+    return any(any(clone.glob(f".venv/{m}/site-packages/*.dist-info")) for m in ("Lib", "lib/*"))
+
+
 def cree_clone(rac: Path, depot: str, base: str, clone: Path, patch: Path | None = None, sync=True):
     """Clone jetable sans remote : `main` locale à la base, branche `story` (protocole 0.33.0)."""
     rmtree_force(clone)
@@ -411,10 +428,11 @@ def prep(plan_path=None, sync=True) -> int:
     for r in plan["r1"]:
         s = plan["stories"][r["story"]]
         clone = rac / "clones" / r["clone"]
-        if clone_pret(clone):
+        if clone_pret(clone) and (not sync or venv_pret(clone)):
             print("clone déjà prêt :", r["clone"])
             continue
-        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, patch=ici / r["patch"], sync=False)
+        # venv aussi : les commandes du juge n'ont pas de réseau, R1 doit rester exécutable comme R0 et M1
+        ok, msg = cree_clone(rac, s["depot"], s["base"], clone, patch=ici / r["patch"], sync=sync)
         echecs += not ok
         print("clone", r["clone"], "OK" if ok else "ÉCHEC " + msg[:200], flush=True)
     return 1 if echecs else 0
@@ -892,13 +910,13 @@ def spec_et_fiches(spec: str, sid: str) -> str:
             "`fXX | ABSENT | fichier:ligne | preuve`. Ne juge que le code, pas la spec.\n\n" + "\n".join(lignes) + "\n")
 
 
-def antigravity(plan_path=None, par_session=9) -> list[Path]:
-    """Diff, spec et fiches de chaque livré, puis prompts de contre-revue à coller dans Antigravity."""
-    plan, _ = charge_plan(plan_path)
-    rac = racine()
+def preparer_revues(plan: dict, rac: Path, only: list[str] | None = None) -> tuple[list[dict], list[str]]:
+    """Diff, spec et fiches de chaque livré, dans l'ordre des contre-revues. Rend (préparées, manquants)."""
     tous = {x["id"]: x for x in plan["essais"] + plan["r1"]}
-    args_list, manquants = [], []
+    revues, manquants = [], []
     for cid in plan["contre_revues"]:
+        if only and cid not in only:
+            continue
         x = tous[cid]
         s = plan["stories"][x["story"]]
         clone = rac / "clones" / x["clone"]
@@ -915,10 +933,21 @@ def antigravity(plan_path=None, par_session=9) -> list[Path]:
         spec = (rac / "specs" / f"{x['story']}.md").read_text(encoding="utf-8")
         (d / "spec-et-fiches.md").write_text(spec_et_fiches(spec, x["story"]), encoding="utf-8")
         (d / "out").mkdir(exist_ok=True)
-        args_list.append({"story": x["story"], "worktree": chemin_posix(clone), "base": s["base"],
-                          "diff_file": chemin_posix(d / "diff.patch"), "spec_file": chemin_posix(d / "spec-et-fiches.md"),
-                          "out": chemin_posix(d / "out"), "etiquette": "p2-" + cid.split("/")[1].lower(),
-                          "modeles": ["inherit"], "essais": 1})
+        args = {"story": x["story"], "worktree": chemin_posix(clone), "base": s["base"],
+                "diff_file": chemin_posix(d / "diff.patch"), "spec_file": chemin_posix(d / "spec-et-fiches.md"),
+                "out": chemin_posix(d / "out"), "etiquette": "p2-" + cid.split("/")[1].lower(),
+                "modeles": ["inherit"], "essais": 1}
+        revues.append({"id": cid, "config": x["config"], "essai": x["essai"], "clone": clone, "dossier": d,
+                       "args": args})
+    return revues, manquants
+
+
+def antigravity(plan_path=None, par_session=9) -> list[Path]:
+    """Diff, spec et fiches de chaque livré, puis prompts de contre-revue à coller dans Antigravity."""
+    plan, _ = charge_plan(plan_path)
+    rac = racine()
+    revues, manquants = preparer_revues(plan, rac)
+    args_list = [r["args"] for r in revues]
     script = chemin_posix(KIT / "bancs" / "banc_contre_revue_antigravity.py")
     fichiers = []
     for i in range(0, len(args_list), par_session):
@@ -969,11 +998,35 @@ def bilan(plan_path=None) -> Path:
 
 # ---------------------------------------------------------------- main
 
+class UsageInvalide(Exception):
+    pass
+
+
 def _option(a, nom, defaut=None):
-    return a[a.index(nom) + 1] if nom in a else defaut
+    if nom not in a:
+        return defaut
+    valeur = a[a.index(nom) + 1] if a.index(nom) + 1 < len(a) else ""
+    if not valeur or valeur.startswith("--"):
+        raise UsageInvalide(f"{nom} : valeur attendue")
+    return valeur
+
+
+def _entier(a, nom, defaut) -> int:
+    valeur = str(_option(a, nom, defaut))
+    if not valeur.isdecimal() or int(valeur) < 1:
+        raise UsageInvalide(f"{nom} : entier positif attendu, pas « {valeur} »")
+    return int(valeur)
 
 
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except UsageInvalide as ex:
+        print("usage :", ex)
+        return 64
+
+
+def _main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else ""
     pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
@@ -1000,7 +1053,7 @@ def main(argv=None) -> int:
             print("usage : run plans/P2.json [--workers N]")
             return 64
         only = _option(a, "--only")
-        return run_plan(pos, workers=int(_option(a, "--workers", "2")), only=only.split(",") if only else None,
+        return run_plan(pos, workers=_entier(a, "--workers", 2), only=only.split(",") if only else None,
                         rejouer="--rejouer" in a, sans_oracles="--sans-oracles" in a,
                         sans_quota="--sans-quota" in a)
     if cmd == "statut":
@@ -1009,6 +1062,15 @@ def main(argv=None) -> int:
     if cmd == "antigravity":
         antigravity(pos)
         return 0
+    if cmd == "contre-revues":
+        if pos is None:
+            print("usage : contre-revues plans/P2.json [--only ID,..] [--rejouer] [--modele M] [--delai SECONDES]")
+            return 64
+        cr = module_agy()
+        only = _option(a, "--only")
+        return cr.contre_revues(pos, only=only.split(",") if only else None, rejouer="--rejouer" in a,
+                                modele=_option(a, "--modele", cr.MODELE_DEFAUT),
+                                delai=_entier(a, "--delai", cr.DELAI_S))
     if cmd == "bilan":
         bilan(pos)
         return 0
