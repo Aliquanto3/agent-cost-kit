@@ -357,6 +357,11 @@ def clone_pret(clone: Path) -> bool:
     return head == m.read_text(encoding="utf-8").strip() and not git(["status", "--porcelain"], clone)[1].strip()
 
 
+def venv_pret(clone: Path) -> bool:
+    """Le clone a un venv garni (un venv vide, créé par un `uv run` sans réseau, ne compte pas)."""
+    return any(any(clone.glob(f".venv/{m}/site-packages/*.dist-info")) for m in ("Lib", "lib/*"))
+
+
 def cree_clone(rac: Path, depot: str, base: str, clone: Path, patch: Path | None = None, sync=True):
     """Clone jetable sans remote : `main` locale à la base, branche `story` (protocole 0.33.0)."""
     rmtree_force(clone)
@@ -423,7 +428,7 @@ def prep(plan_path=None, sync=True) -> int:
     for r in plan["r1"]:
         s = plan["stories"][r["story"]]
         clone = rac / "clones" / r["clone"]
-        if clone_pret(clone):
+        if clone_pret(clone) and (not sync or venv_pret(clone)):
             print("clone déjà prêt :", r["clone"])
             continue
         # venv aussi : les commandes du juge n'ont pas de réseau, R1 doit rester exécutable comme R0 et M1

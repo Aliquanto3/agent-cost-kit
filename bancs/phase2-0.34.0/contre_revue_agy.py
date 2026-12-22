@@ -409,6 +409,11 @@ def joue_tout(plan, rac, exe, zones, only, rejouer, modele, delai) -> int:
         if deja and not rejouer:
             print("déjà faite :", r["id"])
             continue
+        if not bp.venv_pret(r["clone"]):  # payer une revue qui ne peut rien exécuter fausserait la comparaison
+            print(f"SAUTÉE {r['id']} : clone sans venv garni. R1 : relancer `prep` (sans --sans-sync) ; "
+                  "chaîne : `uv sync` dans le clone.")
+            echecs += 1
+            continue
         chaines, payees = bp.cout_cumule(rac, plan), cout_revues(rac)
         if chaines + payees + RESERVE_USD > bp.PLAFOND_TOTAL:
             print(f"ARRÊT : plafond {bp.PLAFOND_TOTAL:.0f} $ : {chaines:.2f} $ de chaînes, {payees:.2f} $ de "
@@ -433,7 +438,7 @@ def joue_tout(plan, rac, exe, zones, only, rejouer, modele, delai) -> int:
             print(f"ARRÊT : {ECHECS_DE_SUITE} échecs de suite. Lire les echec-*.json et stderr-*.txt.")
             return 3
     if echecs:
-        print(f"{echecs} échec(s) : relancer la même commande pour les rejouer.")
+        print(f"{echecs} échec(s) ou revue(s) sautée(s) : relancer la même commande pour les rejouer.")
         return 1
     print("CONTRE-REVUES TERMINÉES")
     return 0

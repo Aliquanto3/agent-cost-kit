@@ -81,6 +81,12 @@ sys.exit(1 if mode == "code" else 0)
 '''
 
 
+def garnir_venv(clone):
+    """Venv garni comme le laisse `uv sync`, ignoré de git par son propre .gitignore."""
+    (clone / ".venv" / "Lib" / "site-packages" / "paquet-1.0.dist-info").mkdir(parents=True)
+    (clone / ".venv" / ".gitignore").write_text("*\n", encoding="utf-8")
+
+
 @pytest.fixture
 def agy(banc, monkeypatch):  # noqa: F811
     """Banc préparé (6 livrés R1, chaînes au diff vide) et faux `agy` réglable."""
@@ -102,6 +108,8 @@ def agy(banc, monkeypatch):  # noqa: F811
     monkeypatch.setenv("FAUX_AGY_RAPPORT", RAPPORT)
     assert bp.prep(banc["plan_path"], sync=False) == 0
     r1 = [i for i in banc["plan"]["contre_revues"] if "/R1/" in i]
+    for r in banc["plan"]["r1"]:
+        garnir_venv(banc["rac"] / "clones" / r["clone"])
 
     def appels():
         p = etat / "appels.jsonl"
@@ -178,6 +186,14 @@ def test_appel_consigne_et_reglages(agy, monkeypatch):
         assert re.fullmatch(motif, c), c
     for c in ("git log --oneline -1", "git diff HEAD --stat -- mod.py", "git status", "uv run pytest -q"):
         assert not re.fullmatch(motif, c), c
+
+
+def test_clone_sans_venv_garni_saute_sans_payer(agy, capsys):
+    cid = agy["r1"][0]
+    (agy["rac"] / "clones" / cid.replace("/", "-") / ".venv" / "Lib" / "site-packages" / "paquet-1.0.dist-info").rmdir()
+    assert lance(agy, "--only", ",".join(agy["r1"][:2])) == 1
+    assert f"SAUTÉE {cid} : clone sans venv garni" in capsys.readouterr().out
+    assert len(agy["appels"]()) == 1 and not agy["sorties"](cid) and agy["sorties"](agy["r1"][1])
 
 
 def test_refus_de_lecture(agy):
