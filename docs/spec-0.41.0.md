@@ -17,5 +17,21 @@ Acceptation : `tests/test_signalements_modele.py`, `plugins/couts-session/tests/
 - `mesurer_couts.py --appels`, `--codex`, `--opencode` : aucun des deux signalements ; Vibe et Antigravity : pas de suivi des changements.
 - `bilan_tokens.py` : ni clé JSON ni page HTML ; la fusion ne recompte pas les changements.
 - `mesurer_couts.py` n'a de JSON que `comparaison.json` : la clé `changements_modele` n'existe qu'avec `--comparer` ou `--avant-apres`.
-- Format réel de l'événement `model_refusal_fallback` dans une transcription : non observé, à confirmer.
+- Événement `model_refusal_fallback` : aucun exemplaire observé dans une transcription. Les noms de champs viennent des chaînes de `claude.exe` 2.1.354 (`originalModel`, `fallbackModel` ; `original_model`, `fallback_model` côté SDK). À vérifier sur une vraie bascule : sous-type, champs, place dans le fichier, et `scope: "local"` (sous-agent ou `/btw`), non distingué ici.
 - Mod : un modèle par tour (`usage.model`) ; comportement sur un tour qui change de modèle en cours de route non vérifié.
+
+## Revue
+
+### Passe 1 (2026-12-22, SHA revu c9c8f63, CI absente)
+
+CI absente : branche non poussée, à la demande de l'orchestrateur. Base à jour (0 commit de retard sur `origin/master`).
+
+- Important, medium (second avis 1) : `changements_modele` comparait les identifiants bruts ; `opus-5-6`, `opus-5-6[1m]` et `opus-5-6-20261001` donnaient de faux changements. Corrigé : comparaison sans `[1m]` ni date, comme le mod.
+- Important, medium (second avis 2) : test qui neutralisait `changements_modele` (REVIEW.md §5). Corrigé : valeurs en dur sur un projet sans cas. « Sorties inchangées » vérifié à part, contre les scripts de 450524e.
+- Important, low (second avis 3) : un horodatage illisible sur l'événement de refus arrêtait la mesure. Corrigé : événement ignoré. Écarté pour les appels : `appels()` retire déjà les horodatages vides, et un horodatage d'appel illisible y échouait avant la story (Pre-existing, non corrigé).
+- Important, medium (reviewer) : `version_anterieure` signalait à tort `mistral-large-4-0` (modèle Vibe par défaut), `claude-opus-4-0` et `mistral-medium-3-5`. Corrigé dans le script et le mod : `-0` et les clés sans numéro ne comptent pas.
+- Nit, low (second avis 4) : `claude-sonnet-4-5` signalé au tarif de `claude-sonnet-4`. Corrigé : clé ajoutée (3 / 15 / 0,30 $, `geo_us: false`, mêmes valeurs), `tarifs.ts` et la copie Antigravity régénérés.
+- Nit, low (second avis 5) : CHANGELOG trop affirmatif sur la bascule. Corrigé.
+- Nit, low (reviewer) : noms de champs supposés. Corrigé : les deux écritures sont lues, champs absents tolérés, `model_fallback` (panne ou surcharge) jamais compté comme refus.
+- Pre-existing, low (reviewer) : `test_mutant_au_dela_du_timeout_test_tue_sans_orphelin` est instable sur ce poste Windows (deux échecs puis un succès sur la branche, un succès sur 450524e). Ni le test ni `mutation_story.py` ne sont touchés par la story ; cause non établie. Non corrigé.
+- Complexité : 0 constat.

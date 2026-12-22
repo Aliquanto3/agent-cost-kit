@@ -56,13 +56,14 @@ export function tarif(modele: string): Tarif | undefined {
 
 /**
  * Clé de tarif d'une version plus ancienne appliquée à `modele` (claude-opus-5 pour claude-opus-5-7), comme
- * `version_anterieure` de mesurer_couts.py : un numéro de version après la clé, ni date ni `[1m]`.
+ * `version_anterieure` de mesurer_couts.py : un numéro de version après la clé, ni date, ni `[1m]`,
+ * ni `-0` (même version), ni clé sans numéro.
  */
 export function versionAnterieure(modele: string): string | undefined {
   const candidats = Object.keys(PRIX.modeles).filter(cle => prefixe(modele, cle))
   if (candidats.length === 0) return undefined
   const cle = candidats.reduce((a, b) => (b.length > a.length ? b : a))
-  return /^-\d{1,2}(?!\d)/.test(modele.slice(cle.length)) ? cle : undefined
+  return /\d$/.test(cle) && /^-(?!0)\d{1,2}(?![0-9a-z])/.test(modele.slice(cle.length)) ? cle : undefined
 }
 
 /** Les modèles successifs d'un fil : triés par heure, une entrée par série (`[1m]` et date ignorés). */

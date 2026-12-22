@@ -131,9 +131,9 @@ Limites : une branche réutilisée par plusieurs PR est rattachée à la plus r�
 
 ## Tarif d'une version plus ancienne, changement de modèle
 
-Un modèle absent de `tarifs.json` prend le tarif du plus long préfixe. Quand ce qui suit la clé est un numéro de version (`claude-opus-5` + `-7` ; une date `-20261001` ou `[1m]` ne compte pas), une mise en garde de `resume.md`, aussi écrite sur stderr, nomme le modèle, la clé et le fichier à compléter. Le montant ne change pas.
+Un modèle absent de `tarifs.json` prend le tarif du plus long préfixe. Quand ce qui suit la clé est un numéro de version (`claude-opus-5` + `-7` ; une date `-20261001`, `[1m]` ou `-0` ne compte pas), une mise en garde de `resume.md`, aussi écrite sur stderr, nomme le modèle, la clé et le fichier à compléter. Le montant ne change pas.
 
-Quand `message.model` change entre deux appels consécutifs d'un même fil (session principale ou un sous-agent, appels dédoublonnés, `<synthetic>` ignoré), `resume.md` ajoute une section « Changements de modèle dans un fil » : modèles, heure (UTC), nombre d'appels consécutifs sur le nouveau. Avec `--comparer`, `comparaison.json` gagne la clé `changements_modele`. La section et la clé n'existent que s'il y a un changement. Il peut être volontaire (`/model`) : « refus » n'est indiqué que si la transcription porte à cet endroit un événement système `model_refusal_fallback`. Claude Code seulement ; `--appels` ne fait aucun des deux signalements.
+Quand `message.model` change (`[1m]` et date ignorés) entre deux appels consécutifs d'un même fil (session principale ou un sous-agent, appels dédoublonnés, `<synthetic>` ignoré), `resume.md` ajoute une section « Changements de modèle dans un fil » : modèles, heure (UTC), nombre d'appels consécutifs sur le nouveau. Avec `--comparer`, `comparaison.json` gagne la clé `changements_modele`. La section et la clé n'existent que s'il y a un changement. Il peut être volontaire (`/model`) : « refus » n'est indiqué que si la transcription porte à cet endroit un événement système `model_refusal_fallback` (un `model_fallback`, modèle en panne ou surchargé, n'est pas un refus). Claude Code seulement ; `--appels` ne fait aucun des deux signalements.
 
 ## Alerte de dérapage
 

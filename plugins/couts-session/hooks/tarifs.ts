@@ -105,6 +105,12 @@ export const TARIFS = {
         "sortie": 15.0,
         "lecture": 0.3
       },
+      "claude-sonnet-4-5": {
+        "entree": 3.0,
+        "sortie": 15.0,
+        "lecture": 0.3,
+        "geo_us": false
+      },
       "claude-sonnet-4": {
         "entree": 3.0,
         "sortie": 15.0,

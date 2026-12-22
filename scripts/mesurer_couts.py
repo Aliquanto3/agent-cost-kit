@@ -492,13 +492,14 @@ def hors_liste(modeles) -> list[str]:
 def version_anterieure(modele: str) -> str | None:
     """Clé de tarif d'une version plus ancienne appliquée à ``modele`` (claude-opus-5 pour claude-opus-5-7), sinon ``None``.
 
-    Seul un numéro de version après la clé compte (``-`` puis 1 ou 2 chiffres) : ni date, ni ``[1m]``.
+    Seul un numéro de version après la clé compte (``-`` puis 1 ou 2 chiffres) : ni date, ni ``[1m]``, ni ``-0``
+    (mistral-large-4-0, claude-opus-4-0 : la même version), ni clé sans numéro (mistral-medium).
     """
     candidats = [cle for cle in PRIX_MODELES if prefixe(modele, cle)]
     if not candidats:
         return None
     cle = max(candidats, key=len)
-    return cle if re.match(r"-\d{1,2}(?!\d)", modele[len(cle) :]) else None
+    return cle if cle[-1].isdigit() and re.match(r"-(?!0)\d{1,2}(?![0-9a-z])", modele[len(cle) :]) else None
 
 
 def avertissement_version(modele: str, cle: str) -> str:
@@ -513,28 +514,49 @@ def tarifs_anciens(modeles) -> list[tuple[str, str]]:
     return sorted((m, cle) for m in set(modeles) if (cle := version_anterieure(m)))
 
 
-def _evenements_fil(chemin: Path) -> tuple[list[dict], set[str]]:
-    """Événements ``model_refusal_fallback`` d'une transcription et message.id de ses lignes ``isSidechain``."""
-    refus: list[dict] = []
+def _instant_sur(texte) -> datetime | None:
+    """``instant`` sans échec : ``None`` si l'horodatage est absent ou illisible, UTC s'il est sans fuseau."""
+    try:
+        moment = instant(texte)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _evenements_fil(chemin: Path) -> tuple[list[tuple[datetime, str, str]], set[str]]:
+    """Refus d'une transcription (heure, modèle d'origine, modèle de repli) et message.id de ses lignes ``isSidechain``.
+
+    Événement système ``model_refusal_fallback`` seulement : ``model_fallback`` (modèle en panne ou surchargé) n'est
+    pas un refus. Noms de champs lus dans le programme de Claude Code 2.1.354 : ``originalModel`` et
+    ``fallbackModel``, ``original_model`` et ``fallback_model`` dans le flux du SDK. Champ absent : chaîne vide.
+    """
+    refus: list[tuple[datetime, str, str]] = []
     annexes: set[str] = set()
     for ligne in chemin.read_text(encoding="utf-8").splitlines():
         try:
             entree = json.loads(ligne)
         except ValueError:
             continue
-        if entree.get("type") == "system" and entree.get("subtype") == "model_refusal_fallback" and entree.get("timestamp"):
-            refus.append(entree)
-        if entree.get("isSidechain") is True and (entree.get("message") or {}).get("id"):
-            annexes.add(entree["message"]["id"])
+        if not isinstance(entree, dict):
+            continue
+        if entree.get("type") == "system" and entree.get("subtype") == "model_refusal_fallback":
+            moment = _instant_sur(entree.get("timestamp"))
+            if moment:
+                refus.append((moment, _modele_nu(entree.get("originalModel") or entree.get("original_model")),
+                              _modele_nu(entree.get("fallbackModel") or entree.get("fallback_model"))))
+        message = entree.get("message")
+        if entree.get("isSidechain") is True and isinstance(message, dict) and message.get("id"):
+            annexes.add(message["id"])
     return refus, annexes
 
 
 def _modele_nu(modele) -> str:
+    """Identifiant sans ``[1m]`` ni date, comme ``nomCourt`` du mod : deux écritures d'un même modèle sont égales."""
     return re.sub(r"-\d{8}$", "", re.sub(r"\[.*\]$", "", str(modele or "")))
 
 
 def changements_modele(chemin: Path, liste: list[dict], *, principal: bool, comptes: set[str] | None = None) -> list[dict]:
-    """Changements de ``message.model`` entre deux appels consécutifs d'un fil (une transcription).
+    """Changements de ``message.model`` (``[1m]`` et date ignorés) entre deux appels consécutifs d'un fil.
 
     ``liste`` : les appels de ``appels(chemin)``. ``principal`` : session principale, ses lignes ``isSidechain``
     ne sont pas du même fil. ``comptes`` : les message.id comptés ici (les autres, recopiés d'une autre
@@ -542,11 +564,13 @@ def changements_modele(chemin: Path, liste: list[dict], *, principal: bool, comp
     sur le nouveau modèle. ``cause`` : « refus » si un événement ``model_refusal_fallback`` est à cet endroit
     (entre les deux appels, ou écrit plus loin dans la même série en nommant les deux modèles), sinon ``None``.
     """
-    if len({a["modele"] for a in liste}) < 2:
+    if len({_modele_nu(a["modele"]) for a in liste}) < 2:
         return []
     refus, annexes = _evenements_fil(chemin)
-    fil = sorted((a for a in liste if not (principal and a["id"] in annexes)), key=lambda a: instant(a["ts"]))
-    debuts = [i for i in range(1, len(fil)) if fil[i]["modele"] != fil[i - 1]["modele"]]
+    dates = [(moment, a) for a in liste if (moment := _instant_sur(a["ts"])) and not (principal and a["id"] in annexes)]
+    dates.sort(key=lambda x: x[0])
+    instants, fil = [moment for moment, _ in dates], [a for _, a in dates]
+    debuts = [i for i in range(1, len(fil)) if _modele_nu(fil[i]["modele"]) != _modele_nu(fil[i - 1]["modele"])]
     resultat = []
     for rang, i in enumerate(debuts):
         fin = debuts[rang + 1] if rang + 1 < len(debuts) else len(fil)
@@ -554,12 +578,10 @@ def changements_modele(chemin: Path, liste: list[dict], *, principal: bool, comp
         if comptes is not None and premier["id"] not in comptes:
             continue
         de, vers = fil[i - 1]["modele"], premier["modele"]
-        avant, debut = instant(fil[i - 1]["ts"]), instant(premier["ts"])
-        apres = instant(fil[fin]["ts"]) if fin < len(fil) else None
+        avant, debut = instants[i - 1], instants[i]
+        apres = instants[fin] if fin < len(fil) else None
         cause = None
-        for evenement in refus:
-            t = instant(evenement["timestamp"])
-            origine, repli = _modele_nu(evenement.get("originalModel")), _modele_nu(evenement.get("fallbackModel"))
+        for t, origine, repli in refus:
             entre = avant <= t <= debut and repli in ("", _modele_nu(vers))
             ensuite = (debut < t and (apres is None or t < apres)
                        and origine == _modele_nu(de) and repli == _modele_nu(vers))

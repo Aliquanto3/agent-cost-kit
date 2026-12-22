@@ -17,7 +17,7 @@ const entree = (c: Cumul) => ({ cumul: c, niveau: 1 as const, largeur: 120, lign
 describe('tarif d’une version plus ancienne', () => {
   test('numéro de version après la clé : signalé ; date et [1m] : non', () => {
     expect(versionAnterieure('claude-opus-5-7')).toBe('claude-opus-5')
-    for (const m of ['claude-opus-5-6', 'claude-opus-5-20261001', 'claude-opus-5-6[1m]', 'claude-opus-9']) {
+    for (const m of ['claude-opus-5-6', 'claude-opus-5-20261001', 'claude-opus-5-6[1m]', 'claude-opus-9', 'claude-opus-4-0', 'claude-sonnet-4-5-20250929', 'mistral-large-4-0']) {
       expect(versionAnterieure(m)).toBeUndefined()
     }
   })

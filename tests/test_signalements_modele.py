@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import sys
 from argparse import Namespace
@@ -20,9 +21,12 @@ OPUS_56, OPUS_55, OPUS_48 = "claude-opus-5-6", "claude-opus-5-5", "claude-opus-4
 TITRE = "## Changements de modèle dans un fil"
 
 
+def evenement(ts, sous_type: str = "model_refusal_fallback", **champs) -> str:
+    return json.dumps({"type": "system", "subtype": sous_type, "timestamp": ts, **champs})
+
+
 def refus(ts: str, origine: str, repli: str) -> str:
-    return json.dumps({"type": "system", "subtype": "model_refusal_fallback", "timestamp": ts,
-                       "originalModel": origine, "fallbackModel": repli})
+    return evenement(ts, originalModel=origine, fallbackModel=repli)
 
 
 def projet(tmp_path: Path, principal: list[str], sous_agents: dict[str, list[str]] | None = None) -> Path:
@@ -56,6 +60,12 @@ def appel(minute: int, mid: str, modele: str) -> str:
         ("claude-opus-5-6-20261001", None),
         ("claude-opus-5", None),
         ("claude-opus-9", None),
+        ("claude-sonnet-4-5-20250929", None),
+        # « -0 » est la même version ; mistral-medium n'a pas de numéro à dépasser
+        ("claude-opus-4-0", None),
+        ("mistral-large-4-0", None),
+        ("mistral-large-4-1t-a52b", None),
+        ("mistral-medium-3-5", None),
     ],
 )
 def test_version_anterieure(modele, cle):
@@ -107,6 +117,32 @@ def test_evenement_ecrit_en_fin_de_tour(tmp_path):
     assert "2 appels sur `claude-opus-5-5`. Cause : refus (`model_refusal_fallback`)." in resume
 
 
+@pytest.mark.parametrize(
+    "ligne_systeme, cause",
+    [
+        (evenement("2026-12-20T10:00:30Z", original_model=OPUS_56, fallback_model=OPUS_55), "refus"),
+        (evenement("2026-12-20T10:00:30Z"), "refus"),
+        (evenement("2026-12-20T10:00:30"), "refus"),
+        (evenement("2026-12-20T10:00:30Z", originalModel=OPUS_56, fallbackModel=OPUS_48), None),
+        (evenement("2026-12-20T10:00:30Z", "model_fallback", originalModel=OPUS_56, fallbackModel=OPUS_55), None),
+        (evenement(""), None),
+        (evenement(None), None),
+        (evenement("hier"), None),
+        (evenement(12), None),
+    ],
+)
+def test_evenement_variantes_et_horodatage_illisible(tmp_path, ligne_systeme, cause):
+    lignes = [appel(0, "m1", OPUS_56), ligne_systeme, ligne("", "m0", OPUS_48), appel(1, "m2", OPUS_55)]
+    resume = mesurer(tmp_path, projet(tmp_path, lignes))
+    assert "`claude-opus-5-6` → `claude-opus-5-5`, 2026-12-20 10:01 UTC, 1 appel" in resume
+    assert ("Cause : refus" in resume) == (cause == "refus")
+
+
+def test_ecritures_d_un_meme_modele_sans_changement(tmp_path):
+    lignes = [appel(0, "m1", OPUS_56), appel(1, "m2", OPUS_56 + "[1m]"), appel(2, "m3", OPUS_56 + "-20261001")]
+    assert TITRE not in mesurer(tmp_path, projet(tmp_path, lignes))
+
+
 def test_deux_fils_sur_deux_modeles_et_sidechain_sans_changement(tmp_path):
     annexe = json.loads(appel(1, "x1", OPUS_48))
     annexe["isSidechain"] = True
@@ -115,7 +151,7 @@ def test_deux_fils_sur_deux_modeles_et_sidechain_sans_changement(tmp_path):
     assert TITRE not in mesurer(tmp_path, racine)
 
 
-def test_changement_dans_un_sous_agent_et_couts_inchanges(tmp_path, monkeypatch):
+def test_changement_dans_un_sous_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(mc, "FUSEAU", timezone.utc)
     lignes = {"aaa": [appel(1, "a1", OPUS_56), appel(2, "a2", OPUS_55)]}
     racine = projet(tmp_path, [appel(0, "m1", OPUS_56)], lignes)
@@ -125,14 +161,19 @@ def test_changement_dans_un_sous_agent_et_couts_inchanges(tmp_path, monkeypatch)
         {"session": "session0", "agent": "aaa", "de": OPUS_56, "vers": OPUS_55,
          "heure": "2026-12-20T10:02:00Z", "appels": 1, "cause": None}
     ]
-    avant = (tmp_path / "out" / "agents.csv").read_bytes()
-    monkeypatch.setattr(mc, "changements_modele", lambda *a, **k: [])
-    sans = mesurer(tmp_path, racine, "--comparer", "2026-12-01..2026-12-10", "2026-12-11..2026-12-31")
-    assert (tmp_path / "out" / "agents.csv").read_bytes() == avant
-    assert "changements_modele" not in (tmp_path / "out" / "comparaison.json").read_text(encoding="utf-8")
-    debut = resume.index("\n" + TITRE)
-    fin = resume.index("\n## Impact environnemental")
-    assert resume[:debut] + resume[fin:] == sans
+    assert resume.index(TITRE) < resume.index("## Impact environnemental")
+
+
+def test_sans_cas_ni_section_ni_cle_et_cout_en_dur(tmp_path, monkeypatch):
+    monkeypatch.setattr(mc, "FUSEAU", timezone.utc)
+    racine = projet(tmp_path, [appel(0, "m1", OPUS_56)], {"aaa": [appel(1, "a1", OPUS_55)]})
+    resume = mesurer(tmp_path, racine, "--comparer", "2026-12-01..2026-12-10", "2026-12-11..2026-12-31")
+    assert "hangement" not in resume and "version plus ancienne" not in resume
+    assert "changements_modele" not in json.loads((tmp_path / "out" / "comparaison.json").read_text(encoding="utf-8"))
+    with (tmp_path / "out" / "agents.csv").open(encoding="utf-8-sig", newline="") as f:
+        couts = [ligne_csv["cout_usd"] for ligne_csv in csv.DictReader(f)]
+    # 1 000 en entrée à 4 $, 2 000 lus à 0,20 $, 100 en sortie (220 caractères / 2,2) à 20 $ : 0,0064 $
+    assert couts == ["0.0064", "0.0064"]
 
 
 def test_bilan_tokens_une_ligne(tmp_path, capsys):
