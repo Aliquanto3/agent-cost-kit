@@ -4,7 +4,7 @@ import type { Cumul, Segment } from '../types'
 import { changements, enchainer, versionAnterieure } from '../hooks/calcul'
 import { analyser, fusionner } from '../hooks/historique'
 import type { Historique } from '../hooks/historique'
-import { corps, signalements } from '../hooks/rendu'
+import { colonnes, corps, indicateur, signalements, tete } from '../hooks/rendu'
 
 const T = Date.parse('2026-12-20T10:00:00Z')
 const s = (modele: string, minute: number): Segment => ({ modele, instant: T + minute * 60_000 })
@@ -57,5 +57,45 @@ describe('changement de modèle', () => {
     const h: Historique = { tours: 1, modeles: {}, agents: {}, partielle: false, jusqua: T, fils: { '': suite } }
     const fusion = fusionner(cumul({ fils: { '': [s('claude-opus-5-5', 11)] } }), h)
     expect(changements(fusion.fils)).toEqual([{ de: 'claude-opus-5-6', vers: 'claude-opus-5-5', instant: T + 120_000 }])
+  })
+})
+
+describe('indicateur du niveau 0', () => {
+  const fils = { '': [s('claude-opus-5-6', 0), s('claude-opus-5-5', 2)] }
+  const ancien = { 'claude-opus-5-7': tokens }
+
+  test('bascule, tarif, les deux, ou rien', () => {
+    expect(indicateur(cumul({ fils }))).toBe('⚠ bascule')
+    expect(indicateur(cumul({ modeles: ancien }))).toBe('⚠ tarif')
+    expect(indicateur(cumul({ fils, modeles: ancien }))).toBe('⚠ bascule · ⚠ tarif')
+    expect(indicateur(cumul())).toBe('')
+    expect(indicateur(null)).toBe('')
+    const vide = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    expect(indicateur(cumul({ modeles: { 'claude-opus-5-7': vide } }))).toBe('')
+  })
+
+  test('après le coût et le quota ; ligne inchangée sans cas', () => {
+    const c = cumul({ fils })
+    expect(tete(c, '▸', 200, 1000, '⏱ 7 j 82 %', indicateur(c))).toContain('$ · ⏱ 7 j 82 % · ⚠ bascule · 📖')
+    expect(tete(c, '▸', 200, 1000, '', indicateur(c))).toContain('$ · ⚠ bascule · 📖')
+    expect(tete(cumul(), '▸', 200, 1000, '⏱ 7 j 82 %', indicateur(cumul()))).toBe(tete(cumul(), '▸', 200, 1000, '⏱ 7 j 82 %'))
+  })
+
+  test('ligne étroite : la mention tombe, puis l’indicateur, avant le quota et le coût', () => {
+    const c = cumul({ fils, enCours: { A1: { type: 'x', description: '', debut: 0 } } })
+    const ligne = (l: number) => tete(c, '▸', l, 1000, '⏱ 7 j 82 %', '⚠ bascule')
+    const plein = ligne(300)
+    expect(plein).toContain('⏳')
+    const sansMention = ligne(colonnes(plein) - 1)
+    expect(sansMention).not.toContain('⏳')
+    expect(sansMention).toContain('⚠ bascule')
+    const sansSigne = ligne(colonnes(sansMention) - 1)
+    expect(sansSigne).not.toContain('⚠')
+    expect(sansSigne).toContain('⏱ 7 j 82 %')
+    const sansQuota = ligne(colonnes(sansSigne) - 1)
+    expect(sansQuota).not.toContain('⏱')
+    expect(sansQuota).not.toContain('⚠')
+    expect(sansQuota).toContain('💰')
+    for (let l = 10; l <= colonnes(plein); l++) expect(colonnes(ligne(l))).toBeLessThanOrEqual(l)
   })
 })

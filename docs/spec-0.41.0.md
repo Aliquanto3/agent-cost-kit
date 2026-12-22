@@ -5,12 +5,16 @@ date: 2026-12-22
 source: "Audit Opus 5.6, points P0 et P1"
 ---
 
-# 0.41.0 — deux signalements
+# 0.41.0 — deux signalements et leurs suites
 
 1. Un modèle chiffré au tarif d'une version plus ancienne (`claude-opus-5-7` sur la clé `claude-opus-5`) est signalé par `mesurer_couts.py`, `bilan_tokens.py` et le mod `couts-session` (0.3.0). Montants inchangés.
 2. Un changement de `message.model` dans un fil est signalé par les trois ; « refus » seulement avec `model_refusal_fallback`.
+3. `tarifs.json` : TTFT de Fable 5.2 à 3,89 s (valeur de Fable 5.1) ; aucun modèle Claude tarifé ne retombe sur une version plus ancienne dans `ttft_s` ni `parametres` (13 entrées de paramètres ajoutées, valeurs de leur génération).
+4. `couts()` : un changement de modèle (`_modele_nu`) n'est ni une expiration ni un gain ou une perte de l'autre TTL. Mêmes volumes écrits et lus, au prix de l'autre TTL ; A → B → A traité de même, sans chercher si l'ancien cache de A avait expiré. Coût réel inchangé.
+5. `relancer_run.py` : modèle servi différent de `--modele`, alerte et nouvelle session au tour suivant ; deux divergences de suite, arrêt (code 3). Un tour au modèle introuvable ne décide rien et ne remet pas le compte à zéro.
+6. Mod, niveau 0 : `⚠ bascule`, `⚠ tarif` ; ordre de coupe : `⏳`, `⚠`, `⏱`, 🧠, libellés.
 
-Acceptation : `tests/test_signalements_modele.py`, `plugins/couts-session/tests/signalements.test.ts`. Sans cas détecté, sorties inchangées.
+Acceptation : `tests/test_signalements_modele.py`, `tests/test_relancer_run.py`, `plugins/couts-session/tests/signalements.test.ts`. Sans cas détecté, sorties inchangées.
 
 ## Reports
 
@@ -19,6 +23,9 @@ Acceptation : `tests/test_signalements_modele.py`, `plugins/couts-session/tests/
 - `mesurer_couts.py` n'a de JSON que `comparaison.json` : la clé `changements_modele` n'existe qu'avec `--comparer` ou `--avant-apres`.
 - Événement `model_refusal_fallback` : aucun exemplaire observé dans une transcription. Les noms de champs viennent des chaînes de `claude.exe` 2.1.354 (`originalModel`, `fallbackModel` ; `original_model`, `fallback_model` côté SDK). À vérifier sur une vraie bascule : sous-type, champs, place dans le fichier, et `scope: "local"` (sous-agent ou `/btw`), non distingué ici.
 - Mod : un modèle par tour (`usage.model`) ; comportement sur un tour qui change de modèle en cours de route non vérifié.
+- `bancs/cache_ttl.py` a sa propre lecture des pauses (« relu » ou « réécrit ») et compte encore un changement de modèle comme une réécriture : non corrigé, ses résultats publiés datent d'avant.
+- Compte à rebours du cache du mod (`surcoutCache`) : il prévoit une relance sur le même modèle, pas le coût d'un `/model`.
+- `relancer_run.py` : comportement sur une vraie bascule non observé (faux `claude` dans les tests).
 
 ## Revue
 

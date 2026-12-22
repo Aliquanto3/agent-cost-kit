@@ -198,14 +198,16 @@ export function duree(ms: number): string {
 
 /**
  * Ligne de tête repliée : le résumé, la mention `· ⏳ N en cours` quand des sous-agents tournent,
- * puis la flèche. Trop large, on coupe dans cet ordre : la mention entière, le 🧠, les libellés
- * ⏱ (`quota`), le 🧠, les libellés « lus / écrits » ; le coût et le carbone restent, la ligne se coupe en dernier recours.
+ * puis la flèche. Trop large, on coupe dans cet ordre : la mention entière, l'indicateur
+ * ⚠ (`alerte`), le ⏱ (`quota`), le 🧠, les libellés « lus / écrits » ; le coût et le carbone restent, la ligne se coupe en dernier recours.
  */
-export function tete(cumul: Cumul | null, fleche: string, dispo: number, ctx?: number, quota = ''): string {
+export function tete(cumul: Cumul | null, fleche: string, dispo: number, ctx?: number, quota = '', alerte = ''): string {
   const n = Object.keys(cumul?.enCours ?? {}).length
   const mention = n > 0 ? ` · ${EMOJI.enCours} ${n} en cours` : ''
   const variantes: string[] = []
-  if (mention) variantes.push(`${resume(cumul, ctx, { quota })}${mention} ${fleche}`)
+  const signes = [quota, alerte].filter(Boolean).join(' · ')
+  if (mention) variantes.push(`${resume(cumul, ctx, { quota: signes })}${mention} ${fleche}`)
+  if (alerte) variantes.push(`${resume(cumul, ctx, { quota: signes })} ${fleche}`)
   variantes.push(`${resume(cumul, ctx, { quota })} ${fleche}`)
   // Plus étroit : le ⏱ tombe avant le 🧠 et le coût (après la mention des sous-agents).
   if (quota) variantes.push(`${resume(cumul, ctx)} ${fleche}`)
@@ -354,6 +356,12 @@ export function signalements(cumul: Cumul | null, maintenant: number, decalage: 
     lignes.push(`${nombre} : ${nomCourt(dernier.de)} → ${nomCourt(dernier.vers)} (${remise(dernier.instant, maintenant, decalage)})`)
   }
   return lignes
+}
+
+/** Niveau 0 : `⚠ bascule` (changement de modèle dans un fil), `⚠ tarif` (tarif d'une version plus ancienne), ou les deux. Vide sinon. */
+export function indicateur(cumul: Cumul | null): string {
+  const tarif = Object.entries(cumul?.modeles ?? {}).some(([m, c]) => totalTokens(c) > 0 && versionAnterieure(m))
+  return [changements(cumul?.fils).length > 0 ? '⚠ bascule' : '', tarif ? '⚠ tarif' : ''].filter(Boolean).join(' · ')
 }
 
 /** Les lignes de texte sous la ligne de tête, selon le niveau. */

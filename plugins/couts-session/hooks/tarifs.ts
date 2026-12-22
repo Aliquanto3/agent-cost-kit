@@ -366,7 +366,7 @@ export const TARIFS = {
   "ecologits": {
     "source": "https://ecologits.ai/latest/methodology/llm_inference/",
     "donnees": "EcoLogits, commit d0b76e3 (Anthropic, 2026-10-14) et main (Google Gemini 4 / Mistral, 2026-12-10 ; Mistral 5 Flash et Nano, poids ouverts relevés le 2026-12-17)",
-    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, aucun repli silencieux dans mesurer_couts.py (tokens signalés comme non estimés). Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), mistral-large-3 (HF mistralai/Mistral-Large-3-675B-Instruct-2512, 675 Md, 39 Md actifs pour le langage, 41 Md avec l'encodeur de vision), mistral-small-4 (HF mistralai/Mistral-Small-4-119B-2603, 119 Md, 6,5 Md actifs), deepseek-v4-1-flash-1017 (HF deepseek-ai/DeepSeek-V4.1-Flash, 552 Md ; 8 Md actifs au prefill, 16 Md au décodage : seuls les 16 Md comptent, la formule n'applique les paramètres actifs qu'aux tokens de sortie, le prefill de la méthode impactia passant par le TTFT). Mistral Medium (poids fermés) : estimations EcoLogits main du 2026-12-10 pour mistral-medium-3 (128 Md, dense) et mistral-medium (70 à 120 Md), reprises de la branche Antigravity ; hors de ces préfixes, repli de la famille mistral (Large 4), signalé dans les mises en garde. Opus 5.6 : valeurs d'Opus 5.5 reprises faute de donnée publique (2026-12-22). Mistral 5 Flash et Nano (poids ouverts relevés le 2026-12-17) : 422,1 Md total / 24,1 Md actifs (MoE) pour Flash, 95,2 Md / 6,7 Md actifs pour Nano ; contexte 1 M tokens ; licence « Mistral 5 Ecosystem Open-Weight License » (MIT modifié : restrictions pour revenus > 1 Md$ ou services hébergés).",
+    "note": "Seuls les tokens de sortie comptent. Paramètres en milliards : [total_min, total_max, actif_min, actif_max] ; le plus long préfixe de l'identifiant l'emporte, sinon repli par famille connue ; sans correspondance, aucun repli silencieux dans mesurer_couts.py (tokens signalés comme non estimés). Modèles hébergés par Mistral (sessions Vibe), paramètres des poids ouverts vérifiés le 2026-12-10 : mistral-large-4 (HF mistralai/Mistral-Large-4-1T-A52B, ~1 050 Md total, 52 Md actifs), zai-glm-5-3 (HF zai-org/GLM-5.3, 744-753 Md, ~40 Md actifs), zai-glm-5-3-flash (320 Md / 18 Md actifs), mistral-large-3 (HF mistralai/Mistral-Large-3-675B-Instruct-2512, 675 Md, 39 Md actifs pour le langage, 41 Md avec l'encodeur de vision), mistral-small-4 (HF mistralai/Mistral-Small-4-119B-2603, 119 Md, 6,5 Md actifs), deepseek-v4-1-flash-1017 (HF deepseek-ai/DeepSeek-V4.1-Flash, 552 Md ; 8 Md actifs au prefill, 16 Md au décodage : seuls les 16 Md comptent, la formule n'applique les paramètres actifs qu'aux tokens de sortie, le prefill de la méthode impactia passant par le TTFT). Mistral Medium (poids fermés) : estimations EcoLogits main du 2026-12-10 pour mistral-medium-3 (128 Md, dense) et mistral-medium (70 à 120 Md), reprises de la branche Antigravity ; hors de ces préfixes, repli de la famille mistral (Large 4), signalé dans les mises en garde. Opus 5.6 : valeurs d'Opus 5.5 reprises faute de donnée publique (2026-12-22). Les autres versions mineures de Claude (claude-sonnet-5-6, claude-fable-5-2, claude-opus-4-8...) ont une entrée explicite qui reprend les valeurs de leur génération : aucune donnée propre, mêmes impacts qu'avant (2026-12-22). Mistral 5 Flash et Nano (poids ouverts relevés le 2026-12-17) : 422,1 Md total / 24,1 Md actifs (MoE) pour Flash, 95,2 Md / 6,7 Md actifs pour Nano ; contexte 1 M tokens ; licence « Mistral 5 Ecosystem Open-Weight License » (MIT modifié : restrictions pour revenus > 1 Md$ ou services hébergés).",
     "parametres": {
       "claude-opus-5-6": [
         670,
@@ -386,11 +386,53 @@ export const TARIFS = {
         67,
         200
       ],
+      "claude-opus-4-8": [
+        670,
+        670,
+        67,
+        200
+      ],
+      "claude-opus-4-7": [
+        670,
+        670,
+        67,
+        200
+      ],
+      "claude-opus-4-6": [
+        670,
+        670,
+        67,
+        200
+      ],
+      "claude-opus-4-5": [
+        670,
+        670,
+        67,
+        200
+      ],
+      "claude-opus-4-1": [
+        670,
+        670,
+        67,
+        200
+      ],
       "claude-opus-4": [
         670,
         670,
         67,
         200
+      ],
+      "claude-sonnet-5-6": [
+        293,
+        293,
+        29,
+        88
+      ],
+      "claude-sonnet-5-5": [
+        293,
+        293,
+        29,
+        88
       ],
       "claude-sonnet-5": [
         293,
@@ -398,13 +440,37 @@ export const TARIFS = {
         29,
         88
       ],
+      "claude-sonnet-4-6": [
+        440,
+        440,
+        44,
+        132
+      ],
+      "claude-sonnet-4-5": [
+        440,
+        440,
+        44,
+        132
+      ],
       "claude-sonnet-4": [
         440,
         440,
         44,
         132
       ],
+      "claude-haiku-5-5": [
+        10,
+        35,
+        10,
+        35
+      ],
       "claude-haiku-5": [
+        10,
+        35,
+        10,
+        35
+      ],
+      "claude-haiku-4-5": [
         10,
         35,
         10,
@@ -415,6 +481,18 @@ export const TARIFS = {
         35,
         10,
         35
+      ],
+      "claude-fable-5-2": [
+        1340,
+        1340,
+        134,
+        400
+      ],
+      "claude-fable-5-1": [
+        1340,
+        1340,
+        134,
+        400
       ],
       "claude-fable-5": [
         1340,
@@ -650,7 +728,7 @@ export const TARIFS = {
     "source": "https://github.com/mlco2/ecologits/pull/259",
     "pr_sha": "4c552f64a1770514525914e2bbebc6368104374f",
     "statut": "Méthode expérimentale : PR EcoLogits #259 (Impact'IA, https://github.com/SNCFdevelopers/ImpactIA) ouverte, non fusionnée ; voir docs/impact-input-impactia.md.",
-    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits. TTFT Vibe : mistral-large-4 1,11 s (EcoLogits main, 2026-12-10) ; zai-glm-5-3 et deepseek-v4-1-flash-1017 0,5 s (médiane des bancs publics jour/nuit : GLM 0,35-0,66 s, DeepSeek 0,25-0,83 s) ; familles glm et deepseek 0,5 s, mistral 1,11 s. Mistral 5 Flash et Nano : pas de médiane TTFT publique au 2026-12-17 (modèles sortis le 2026-12-17), repli famille mistral 1,11 s. Opus 5.6 et Sonnet 5.6 : TTFT des 5.5 repris faute de médiane publique (2026-12-22).",
+    "note": "Complète la section ecologits. Prefill (s) = coef_ref x (TTFT / ttft_ref) x tokens d'entrée + ordonnée, ajouté à la durée de génération (llm.py l. 22-25, 105-183). Réseau : 90 W x (0,0358 + 0,286 + 1,468) par serveur ; fabrication 333,8 x 0,0358 + 403 x 0,286 + 363 x 1,468 kgCO2e, durée de vie 5 ans (l. 42-62). Bâtiment : kgCO2e par kWh IT (l. 66). TTFT médian OpenRouter, EcoLogits 0.11.3 (commit d0b76e3, données du 2026-10-14) : plus long préfixe, sinon famille (modèle le plus récent), sinon famille par défaut d'ecologits. TTFT Vibe : mistral-large-4 1,11 s (EcoLogits main, 2026-12-10) ; zai-glm-5-3 et deepseek-v4-1-flash-1017 0,5 s (médiane des bancs publics jour/nuit : GLM 0,35-0,66 s, DeepSeek 0,25-0,83 s) ; familles glm et deepseek 0,5 s, mistral 1,11 s. Mistral 5 Flash et Nano : pas de médiane TTFT publique au 2026-12-17 (modèles sortis le 2026-12-17), repli famille mistral 1,11 s. Opus 5.6 et Sonnet 5.6 : TTFT des 5.5 repris faute de médiane publique (2026-12-22). Fable 5.2 : TTFT de Fable 5.1 repris (2026-12-22).",
     "prefill_coef_ref_s_par_token": 6.2e-05,
     "prefill_ttft_ref_s": 0.44,
     "prefill_ordonnee_s": 0.01788,
@@ -659,6 +737,7 @@ export const TARIFS = {
     "reseau_duree_vie_s": 157680000,
     "batiment_kgco2e_par_kwh": 0.01,
     "ttft_s": {
+      "claude-fable-5-2": 3.89,
       "claude-fable-5-1": 3.89,
       "claude-fable-5": 3.58,
       "claude-opus-5-6": 2.68,

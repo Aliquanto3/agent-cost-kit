@@ -5,7 +5,7 @@ import { additionner, compteCache, enchainer, VIDE } from './calcul'
 import type { CacheEtat, Ttl } from './calcul'
 import { analyser, fusionner, idSousAgent, nombre, nomDossierProjet, retrancher, ttlCache } from './historique'
 import type { Historique, ParModele } from './historique'
-import { cacheNiveau0, colonnes, corps, lireLimites, tete, vigilance } from './rendu'
+import { cacheNiveau0, colonnes, corps, indicateur, lireLimites, tete, vigilance } from './rendu'
 import type { Contexte } from './rendu'
 
 /**
@@ -565,7 +565,7 @@ export const register: Register = on => {
         }
       }
     }
-    const ligneTete = tete(cumulAffiche, niveau < 2 ? '▸' : '▾', largeur - place, ctxTokens, niveau === 0 ? [vigilance(limites), cacheNiveau0(cacheAffiche, instant)].filter(Boolean).join(' · ') : '')
+    const ligneTete = tete(cumulAffiche, niveau < 2 ? '▸' : '▾', largeur - place, ctxTokens, niveau === 0 ? [vigilance(limites), cacheNiveau0(cacheAffiche, instant)].filter(Boolean).join(' · ') : '', niveau === 0 ? indicateur(cumulAffiche) : '')
     const lignes = corps({ cumul: cumulAffiche, niveau, largeur, lignesMax: e.props.maxRows, coutMoteur, limites, instant, cache: cacheAffiche, tokensContexte: ctxTokens, contexte, maintenant })
     return (
       <Box flexDirection="column">

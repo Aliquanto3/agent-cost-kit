@@ -656,6 +656,11 @@ def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bo
     Pour les appels Antigravity, les appels Vibe d'alias non résolu (config_name ou alias inconnu,
     signalés par agents_vibe) ou si ``strict_prix=False``, un modèle sans tarif public n'échoue pas :
     il est comptabilisé dans ``non_chiffres``.
+
+    Changement de modèle depuis l'appel précédent (``_modele_nu``) : chaque modèle a son propre cache, la grosse
+    écriture vient du changement et non du TTL. Ni expiration ni réécriture évitable ; le contrefactuel garde les
+    mêmes volumes écrits et lus, au prix de l'autre TTL. Traitement prudent d'un retour A -> B -> A : l'ancien
+    cache de A peut être relu ou avoir vraiment expiré, on ne cherche pas à le savoir (ni gain ni perte supposés).
     """
     total: dict[str, float] = defaultdict(float)
     expirations = 0
@@ -695,11 +700,12 @@ def couts(liste: list[dict], compter: set[str] | None = None, *, strict_prix: bo
         total["sortie"] += a["sortie"] * p_sortie / 1e6
         pause = (instant(a["ts"]) - instant(precedent["ts"])).total_seconds() if precedent else 0.0
         nouveau = max(0, ctx - ctx_precedent) if precedent else ecrit
-        expire = bool(precedent) and pause > TTL_S[ttl] and ecrit > SEUIL_REECRITURE
+        bascule = bool(precedent) and _modele_nu(a["modele"]) != _modele_nu(precedent["modele"])
+        expire = bool(precedent) and not bascule and pause > TTL_S[ttl] and ecrit > SEUIL_REECRITURE
         if expire:
             expirations += 1
             reecriture += max(0, ecrit - nouveau) * ecriture[ttl] * p_entree / 1e6
-        if precedent and pause > TTL_S[autre]:
+        if precedent and not bascule and pause > TTL_S[autre]:
             alt_ecrit, alt_lu = ctx - a["entree"], 0
         elif expire:
             alt_ecrit, alt_lu = nouveau, ctx - a["entree"] - nouveau

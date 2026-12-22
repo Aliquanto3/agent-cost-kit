@@ -198,3 +198,58 @@ def test_bilan_tokens_muet_sans_cas(tmp_path, capsys):
     sortie = capsys.readouterr().out
     assert "Changements de modèle" not in sortie
     assert "version plus ancienne" not in sortie
+
+
+CLAUDE_TARIFES = [m for m in mc.PRIX_MODELES if m.startswith("claude-")]
+
+
+@pytest.mark.parametrize("table", [mc.PARAMETRES, mc.TTFT], ids=["parametres", "ttft_s"])
+def test_modeles_tarifes_sans_repli_sur_une_version_plus_ancienne(table):
+    fautifs = {}
+    for modele in CLAUDE_TARIFES:
+        cle = max((c for c in table if mc.prefixe(modele, c)), key=len, default=modele)
+        if cle != modele:  # sans entrée du tout : repli de famille (dernière génération), pas une version plus ancienne
+            fautifs[modele] = cle
+    assert len(CLAUDE_TARIFES) >= 24
+    assert fautifs == {}
+
+
+def test_valeurs_reprises_en_dur():
+    assert mc.ttft("claude-fable-5-2") == 3.89
+    assert mc.ttft("claude-fable-5") == 3.58
+    assert mc.parametres("claude-fable-5-2") == (1340, 1340, 134, 400)
+    assert mc.parametres("claude-sonnet-5-6") == (293, 293, 29, 88)
+    assert mc.parametres("claude-opus-4-8") == (670, 670, 67, 200)
+    assert mc.parametres("claude-haiku-4-5") == (10, 35, 10, 35)
+
+
+def _a(minute: int, modele: str, ecrit: int, lu: int, ttl: str = "5m") -> dict:
+    return {"id": f"m{minute}", "modele": modele, "ts": f"2026-12-20T{10 + minute // 60}:{minute % 60:02d}:00Z", "entree": 0, "sortie": 0,
+            "lu": lu, "ecrit_5m": ecrit if ttl == "5m" else 0, "ecrit_1h": ecrit if ttl == "1h" else 0}
+
+
+# Écriture de 100 k tokens : Opus 5.5 et 5.6 à 4 $ l'entrée, 0,50 $ (5 min) ou 0,80 $ (1 h) ; lecture 0,02 $.
+@pytest.mark.parametrize(
+    "liste, expirations, reecriture, cout, contrefactuel",
+    [
+        # même modèle, 10 min de pause : expiration, qu'un cache d'une heure aurait évitée
+        ([_a(0, OPUS_56, 100_000, 0), _a(10, OPUS_56, 100_000, 0)], 1, 0.5, 1.0, 0.82),
+        # deux écritures d'un même identifiant : toujours une expiration
+        ([_a(0, OPUS_56, 100_000, 0), _a(10, OPUS_56 + "[1m]", 100_000, 0)], 1, 0.5, 1.0, 0.82),
+        # changement de modèle : ni expiration ni gain, les deux écritures auraient eu lieu à 1 h
+        ([_a(0, OPUS_56, 100_000, 0), _a(10, OPUS_55, 100_000, 0)], 0, 0.0, 1.0, 1.6),
+        # A -> B -> A, retour qui relit l'ancien cache : volumes gardés
+        ([_a(0, OPUS_56, 100_000, 0), _a(1, OPUS_55, 100_000, 0), _a(2, OPUS_56, 0, 100_000)], 0, 0.0, 1.02, 1.62),
+        # l'appel suivant sur le même modèle redevient comparable : expiration comptée
+        ([_a(0, OPUS_56, 100_000, 0), _a(10, OPUS_55, 100_000, 0), _a(20, OPUS_55, 100_000, 0)], 1, 0.5, 1.5, 1.62),
+        # TTL 1 h, retour après 10 min : pas de perte supposée à 5 min (0,02 $ lu, pas 0,50 $ réécrit)
+        ([_a(0, OPUS_56, 100_000, 0, "1h"), _a(1, OPUS_55, 100_000, 0, "1h"), _a(11, OPUS_56, 1_000, 100_000, "1h")],
+         0, 0.0, 1.628, 1.025),
+    ],
+)
+def test_changement_de_modele_ni_expiration_ni_gain(liste, expirations, reecriture, cout, contrefactuel):
+    c = mc.couts(liste)
+    assert c["expirations"] == expirations
+    assert c["reecriture"] == pytest.approx(reecriture)
+    assert c["cout"] == pytest.approx(cout)
+    assert c["contrefactuel"] == pytest.approx(contrefactuel)

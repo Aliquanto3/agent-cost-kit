@@ -362,4 +362,12 @@ describe('changement de modèle en direct', () => {
       A1: [{ modele: 'claude-sonnet-5-5', instant: m.now - 60_000 }],
     })
   })
+  test('niveau 0 : ⚠ bascule dès le changement, rien avant', async ($, on) => {
+    monde(on)
+    const niveau0 = async () => JSON.stringify(await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: props(160), viewport: plein })).find({ key: 'niveau' }))
+    await $.turn.complete(tour('claude-opus-5-6', 2000))
+    expect(await niveau0()).not.toContain('⚠')
+    await $.turn.complete(tour('claude-opus-5-5', 2000))
+    expect(await niveau0()).toMatch(/💰 ≈ [^·]+ · ⚠ bascule · 📖 /)
+  })
 })

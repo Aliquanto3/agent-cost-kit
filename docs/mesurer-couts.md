@@ -30,6 +30,8 @@ Le résumé donne :
 - les expirations médianes par agent ;
 - le coût qu'aurait l'autre TTL.
 
+Un changement de modèle entre deux appels réécrit le cache (chaque modèle a le sien) : cette écriture n'est comptée ni comme une expiration, ni comme un gain ou une perte de l'autre TTL ; le coût réel ne change pas. Au retour sur un modèle déjà utilisé (A, B, puis A), le script ne cherche pas si l'ancien cache avait expiré : les expirations sont alors un minimum.
+
 La méthode : faites 3 à 5 stories avec votre méthode actuelle, installez le kit, refaites 3 à 5 stories, comparez.
 
 Les prix (vérifiés sur la page de prix officielle, 5.6 relevés le 2026-12-22) sont dans `plugins/couts-session/donnees/tarifs.json` : Opus 5.5 et 5.6 à 4 / 20 $, Sonnet 5.5 et 5.6 à 2 / 10 $ avec une lecture du cache à 0,10 $, Haiku 5.5 à 0,10 / 0,50 $, et 5 fois plus au-delà de 100 k tokens de prompt.
