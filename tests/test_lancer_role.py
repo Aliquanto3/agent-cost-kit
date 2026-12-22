@@ -595,6 +595,25 @@ def test_sessions_vibe_sous_dossier_retenu_voisin_de_meme_prefixe_exclu(env):
     assert ids_vibe(env["wt"], "sid") == ["sid", "dedans"]
 
 
+def test_sessions_vibe_worktree_imbrique_exclu_sauf_descendance(env):
+    """Appel sur le dépôt principal, stories en parallèle dans ses propres .claude/worktrees."""
+    imbrique = env["wt"] / ".claude" / "worktrees" / "x"
+    git(["worktree", "add", "-q", "-b", "story-x", str(imbrique)], env["wt"])
+    (imbrique / "src").mkdir()
+    session_vibe("fille", imbrique, parent_session_id="sid")
+    session_vibe("parallele", imbrique)
+    session_vibe("parallele-src", imbrique / "src")
+    session_vibe("principal", env["wt"] / ".claude", checkout_root=str(env["wt"]))
+    assert ids_vibe(env["wt"], "sid") == ["sid", "fille", "principal"]
+    assert ids_vibe(imbrique, "parallele") == ["parallele", "fille", "parallele-src"]
+
+
+def test_sessions_vibe_worktree_imbrique_supprime_pendant_l_appel(env):
+    imbrique = env["wt"] / ".claude" / "worktrees" / "x"  # plus sur le disque : seul checkout_root le dit
+    session_vibe("parallele", imbrique, checkout_root=str(imbrique))
+    assert ids_vibe(env["wt"], "sid") == ["sid"]
+
+
 def test_sessions_claude_sans_memory_ni_dossier_sans_transcription(env):
     racine = lr.racine_claude(env["wt"])
     for sous in ("memory", "vide/tool-results", "avec-agents/subagents"):

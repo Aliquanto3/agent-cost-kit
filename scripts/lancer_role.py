@@ -253,11 +253,23 @@ def parents_vibe(dossier: Path, meta: dict) -> set[str]:
 
 
 def dans_worktree(meta: dict, worktree: Path) -> bool:
-    cwd = objet(meta.get("environment")).get("working_directory")
+    """Session ouverte dans le worktree ou un sous-dossier, hors dépôt imbriqué (`.claude/worktrees/x`)."""
+    cwd, extraction = objet(meta.get("environment")).get("working_directory"), meta.get("checkout_root")
     if not isinstance(cwd, str) or not cwd:
         return False
     try:
-        return Path(cwd).resolve().is_relative_to(worktree.resolve())  # sous-dossier admis, pas `wt-2`
+        top, dossier = worktree.resolve(), Path(cwd).resolve()
+        if not dossier.is_relative_to(top):  # sous-dossier admis, pas `wt-2`
+            return False
+        if isinstance(extraction, str) and extraction:  # noté par Vibe : vaut encore si le worktree est supprimé
+            racine = Path(extraction).resolve()
+            if racine != top and racine.is_relative_to(top):
+                return False
+        while dossier != top:
+            if (dossier / ".git").exists():
+                return False
+            dossier = dossier.parent
+        return True
     except (OSError, ValueError):
         return False
 
