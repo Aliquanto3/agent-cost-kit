@@ -509,6 +509,124 @@ def test_sessions_supplementaires_par_balayage(env, monkeypatch):
     assert code == 0 and ids[1:] == [sid_fixe] and "ancienne" not in ids
 
 
+def session_vibe(ident, cwd=None, meta=None, **liens):
+    """Dossier de session Vibe ; `meta` : contenu brut de meta.json à la place du JSON construit."""
+    dossier = lr.racine_vibe() / ident
+    dossier.mkdir(parents=True)
+    if meta is None and cwd is not None:
+        meta = json.dumps({"session_id": ident, "environment": {"working_directory": str(cwd)}, **liens})
+    if meta is not None:
+        (dossier / "meta.json").write_text(meta, encoding="utf-8")
+    return dossier
+
+
+def ids_vibe(wt, sid):
+    return [s["id"] for s in lr.sessions("vibe", wt, sid, time.time() - 5)]
+
+
+def test_sessions_vibe_paralleles_chacune_dans_son_worktree(env):
+    wt_a, wt_b = env["tmp"] / "wt-a", env["tmp"] / "wt-b"
+    session_vibe("a", wt_a)
+    session_vibe("b", wt_b)
+    assert ids_vibe(wt_a, "a") == ["a"]
+    assert ids_vibe(wt_b, "b") == ["b"]
+
+
+def test_sessions_vibe_autre_session_du_meme_worktree(env):
+    dossier = session_vibe("autre", str(env["wt"]) + os.sep)
+    liste = lr.sessions("vibe", env["wt"], "sid", time.time() - 5)
+    assert liste == [{"id": "sid", "chemin": None}, {"id": "autre", "chemin": str(dossier)}]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="casse et séparateurs indifférents sous Windows seulement")
+def test_sessions_vibe_worktree_casse_et_separateurs(env):
+    session_vibe("autre", str(env["wt"]).upper().replace("\\", "/"))
+    assert ids_vibe(env["wt"], "sid") == ["sid", "autre"]
+
+
+@pytest.mark.parametrize("lien", ["parent_session_id", "spawned_by_session_id", "started_by_session_id"])
+def test_sessions_vibe_descendance_quel_que_soit_l_ordre(env, lien):
+    ailleurs = env["tmp"] / "ailleurs"
+    session_vibe("a-petite-fille", ailleurs, **{lien: "b-fille"})  # lue avant sa mère
+    session_vibe("b-fille", ailleurs, **{lien: "sid"})
+    session_vibe("c-etrangere", ailleurs, **{lien: "inconnue"})
+    assert ids_vibe(env["wt"], "sid") == ["sid", "a-petite-fille", "b-fille"]
+
+
+@pytest.mark.parametrize("meta", [None, "{pas du json", "[]", '{"environment": "x"}',
+                                  '{"environment": {"working_directory": 3}, "parent_session_id": ["sid"]}',
+                                  '{"environment": {"working_directory": ""}}'])
+def test_sessions_vibe_meta_absent_ou_invalide_exclue(env, monkeypatch, meta):
+    monkeypatch.chdir(env["wt"])  # un chemin vide ne doit pas désigner le répertoire courant
+    session_vibe("autre", meta=meta)
+    assert ids_vibe(env["wt"], "sid") == ["sid"]
+
+
+def resume_vibe(dossier, identity=None, session=None, brut=None):
+    """listing-summary.json d'une session Vibe ; `brut` : contenu à la place du JSON construit."""
+    dossier.mkdir(parents=True, exist_ok=True)
+    texte = brut if brut is not None else json.dumps(
+        {"summary_version": 1, "entry": {"identity": identity or {}, "session": session or {}}})
+    (dossier / "listing-summary.json").write_text(texte, encoding="utf-8")
+
+
+@pytest.mark.parametrize("champs", [{"identity": {"parent_session_id": "sid"}},
+                                    {"session": {"parentSessionId": "sid"}}])
+def test_sessions_vibe_fille_sans_meta_reliee_par_listing_summary(env, champs):
+    resume_vibe(lr.racine_vibe() / "b-fille", **champs)
+    resume_vibe(lr.racine_vibe() / "a-petite-fille", identity={"parent_session_id": "b-fille"})
+    resume_vibe(lr.racine_vibe() / "c-etrangere", identity={"parent_session_id": "inconnue"})
+    assert ids_vibe(env["wt"], "sid") == ["sid", "a-petite-fille", "b-fille"]
+
+
+@pytest.mark.parametrize("brut", ["{pas du json", "[]", '{"entry": "x"}', '{"entry": {"identity": 1, "session": []}}',
+                                  '{"entry": {"identity": {"parent_session_id": ["sid"]}}}'])
+def test_sessions_vibe_listing_summary_invalide_sans_exception(env, brut):
+    resume_vibe(lr.racine_vibe() / "autre", brut=brut)
+    session_vibe("du-worktree", env["wt"])
+    resume_vibe(lr.racine_vibe() / "du-worktree", brut=brut)
+    assert ids_vibe(env["wt"], "sid") == ["sid", "du-worktree"]
+
+
+def test_sessions_vibe_sous_dossier_retenu_voisin_de_meme_prefixe_exclu(env):
+    session_vibe("dedans", env["wt"] / "src" / "pkg")
+    session_vibe("voisin", env["wt"].parent / (env["wt"].name + "-2"))
+    session_vibe("au-dessus", env["wt"].parent)
+    assert ids_vibe(env["wt"], "sid") == ["sid", "dedans"]
+
+
+def test_sessions_vibe_worktree_imbrique_exclu_sauf_descendance(env):
+    """Appel sur le dépôt principal, stories en parallèle dans ses propres .claude/worktrees."""
+    imbrique = env["wt"] / ".claude" / "worktrees" / "x"
+    git(["worktree", "add", "-q", "-b", "story-x", str(imbrique)], env["wt"])
+    (imbrique / "src").mkdir()
+    session_vibe("fille", imbrique, parent_session_id="sid")
+    session_vibe("parallele", imbrique)
+    session_vibe("parallele-src", imbrique / "src")
+    session_vibe("principal", env["wt"] / ".claude", checkout_root=str(env["wt"]))
+    assert ids_vibe(env["wt"], "sid") == ["sid", "fille", "principal"]
+    assert ids_vibe(imbrique, "parallele") == ["parallele", "fille", "parallele-src"]
+
+
+def test_sessions_vibe_worktree_imbrique_supprime_pendant_l_appel(env):
+    imbrique = env["wt"] / ".claude" / "worktrees" / "x"  # plus sur le disque : seul checkout_root le dit
+    session_vibe("parallele", imbrique, checkout_root=str(imbrique))
+    assert ids_vibe(env["wt"], "sid") == ["sid"]
+
+
+def test_sessions_claude_sans_memory_ni_dossier_sans_transcription(env):
+    racine = lr.racine_claude(env["wt"])
+    for sous in ("memory", "vide/tool-results", "avec-agents/subagents"):
+        (racine / sous).mkdir(parents=True)
+    (racine / "memory" / "MEMORY.md").write_text("x", encoding="utf-8")
+    (racine / "avec-agents" / "subagents" / "agent-1.jsonl").write_text("{}", encoding="utf-8")
+    (racine / "autre.jsonl").write_text("{}", encoding="utf-8")
+    liste = lr.sessions("claude", env["wt"], "sid", time.time() - 5)
+    assert liste == [{"id": "sid", "chemin": None},
+                     {"id": "autre", "chemin": str(racine / "autre.jsonl")},
+                     {"id": "avec-agents", "chemin": str(racine / "avec-agents")}]
+
+
 # 10
 def test_consigne_100_ko_et_appel_sans_secret(env, monkeypatch, tmp_path):
     home = tmp_path / "home-faux"
