@@ -79,3 +79,11 @@ Garde-fous :
 **Pourquoi** : sur LibrarianBench (2026-12-21), une licence ajoutée à une liste blanche après un arbitrage d'Anaël (une ligne de code, un drapeau de configuration, de la documentation) partait en chaîne complète : revue Opus et deux suites complètes de 15 minutes, pour un risque porté par la décision et non par le code. Gain estimé, non mesuré : une revue Opus par retouche (environ 0,30 à 0,80 $ selon le contexte) et 15 minutes de poste par suite évitée.
 
 **Suivi** : journaliser l'étape `dev` avec la mention `retouche` (`- 2026-12-21 21:10 · 11.2 · dev · fini, retouche · abc1234`) ou `doc`. Après 10 retouches, compter les CI rouges à l'intégration et les reprises qui leur sont imputables. **Stable** si elles n'en ont pas plus que les petites stories ; **sinon**, restreindre les conditions ou retirer le niveau.
+
+## Suivi du cadrage des stories moyennes
+
+La voie légère (fiche d'environ 50 lignes et `REVIEW.md`) est le défaut des stories moyennes, multi-couches ou à risque. L'essai de décembre 2026 (`docs/spec-0.24.0.md`) ne prouve pas qu'elle vaut le cadrage BMAD : 2 réussites strictes sur 4 contre 4 sur 4, et `dev-story` n'y tournait pas sur le même modèle dans les deux bras. Ce suivi sert d'alerte en usage réel ; sans groupe témoin, il ne compare pas les deux voies.
+
+- **Noter** : l'étape `dev` du journal porte le cadrage de la story, `sans cadrage`, `fiche` ou `BMAD` (`- 2026-12-23 10:00 · 4.2 · dev · lancé, fiche · —`). Hors run, l'écrire en tête de la section `## Revue` de la fiche.
+- **Compter**, après 20 à 30 stories moyennes : stories avec au moins un constat Important, oublis entre couches (fichier, appelant ou test non réaligné), reprises de `dev-story`, coût par story (`mesurer-couts`).
+- **Décider** : si au moins 3 stories sur 20 ont un oubli entre couches qui n'a été vu qu'après la fusion, revenir au cadrage BMAD pour les stories multi-couches. Sinon, garder la voie légère. Ce seuil est un choix de prudence, pas une mesure.
