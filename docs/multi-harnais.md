@@ -37,6 +37,8 @@ Le script n'emploie jamais `--bare`, qui ignorerait hooks, plugins et `CLAUDE.md
 
 Sous Vibe, `--agent` n'est pas utilisé, parce que les TOML du kit sont de type `subagent` et que Vibe les refuse en session racine. Le TOML du rôle est cherché dans `VIBE_HOME/agents/<role>.toml`, puis dans `vibe-agents/` du kit. Son `active_model` donne l'alias. Ses `instructions` sont écrites dans `<rapport>.instructions.md` et passées par `--system-prompt-file`, et ses `enabled_tools` par `--enabled-tools`. Deux réglages du TOML ne sont pas reproduits : `disabled_skills` et les délais `[tools.bash]` (voir aussi docs/banc-vibe.md, écart 2).
 
+Codex : sondes prêtes (`bancs/sonde-codex/`, [spec](spec-sonde-codex-cli.md)), pas de lancement par `lancer_role.py`.
+
 ## Codes de sortie
 
 | Code | Incident | Condition |

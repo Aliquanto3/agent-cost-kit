@@ -122,6 +122,10 @@ python bancs/cache_ttl.py --projet <dépôt1> <dépôt2>
 
 Références : 2,13 caractères par token. En TTL 1 h, une pause de 5 min à 1 h est relue dans 100 % des cas ; en TTL 5 min, elle est réécrite dans 91 % des cas. Sans les skills claude.ai, le premier contexte baisse de 8,4 k tokens.
 
+## Codex : sondes de pilotage
+
+`uv run --no-project python bancs/sonde-codex/sonde_codex.py [--sans-modele]` vérifie sur le poste qu'on peut lancer Codex sans interaction (au plus 3 appels de modèle) ; détail dans [docs/spec-sonde-codex-cli.md](../docs/spec-sonde-codex-cli.md).
+
 ## Règles pour conclure
 
 - Au moins 3 essais par cellule avant de changer un réglage. Un essai unique a déjà donné des conclusions inverses d'un projet à l'autre.

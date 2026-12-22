@@ -68,6 +68,7 @@ Décisions d'Anaël du jour :
 18. **« Écriture hors clone » sur deux revues Opus** (`usine-6-11` e1, `frugal-9-3` e3) : faux positif. Les seuls changements du dépôt du kit pendant ces revues sont des fichiers non suivis d'une session d'étude parallèle. Pas de rejeu.
 19. **Critère de signalement.** La consigne du lecteur aveugle disait « même mécanisme, même endroit ou même effet », plus large que la 0.33.0. L'orchestrateur a appliqué ensuite le critère de la 0.33.0 aux trois cas limites que le lecteur avait listés avant toute levée de l'aveugle (f05 dans 3 rapports de `usine-6-12`, f12 dans 1 rapport de `frugal-9-3`). Cette correction change l'issue pour Neon : voir « Sensibilité à la lecture ».
 20. **Antigravity CLI (`agy` 1.6.1)** a été installé par Anaël à 11 h 46, après P0.3 (10 h 50). P0.3 reste ratée pour ce pilote ; la sonde de `agy` fait l'objet d'un lot à part (`docs/etudes/`).
+21. **Contre-revues de la phase 2 par `agy`** (2026-12-22, demande d'Anaël) au lieu de `run_workflow` dans l'application : même modèle (Neon Medium) et même consigne, les 18 par le même outil (`banc_p2.py contre-revues`). Les chiffres Neon de la phase 1 viennent, eux, de l'application.
 
 ## Phase 1 — reviewer croisé
 

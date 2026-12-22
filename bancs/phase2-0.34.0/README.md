@@ -7,14 +7,15 @@ Ce qui est joué (issue de la phase 1, `docs/banc-multi-harnais.md` sur la branc
 - **R0** : orchestrateur Opus (`lancer_role.py --harnais claude --role orchestrateur`), puis les sous-agents du kit `dev-story` (Sonnet), `second-avis` (Haiku) et `reviewer` (Opus). 6 chaînes.
 - **M1** : le même, sauf que le `dev-story` passe par `lancer_role.py --harnais vibe --role dev-story` (`cost-kit-dev` = flash/high), appelé par l'orchestrateur. 6 chaînes.
 - **R1** : pas rejoué. Ses 6 livrés de la 0.33.0 sont rejugés (`r1/*.patch`, coûts d'origine dans `r1/r1.json`).
-- **Juge** : Neon Medium (`inherit`) par `bancs/banc_contre_revue_antigravity.py`, soit 18 contre-revues (R0, M1 et R1), jouées dans des sessions Antigravity ouvertes à la main.
+- **Juge** : Neon Medium (`inherit`) par `bancs/banc_contre_revue_antigravity.py`, soit 18 contre-revues (R0, M1 et R1), jouées par `agy` (`contre-revues`), ou à la main dans l'application en repli.
 - Stories `usine-6-12` et `frugal-9-3`, 3 essais chacune, ordre tiré au sort (graine 342, consignée dans `plans/P2.json`).
 
 ## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `banc_p2.py` | pilote (stdlib) : `verifier-poste`, `plan`, `prep`, `run`, `statut`, `antigravity`, `bilan` |
+| `banc_p2.py` | pilote (stdlib) : `verifier-poste`, `plan`, `prep`, `run`, `statut`, `antigravity`, `contre-revues`, `bilan` |
+| `contre_revue_agy.py` | contre-revues par `agy` (commande `contre-revues`) |
 | `plans/P2.json` | plan figé : 12 chaînes dans l'ordre tiré, 6 livrés R1, ordre des 18 contre-revues. `banc_p2.py plan` le régénère à l'identique (`tests/test_banc_p2.py` le vérifie) |
 | `r1/*.patch`, `r1/r1.json` | livrés R1 de la 0.33.0 (`git diff --binary base..livré`) ; SHA, coût et oracles d'origine |
 
@@ -24,7 +25,7 @@ La racine de travail (clones, sorties, prompts) est hors du dépôt : `BANC_P2_R
 
 ### 1. Installation (une fois)
 
-1. Outils : `git`, `gh` (connecté), `uv`, Claude Code (`claude`, connecté au compte Max), Mistral Vibe (`vibe`, connecté), et l'application Antigravity (connectée au compte Google AI Pro).
+1. Outils : `git`, `gh` (connecté), `uv`, Claude Code (`claude`, connecté au compte Max), Mistral Vibe (`vibe`, connecté), et Antigravity CLI (`agy`, `agy login`, compte Google AI Pro) ; à défaut, l'application Antigravity.
 2. Plugin du kit, version 0.40.0 ou plus, en portée utilisateur : `claude plugin marketplace add Aliquanto3/agent-cost-kit` puis `claude plugin install agent-cost-kit@agent-cost-kit`. Mod `suivi-run` aussi (`claude plugin install suivi-run@agent-cost-kit`) : il écrit `~/.claude/cost-kit/quota.json`, sans lequel le run s'arrête (voir « Garde-fous »). Le fichier n'apparaît qu'après une session Claude Code interactive où le mod est actif.
    Vibe n'a pas de commande d'état de connexion sans appel de modèle : ouvrir `vibe` une fois et le fermer sans rien envoyer (un écran de connexion signale un compte déconnecté).
 3. Alias Vibe du kit (`cost-kit-dev` = `mistral-5-0-flash` / `high`) et agents Vibe : `uv run --no-project python scripts/installer_vibe.py`. Ajouter aussi, si absent, un modèle `deepseek-v4-1-flash-1017` en `thinking = "high"` dans `~/.vibe/config.toml` (orchestrateur Vibe recommandé ; juge de repli).
@@ -36,7 +37,7 @@ La racine de travail (clones, sorties, prompts) est hors du dépôt : `BANC_P2_R
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py verifier-poste
 ```
 
-Il contrôle les 5 outils et leur version, la connexion de `gh` (`gh auth status`) et de `claude` (`claude auth status`, sans appel de modèle), le plugin (0.40.0 ou plus), les modèles Vibe (flash/high par `cost-kit-dev`, deepseek/high), l'espace disque (25 Go libres pour 18 clones et leurs venv) et le pool non paginé du noyau (moins de 3 Go). Il signale aussi un `quota.json` absent. Code 0 : poste prêt. Code 1 : il liste ce qui manque.
+Il contrôle les 5 outils et leur version, la connexion de `gh` (`gh auth status`) et de `claude` (`claude auth status`, sans appel de modèle), le plugin (0.40.0 ou plus), les modèles Vibe (flash/high par `cost-kit-dev`, deepseek/high), l'espace disque (25 Go libres pour 18 clones et leurs venv) et le pool non paginé du noyau (moins de 3 Go). Il signale aussi un `quota.json` absent, et dit si `agy` est présent et connecté (avis seulement). Code 0 : poste prêt. Code 1 : il liste ce qui manque.
 
 ### 3. Préparer
 
@@ -44,7 +45,7 @@ Il contrôle les 5 outils et leur version, la connexion de `gh` (`gh auth status
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep
 ```
 
-Il clone les dépôts publics `Aliquanto3/usine-migration-jira-demo` et `Aliquanto3/frugal-ai-workbench`, et vérifie que la base et la tête de chaque story existent sur GitHub. S'il en manque une, il s'arrête sans rien préparer (code 2) et le dit. Sinon il écrit les specs tronquées (`specs/`), prépare un clone jetable par chaîne et par essai (sans remote, `main` locale à la base, `uv sync`), et les 6 clones R1 avec leur `livre.patch` appliqué et commité. Relancé, il garde les clones déjà prêts. Compter de 10 à 30 min (venv de `frugal-ai-workbench`).
+Il clone les dépôts publics `Aliquanto3/usine-migration-jira-demo` et `Aliquanto3/frugal-ai-workbench`, et vérifie que la base et la tête de chaque story existent sur GitHub. S'il en manque une, il s'arrête sans rien préparer (code 2) et le dit. Sinon il écrit les specs tronquées (`specs/`), prépare un clone jetable par chaîne et par essai (sans remote, `main` locale à la base, `uv sync`), et les 6 clones R1 avec leur `livre.patch` appliqué et commité (`uv sync` aussi : le juge doit pouvoir les exécuter). Relancé, il garde les clones déjà prêts (un clone R1 sans venv garni est refait). Compter de 10 à 30 min (venv de `frugal-ai-workbench`).
 
 ### 4. Le run de nuit
 
@@ -57,7 +58,22 @@ uv run --no-project python bancs/phase2-0.34.0/banc_p2.py run bancs/phase2-0.34.
 - Chaque essai : orchestrateur par `lancer_role.py`, rapport repris de la sortie standard si le fichier manque (écart 16), appels imbriqués journalisés (chaque code non nul de `lancer_role.py` est un incident), contrôles Git (`.git/banc-shas.txt`, commits du dev au livré, aucun merge), oracles du dépôt, empreinte hors clone, `livre.patch`, coût par `mesurer_couts.py --appels`. Le clone est gardé pour les contre-revues.
 - `statut` donne l'état et le coût cumulé ; `bilan` écrit `bilan.csv` dans la racine.
 
-### 5. Contre-revues Antigravity (étape humaine, après le run)
+### 5. Contre-revues (après le run)
+
+```
+uv run --no-project python bancs/phase2-0.34.0/banc_p2.py contre-revues bancs/phase2-0.34.0/plans/P2.json
+```
+
+Il joue les 18 contre-revues par Antigravity CLI (`agy`, connecté par `agy login` au compte Google AI Pro ; PATH, sinon `%LOCALAPPDATA%\agy\bin\agy.exe`), une à la fois dans l'ordre du plan, avec la même consigne que les prompts manuels. Les 18 passent par ce même outil : le juge reste identique d'une configuration à l'autre.
+
+- Options : `--only <identifiants>`, `--rejouer` (refait aussi les réussies ; l'ancien JSON devient `ancien-…`, son coût reste compté), `--modele` (défaut `gemini-4-neon-medium`), `--delai` en secondes (défaut 1800 ; à l'expiration, tout l'arbre de processus est tué).
+- Sortie : `antigravity/<id>/out/cr-<story>-<étiquette>-e1.json`. Un clone sans venv garni est sauté sans être payé (code 1). Un échec (code, délai, statut, réponse vide, autre modèle) écrit `echec-…json`, que `bilan` ignore ; relancer la commande le rejoue. Trois échecs de suite arrêtent (code 3) ; des échecs isolés rendent le code 1.
+- Le juge ne reçoit, par `--add-dir`, que `entree-juge/<id>/` (consigne, diff, spec et fiches ; vidé à chaque appel) ; répertoire courant : le clone. Réglages d'appel : écriture et commandes Git qui modifient refusées ; `read_file` refusé sur les dépôts du kit, les clones de travail voisins des deux projets, et toute la racine sauf ce clone et cette entrée ; `useG1Credits` à `false`. Ses commandes n'ont pas de réseau : `UV_NO_SYNC=1` fait prendre à `uv run` le venv du clone tel quel. Flux, stderr, stdin et réglages de chaque essai restent dans `antigravity/<id>/`.
+- Arrêts (code 3) : quota Gemini à 10 % de reste ou moins sur une fenêtre, ou illisible (`agy usage --json`) ; plafond de la phase. Un `HEAD` ou un `git status` du clone qui change est un incident, sans nettoyage.
+- Incident « isolement du juge » : `uv run python -c` lit partout malgré les refus, donc le flux est relu après chaque appel. Un outil qui cite `verite-terrain` ou un chemin interdit est consigné, avec « (refusé) » si `agy` l'a bloqué. Un accès non refusé peut fausser le verdict : lire le flux, puis rejouer par `--only <id> --rejouer` s'il a abouti. Un chemin construit par le code du juge échappe à ce contrôle.
+- Une seule commande `contre-revues` à la fois par racine (code 3 sinon). `--modele` n'accepte qu'un modèle Gemini, seul groupe de quota surveillé (code 64).
+
+**Repli manuel** (application Antigravity) :
 
 ```
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py antigravity bancs/phase2-0.34.0/plans/P2.json
@@ -79,7 +95,7 @@ Les résultats et les écarts du jour vont dans `docs/banc-multi-harnais.md` (se
 
 ## Garde-fous
 
-- **Plafond 37 $** en équivalent API pour la phase 2 (devis accepté), dont 16 $ réservés aux 18 contre-revues Neon. Le pilote n'ouvre plus de chaîne quand les chaînes cumulées, plus le `max_price` des chaînes en vol (6 $, 8 $ en M1 avec le dev Vibe), atteignent 21 $ : la chaîne suivante attend la fin de celles en vol. Un coût non mesuré est un incident, compté à ce `max_price`. Alerte dès 13,60 $ (80 % du plafond total, réserve déduite).
+- **Plafond 37 $** en équivalent API pour la phase 2 (devis accepté), dont 16 $ réservés aux 18 contre-revues Neon. `contre-revues` n'en lance plus quand les chaînes, les contre-revues déjà payées (échecs compris) et 1 $ de réserve dépassent 37 $ ; un coût non mesuré compte 1 $. Le pilote n'ouvre plus de chaîne quand les chaînes cumulées, plus le `max_price` des chaînes en vol (6 $, 8 $ en M1 avec le dev Vibe), atteignent 21 $ : la chaîne suivante attend la fin de celles en vol. Un coût non mesuré est un incident, compté à ce `max_price`. Alerte dès 13,60 $ (80 % du plafond total, réserve déduite).
 - **Quota** : avant chaque chaîne, le pilote lit `~/.claude/cost-kit/quota.json` (mod `suivi-run`) et s'arrête si une fenêtre atteint 90 % et que sa `remise` n'est pas passée (un relevé d'avant la remise ne bloque plus). Fichier absent ou illisible : arrêt (code 3, « quota inconnu »). Option explicite `--sans-quota` : le pilote ne lit plus le quota, et la session le relève (`/usage`) avant chaque série et à chaque réveil, et coupe le run à 90 %.
 - **Pool non paginé** : arrêt à 3 Go (seuil de la spec ; `BANC_P2_SEUIL_POOL_GO` pour le changer, à consigner en écart).
 - **Pas de `--bare`** : `lancer_role.py` ne l'emploie jamais, hooks, plugins et `CLAUDE.md` restent chargés.
@@ -97,9 +113,9 @@ Tu pilotes ce soir la phase 2 du banc 0.34.0, seul, jusqu'au matin. Lis d'abord 
 2. Lance `uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep`, en arrière-plan (run_in_background), et attends sa fin. Code 2 : un SHA de base manque sur GitHub, arrête-toi et dis lequel.
 3. Relève le quota Claude (/usage) et note-le. Lance en arrière-plan `uv run --no-project python bancs/phase2-0.34.0/banc_p2.py run bancs/phase2-0.34.0/plans/P2.json --workers 2`. Attends sa fin sans sonder en boucle : un réveil au plus toutes les 30 min, pour lire `banc_p2.py statut` et le quota. Ne lance rien d'autre de lourd sur le poste pendant le run.
 4. Si le run s'arrête (code 3 : plafond, quota à 90 %, quota inconnu ou pool non paginé) : quota, attends la remise puis relance la même commande `run` ; quota inconnu (pas de quota.json), relance avec `--sans-quota` et relève /usage toi-même à chaque réveil, en coupant le run à 90 %. À la relance, le pilote rejoue seul une fois un essai « à rejouer » (jamais un incident de protocole) : n'utilise pas `--rejouer`. Signale-moi chaque incident. Ne dépasse jamais le plafond de 37 $ ; à l'alerte, préviens-moi.
-5. À la fin du run : `banc_p2.py antigravity bancs/phase2-0.34.0/plans/P2.json`, puis `banc_p2.py bilan bancs/phase2-0.34.0/plans/P2.json`. Les contre-revues Antigravity sont mon étape : laisse-moi les chemins des deux prompts.
+5. À la fin du run : `banc_p2.py contre-revues bancs/phase2-0.34.0/plans/P2.json` en arrière-plan, puis `banc_p2.py bilan bancs/phase2-0.34.0/plans/P2.json`. Code 1 : relance une fois la même commande. Code 3 sur quota : attends la remise affichée et relance ; autre code 3, préviens-moi. Si `agy` est absent ou non connecté : `banc_p2.py antigravity …` et laisse-moi les chemins des deux prompts.
 6. Consigne dans docs/banc-multi-harnais.md une section « Phase 2 » : déroulé, coûts par configuration et par story, incidents, écarts au protocole datés (horloge lue par Python). Le dépouillement selon la règle de décision attend les contre-revues.
 7. Commite le journal (bancs/resultats/0.34.0/journal.csv) et le document avec le préfixe `docs(banc):`, pousse la branche feat/banc-phase2-portable. Aucune PR fusionnée, aucun push --force.
 
-Rends-moi au matin, en 15 lignes au plus : essais faits et à rejouer, coût cumulé, quota avant et après, incidents, ce qui m'attend (contre-revues).
+Rends-moi au matin, en 15 lignes au plus : essais faits et à rejouer, coût cumulé, quota avant et après, incidents, ce qui m'attend.
 ```
