@@ -72,7 +72,7 @@ Les règles ci-dessus classent des *stories*. Beaucoup de changements n'en sont 
 Garde-fous :
 - un changement qui **relâche une garde** (sécurité, licence, publication) n'est une retouche que si la décision humaine est consignée avec sa date ; sinon, chaîne complète ;
 - un changement dans un module importé partout (chargeur de configuration, registre, `conftest`) n'est jamais une retouche ;
-- dans le doute, le niveau au-dessus.
+- dans le doute, le niveau plus exigeant.
 
 **Suite complète** : une fois par intégration dans la branche principale (ou par la CI de branche) et à mi-parcours d'un run, pas après chaque retouche quand la dernière suite complète de la branche est verte.
 
