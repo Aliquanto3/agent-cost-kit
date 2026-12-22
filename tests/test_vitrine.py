@@ -133,13 +133,15 @@ def test_vitrine_anglaise_gardee():
 
 def test_version_identique_partout():
     """Une seule version : manifeste Claude Code, manifestes Vibe et Antigravity, pyproject, tête du
-    CHANGELOG et commande uvx des deux README."""
+    CHANGELOG (hors « Non publié ») et commande uvx des deux README."""
     version = json.loads((RACINE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
     for rel in ("vibe/plugin.json", "plugins/antigravity/plugin.json"):
         assert json.loads((RACINE / rel).read_text(encoding="utf-8"))["version"] == version, rel
     assert re.search(rf'^version = "{re.escape(version)}"$', (RACINE / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
-    assert (RACINE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[2].startswith(f"- **{version}**")
+    entrees = [x for x in (RACINE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if x.startswith("- **")]
+    publiees = entrees[1:] if entrees[0].startswith("- **Non publié**") else entrees  # une seule, en tête
+    assert publiees[0].startswith(f"- **{version}**")
     for texte in (README, (RACINE / "README.fr.md").read_text(encoding="utf-8")):
         assert f"agent-cost-kit@v{version} " in texte and f"(version {version})" in texte
 

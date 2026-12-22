@@ -65,7 +65,7 @@ Le manifeste est écrit à côté de `--rapport`, même en cas d'échec (en UTF-
 - `debut` et `fin` (heure locale avec fuseau), `duree_s` ;
 - `code_harnais`, qui vaut null pour les codes 3, 64 et 124 ;
 - `code`, `incident`, `incidents`, `arbre_sale` ;
-- `sessions` : une liste de `{"id", "chemin"}`. `sessions[0].id` est l'uuid passé par `--session-id`. Viennent ensuite les sessions apparues pendant l'appel sous la racine du harnais :
+- `sessions` : une liste de `{"id", "chemin"}`. `sessions[0].id` est l'uuid passé par `--session-id`. Viennent ensuite les sessions modifiées pendant l'appel sous la racine du harnais (voir Limites pour le tri) :
   - sous Claude, `(CLAUDE_CONFIG_DIR ou ~/.claude)/projects/<worktree encodé>` ;
   - sous Vibe, `(VIBE_HOME ou ~/.vibe)/logs/session/unified`.
 
@@ -84,6 +84,6 @@ Les sorties du harnais vont dans `<rapport>.stdout.txt` et `<rapport>.stderr.txt
 - **Petit-enfant détaché :** un processus lancé hors de l'arbre (`setsid`, `DETACHED_PROCESS`) échappe au délai.
 - **Sortie normale :** quand le harnais sort de lui-même avant le délai, le script ne tue pas les processus qu'il a laissés derrière lui.
 - **Commandes interdites sous Claude :** `--disallowedTools` filtre par préfixe de commande. Une forme détournée comme `git -C <dossier> push` ou `env git push` n'est pas filtrée. La garantie vient des permissions du dépôt distant, pas de cette liste.
-- **Sessions supplémentaires :** elles sont trouvées par la date de modification sous la racine du harnais. Sous Vibe, cette racine est commune à tous les projets : une session lancée en parallèle, hors de l'appel, peut donc être listée. `sessions[0]` reste l'uuid fixé par le script.
+- **Sessions supplémentaires :** elles sont trouvées par la date de modification sous la racine du harnais. Sous Claude, `memory` et les dossiers sans transcription sont écartés. Sous Vibe, la racine est commune à tous les projets : n'est retenue qu'une session dont le `meta.json` désigne le worktree de l'appel, ou qui descend d'une session retenue ; une autre session lancée dans le même worktree pendant l'appel reste listée. `sessions[0]` reste l'uuid fixé par le script.
 - **Écriture hors du worktree :** elle n'est pas empêchée. Seules la limite par dossier de travail et les permissions du harnais sont garanties. Le script contrôle l'état Git du worktree, pas le reste du disque.
 - **Appel long depuis Claude Code :** l'outil Bash est limité à 10 min au premier plan. Un appel plus long part donc en arrière-plan, avec un signal de réveil.
