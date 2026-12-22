@@ -72,6 +72,10 @@ Décisions d'Anaël du jour :
 22. **Pool non paginé, 4 Go au lieu de 3** (Anaël, 2026-12-22, 10 h 41), par `BANC_P2_SEUIL_POOL_GO=4`, pour finir la phase 2 sur le PC « Dumas ». Le run lancé à 9 h 40 s'est arrêté à 10 h 46 à 3,04 Go ; la montée n'est portée par aucun processus visible.
 23. **Plafond de la phase 2 relevé de 37 à 54 $** (Anaël, 2026-12-22, trois essais gardés) : 42 $ pour les 12 chaînes, 12 $ pour les 18 contre-revues. La première chaîne M1 (`usine-6-12` e2) a coûté 3,50 $ au lieu de 1,3 à 1,8 $ : revue Opus 1,66 $, seconde passe 0,78 $, orchestrateur 0,87 $, dev Vibe 0,16 $, second avis 0,03 $. Le devis ne comptait qu'une passe à 0,80 $.
 24. **Modèles 5.6** : les alias `opus` et `sonnet` de Claude Code 2.1.354 servent Opus 5.6 et Sonnet 5.6 en phase 2, contre les 5.5 en phase 1 (2.1.353). Les deux configurations jouées, R0 et M1, sont touchées de la même façon. Quota Claude relevé à la main (`--sans-quota`, pas de `quota.json` sur ce PC).
+25. **`frugal-9-3` R0 e2 marqué « à rejouer » à tort, gardé.** L'application de bureau Vibe, ouverte par Anaël, a réécrit `~/.vibe/config.toml` à 10 h 49 (plugin `vibe-security` activé). Aucune des 172 actions de la chaîne ne mentionne Vibe. Pour les chaînes M1 suivantes, l'application a été fermée et le plugin retiré, puis remis après la dernière. `usine-6-12` M1 e2 avait fini son développement à 10 h 11, donc avant ce changement.
+26. **Ordre des essais.** L'ordre tiré (graine 342) n'a pas été tenu : après les deux premières chaînes, les cinq R0 restantes sont passées avant les cinq M1, le temps de régler l'écart 25.
+27. **`frugal-9-3` M1 e1 rejoué une fois**, comme le prévoit la spec. L'API Mistral a répondu 404 (« no Route matched with those values ») après 10 min de développement, sans commit. Coût de l'échec : 0,69 $, compté à part.
+28. **Coûts Vibe du journal surestimés sur cinq lignes `essai`.** `lancer_role.py` rattachait à un appel Vibe toutes les sessions Vibe ouvertes en même temps, donc celles de la chaîne parallèle. Le journal garde les valeurs brutes du pilote ; les tableaux de la phase 2 ci-dessous reprennent la seule session de chaque appel. Correctif : branche `fix/sessions-vibe-paralleles`.
 
 ## Phase 1 — reviewer croisé
 
@@ -119,3 +123,35 @@ Configurations jouées : R0 et M1 (6 chaînes chacune), rejugement des 6 livrés
 | **Total** | | **31 à 37 $** | **2 à 4 $** | |
 
 Le devis accepté (20 à 30 $) est dépassé de 7 $ au plus, du fait des contre-revues Neon, plus chères que prévu. Les 18 contre-revues demandent des sessions Antigravity d'Anaël, sauf si le lot de sonde de `agy` aboutit avant.
+
+## Phase 2 — chaînes jouées (2026-12-22)
+
+Les 12 chaînes sont livrées, oracles du projet verts (9 h 40 à 17 h 26, deux à la fois, trois essais par case). **La qualité n'est pas encore jugée** : les 18 contre-revues Antigravity attendent la remise du quota Gemini, le 26 décembre à 23 h 59. Aucune décision de grille avant elles.
+
+### Coût par chaîne (équivalent API)
+
+| Configuration | Story | e1 | e2 | e3 | Moyenne |
+|---|---|---:|---:|---:|---:|
+| R0, tout Claude | `usine-6-12` | 2,42 $ | 2,54 $ | 2,90 $ | 2,62 $ |
+| M1, dev par Vibe | `usine-6-12` | 3,17 $ | 3,50 $ | 2,23 $ | 2,97 $ |
+| R0, tout Claude | `frugal-9-3` | 2,84 $ | 5,01 $ | 3,56 $ | 3,81 $ |
+| M1, dev par Vibe | `frugal-9-3` | 2,68 $ | 3,38 $ | 4,40 $ | 3,49 $ |
+
+Moyenne des six chaînes : 3,21 $ en R0, 3,23 $ en M1.
+
+### Coût moyen par rôle
+
+| Configuration | Story | Développement | Second avis | Relecture Opus | Orchestration | Durée |
+|---|---|---:|---:|---:|---:|---:|
+| R0 | `usine-6-12` | 0,69 $ | 0,04 $ | 1,36 $ | 0,53 $ | 48 min |
+| M1 | `usine-6-12` | 0,14 $ | 0,03 $ | 2,15 $ | 0,65 $ | 59 min |
+| R0 | `frugal-9-3` | 1,26 $ | 0,03 $ | 1,81 $ | 0,70 $ | 70 min |
+| M1 | `frugal-9-3` | 0,56 $ | 0,03 $ | 2,30 $ | 0,60 $ | 74 min |
+
+### Lecture
+
+- **Pas d'économie visible sur le total.** Vibe fait gagner 0,55 à 0,70 $ sur le développement ; la relecture Opus coûte 0,49 à 0,79 $ de plus derrière lui. Avec trois essais et des coûts qui varient du simple au presque double dans une même case, les écarts entre R0 et M1 restent dans le bruit.
+- **Déplacement de quota.** M1 consomme moins de quota Claude (2,88 $ par chaîne contre 3,21 $) et facture 0,35 $ par chaîne chez Mistral.
+- **La relecture est le premier poste** dans les deux configurations. Le devis la comptait à 0,80 $ : elle coûte 1,4 à 2,3 $, avec une seconde passe dans 8 chaînes sur 12. D'où 39,33 $ de chaînes, échec compris, contre 15 à 21 $ prévus, sous le plafond relevé de 42 $.
+- **Taille des livraisons.** Sur `frugal-9-3`, M1 livre 727 à 920 lignes ajoutées, contre 505 à 509 en R0. À regarder dans les contre-revues.
+- **Facturé par Mistral :** 2,36 $ d'après les tarifs du kit, échec compris (devis : 2 à 4 $). Facture non vérifiée.
