@@ -562,6 +562,39 @@ def test_sessions_vibe_meta_absent_ou_invalide_exclue(env, monkeypatch, meta):
     assert ids_vibe(env["wt"], "sid") == ["sid"]
 
 
+def resume_vibe(dossier, identity=None, session=None, brut=None):
+    """listing-summary.json d'une session Vibe ; `brut` : contenu à la place du JSON construit."""
+    dossier.mkdir(parents=True, exist_ok=True)
+    texte = brut if brut is not None else json.dumps(
+        {"summary_version": 1, "entry": {"identity": identity or {}, "session": session or {}}})
+    (dossier / "listing-summary.json").write_text(texte, encoding="utf-8")
+
+
+@pytest.mark.parametrize("champs", [{"identity": {"parent_session_id": "sid"}},
+                                    {"session": {"parentSessionId": "sid"}}])
+def test_sessions_vibe_fille_sans_meta_reliee_par_listing_summary(env, champs):
+    resume_vibe(lr.racine_vibe() / "b-fille", **champs)
+    resume_vibe(lr.racine_vibe() / "a-petite-fille", identity={"parent_session_id": "b-fille"})
+    resume_vibe(lr.racine_vibe() / "c-etrangere", identity={"parent_session_id": "inconnue"})
+    assert ids_vibe(env["wt"], "sid") == ["sid", "a-petite-fille", "b-fille"]
+
+
+@pytest.mark.parametrize("brut", ["{pas du json", "[]", '{"entry": "x"}', '{"entry": {"identity": 1, "session": []}}',
+                                  '{"entry": {"identity": {"parent_session_id": ["sid"]}}}'])
+def test_sessions_vibe_listing_summary_invalide_sans_exception(env, brut):
+    resume_vibe(lr.racine_vibe() / "autre", brut=brut)
+    session_vibe("du-worktree", env["wt"])
+    resume_vibe(lr.racine_vibe() / "du-worktree", brut=brut)
+    assert ids_vibe(env["wt"], "sid") == ["sid", "du-worktree"]
+
+
+def test_sessions_vibe_sous_dossier_retenu_voisin_de_meme_prefixe_exclu(env):
+    session_vibe("dedans", env["wt"] / "src" / "pkg")
+    session_vibe("voisin", env["wt"].parent / (env["wt"].name + "-2"))
+    session_vibe("au-dessus", env["wt"].parent)
+    assert ids_vibe(env["wt"], "sid") == ["sid", "dedans"]
+
+
 def test_sessions_claude_sans_memory_ni_dossier_sans_transcription(env):
     racine = lr.racine_claude(env["wt"])
     for sous in ("memory", "vide/tool-results", "avec-agents/subagents"):

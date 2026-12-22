@@ -233,21 +233,31 @@ def racine_vibe() -> Path:
     return vibe_home() / "logs" / "session" / "unified"
 
 
-def meta_vibe(dossier: Path) -> dict:
+def objet(valeur) -> dict:
+    return valeur if isinstance(valeur, dict) else {}
+
+
+def lire_objet_json(chemin: Path) -> dict:
     try:
-        meta = json.loads((dossier / "meta.json").read_text(encoding="utf-8"))
+        return objet(json.loads(chemin.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return {}
-    return meta if isinstance(meta, dict) else {}
+
+
+def parents_vibe(dossier: Path, meta: dict) -> set[str]:
+    """Liens de parenté de meta.json et, pour une fille qui n'en a pas, de listing-summary.json."""
+    entree = objet(lire_objet_json(dossier / "listing-summary.json").get("entry"))
+    liens = [meta.get(c) for c in ("parent_session_id", "spawned_by_session_id", "started_by_session_id")]
+    liens += [objet(entree.get("identity")).get("parent_session_id"), objet(entree.get("session")).get("parentSessionId")]
+    return {x for x in liens if isinstance(x, str)}
 
 
 def dans_worktree(meta: dict, worktree: Path) -> bool:
-    env = meta.get("environment")
-    cwd = env.get("working_directory") if isinstance(env, dict) else None
+    cwd = objet(meta.get("environment")).get("working_directory")
     if not isinstance(cwd, str) or not cwd:
         return False
     try:
-        return os.path.normcase(Path(cwd).resolve()) == os.path.normcase(worktree.resolve())
+        return Path(cwd).resolve().is_relative_to(worktree.resolve())  # sous-dossier admis, pas `wt-2`
     except (OSError, ValueError):
         return False
 
@@ -282,10 +292,10 @@ def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
             candidats.setdefault(ident, e)
     retenues = set(candidats)
     if harnais != "claude":  # racine Vibe commune à tous les projets : worktree de l'appel ou descendance
-        metas = {i: meta_vibe(e) for i, e in candidats.items()}
+        metas = {i: lire_objet_json(e / "meta.json") for i, e in candidats.items()}
+        parents = {i: parents_vibe(candidats[i], m) for i, m in metas.items()}
         retenues = {sid} | {i for i, m in metas.items() if dans_worktree(m, worktree)}
-        while filles := {i for i, m in metas.items() if i not in retenues and any(str(m.get(c)) in retenues for c in (
-                "parent_session_id", "spawned_by_session_id", "started_by_session_id"))}:
+        while filles := {i for i, p in parents.items() if i not in retenues and p & retenues}:
             retenues |= filles
     return liste + [{"id": i, "chemin": str(e)} for i, e in candidats.items() if i in retenues]
 
