@@ -230,8 +230,9 @@ def test_controle_des_outils_apres_coup(agy, capsys):
 
 @pytest.mark.parametrize(("texte", "attendu"), [
     ("cat ..", "racine/clones"), ("ls ../..", "racine"), ("rg x /srv/banc", "parent de racine"),
+    ("cat ../*/livre.py", "racine/clones/*/livre.py"),
     ("cat ~/depots/kit/a.md", "kit/a.md"), ("cat 'file:///srv/banc/rac/out/r.json'", "racine/out/r.json"),
-    ("cat \"/srv/mes depots/kit/a.md\"", "kit/a.md"), ("cat ../P2-A-e10/x", "racine/clones/p2-a-e10/x"),
+    ("cat \"/srv/mes depots/kit/a.md\"", "kit/a.md"), ("cat /srv/banc/rac/clones/P2-A-e10/x", "racine/clones/p2-a-e10/x"),
     ("sed 's/a/b/' src/x.py", None), ("git diff HEAD~1..HEAD", None), ("cat ../P2-A-e1/x", None),
     ("ls /srv/banc/rac-bis", None), ("rg / src", None)])
 def test_acces_interdit(monkeypatch, texte, attendu):
@@ -241,6 +242,26 @@ def test_acces_interdit(monkeypatch, texte, attendu):
     zones = [("racine", rac), ("kit", Path("/home/u/depots/kit")), ("kit", Path("/srv/mes depots/kit"))]
     acces = cr.acces_interdit(texte, zones, [clone], clone)
     assert (acces.lower() if acces else None) == attendu
+
+
+def test_chemin_relatif_depuis_un_sous_dossier(tmp_path):
+    """`..` qui reste dans le clone (sous-dossier courant) n'est pas un accès ; un vrai voisin en est un."""
+    rac = tmp_path.resolve() / "rac"
+    clone = rac / "clones" / "P2-A-e1"
+    for d in (clone / "src", rac / "clones" / "P2-A-e10", rac / "out"):
+        d.mkdir(parents=True)
+
+    def acces(texte, cwd=""):
+        a = cr.acces_interdit(texte, [("racine", rac)], [clone], clone, cwd)
+        return a.lower() if a else None
+
+    assert acces("cd src && cat ../tests/test_x.py") is None
+    assert acces("rg \"from '../utils'\" src") is None
+    assert acces("ls ..", str(clone / "src")) is None
+    assert acces("ls ../..", str(clone / "src")) == "racine/clones"
+    assert acces("cat ../P2-A-e10/absent.py") == "racine/clones/p2-a-e10/absent.py"
+    assert acces("cat " + "../" * 40 + "absent/x") is None  # remonte au-delà de la racine du disque
+    assert acces("cat ../../out/r.json") == "racine/out/r.json"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="formes de chemins Windows")

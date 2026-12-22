@@ -83,3 +83,14 @@ Base à jour (`origin/master` 450524e, 0 commit de retard). Vrai `agy` jamais ap
 - **Nit**, low, relecteur — reporté : non vérifié que le refus `read_file` couvre `list_dir`, `grep_search` et `find_by_name`, ni la forme sans lettre de lecteur pour une racine hors de `C:`. Le contrôle du flux couvre ces outils. À lire au premier appel réel (`--only`).
 - Portabilité Linux : relue, non exécutée (ni WSL ni Docker disponibles). Faux `agy` à shebang, `LOCALAPPDATA` absent géré, verrou `fcntl`, chemins sans lecteur. À confirmer par la CI de la PR.
 - Complexité : 0 constat (flux relu une fois par appel).
+
+### Passe 2 (2026-12-22, SHA revu 1bfda96, CI absente)
+
+Correctifs de la passe 1 seulement (`git diff ec179d1..HEAD`), base à jour (0 commit de retard). Vrai `agy` jamais appelé.
+
+- **Important**, medium, relecteur — faux incident « isolement du juge » sur une revue saine : `cd src && cat ../tests/x.py`, un `Cwd` dans un sous-dossier ou `rg "from '../utils'"` étaient lus comme un accès à `racine/clones/…` (reproduit). Corrigé : chemins relatifs résolus depuis `Cwd`, et ignorés si leur premier dossier hors du clone n'existe pas ; les jokers et les vrais voisins restent signalés. Limite : `cd src && ls ..` reste signalé à tort. Le nom du paramètre `Cwd` n'a pas été vu dans les flux réels relevés : s'il diffère, le repli est le clone.
+- **Nit**, low, relecteur — rejeté : le refus Git bloque aussi une lecture dont un argument est un de ces mots (`git log --grep add`). Un refus n'arrête pas l'appel, le diff est déjà fourni.
+- Refus de lecture : aucun ne couvre le clone jugé, son `.venv`, son entrée ni un de leurs parents ; aucun nom de clone du plan n'est préfixe d'un autre.
+- Verrou : pilote tué avec un processus fils encore vivant, verrou repris aussitôt (essayé sous Windows). Sous Linux, relu seulement : descripteur non hérité.
+- README : cohérent avec `entree-juge/`. Portabilité Linux des chemins et des tests : relue, non exécutée.
+- Complexité : 0 constat.

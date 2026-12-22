@@ -214,11 +214,23 @@ def _dans(chemin: str, dossier: str) -> bool:
     return chemin == dossier or chemin.startswith(dossier + "/")
 
 
-def acces_interdit(texte: str, zones: list[tuple[str, Path]], permis: list[Path], clone: Path) -> str | None:
+def _sort_pour_rien(c: str, ici: str, clone: Path) -> bool:
+    """Chemin relatif qui ne quitte le clone que parce que le `cd` d'avant est ignoré (`cd src && cat ../tests/x`) :
+    son premier dossier hors du clone n'existe pas. Un joker est toujours gardé."""
+    tete, reste = clone, ici
+    while reste != "/" and not _dans(c, reste):
+        tete, reste = tete.parent, posixpath.dirname(reste)
+    premier = c[len(reste):].strip("/").split("/")[0]
+    return bool(premier) and not re.search(r"[*?\[{]", premier) and not (tete / premier).exists()
+
+
+def acces_interdit(texte: str, zones: list[tuple[str, Path]], permis: list[Path], clone: Path,
+                   cwd: str = "") -> str | None:
     """Premier accès interdit cité dans un paramètre d'outil, sans chemin personnel ; None sinon."""
     if "verite-terrain" in texte.lower():
         return "verite-terrain"
     ici, ok = _norme(clone), [_norme(p) for p in permis]
+    depuis = posixpath.normpath(posixpath.join(ici, _norme(cwd)))  # répertoire de la commande, défaut le clone
     interdits = [(nom, _norme(p)) for nom, p in zones]
     # la valeur entière, puis ses morceaux entre guillemets (chemins à espaces), puis ses mots
     for m in [texte, *re.split(r"[\"'`]", texte), *re.split(r"[\s\"'`()\[\],;|<>=]+", texte)]:
@@ -227,8 +239,10 @@ def acces_interdit(texte: str, zones: list[tuple[str, Path]], permis: list[Path]
             continue
         if re.match(r"~[/\\]", m):
             m = str(Path.home()) + m[1:]
-        c = posixpath.normpath(posixpath.join(ici, _norme(m)))
-        if any(_dans(c, p) for p in ok):
+        n = _norme(m)
+        c = posixpath.normpath(posixpath.join(depuis, n))
+        if any(_dans(c, p) for p in ok) or (not n.startswith("/") and _dans(depuis, ici)
+                                            and _sort_pour_rien(c, ici, clone)):
             continue
         for nom, z in interdits:
             if _dans(c, z):
@@ -246,8 +260,10 @@ def controle_outils(flux: Path, zones: list[tuple[str, Path]], permis: list[Path
         if ev.get("event") != "step_update" or not isinstance(s, dict) or s.get("step_type") != "tool":
             continue
         info = s.get("tool_info") if isinstance(s.get("tool_info"), dict) else {}
-        for texte in _textes(info.get("parameters")):
-            acces = acces_interdit(texte, zones, permis, clone)
+        parametres = info.get("parameters")
+        cwd = parametres.get("Cwd") if isinstance(parametres, dict) else None
+        for texte in _textes(parametres):
+            acces = acces_interdit(texte, zones, permis, clone, cwd if isinstance(cwd, str) else "")
             if acces:
                 # un même pas est émis ACTIVE puis DONE ou ERROR : le dernier état l'emporte
                 refuse = "Permission denied" in json.dumps(info.get("error") or "")
