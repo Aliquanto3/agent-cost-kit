@@ -99,6 +99,8 @@ Limites du classement :
 - Seuls des noms de skills, de types d'agents et de dépôts sortent des transcriptions, jamais leur texte.
 - Pas de période à cheval sur deux mois.
 
+La sortie console signale aussi, seulement quand le cas se présente, un tarif repris d'une version plus ancienne et le nombre de changements de modèle dans un fil (détail avec `mesurer_couts.py`, voir [mesurer-couts.md](mesurer-couts.md)). Ni le JSON ni la page HTML ne les portent ; la fusion ne recompte pas les changements.
+
 ## Limites
 
 - Rétention : Claude Code supprime par défaut les transcriptions de plus de 30 jours (`cleanupPeriodDays`). Un bilan dont la période commence avant cette limite est partiel : le script l'écrit sur stderr et ajoute `"avertissements": ["periode_avant_horizon"]` au JSON (clé absente sinon ; `--fusionner` reporte ceux des bilans fusionnés ; la page HTML ne change pas). `/cost-kit-install` propose de relever le délai à 180 jours.

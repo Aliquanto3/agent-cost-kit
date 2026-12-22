@@ -1,5 +1,5 @@
 import type { Cumul, Limite, Niveau } from '../types'
-import { bilan, carbone, compteCache, cout, dollars, impact, METHODE, minutesCache, nomCourt, SEUIL_CACHE_MS, surcoutCache, tokens, VIDE } from './calcul'
+import { bilan, carbone, changements, compteCache, cout, dollars, impact, METHODE, minutesCache, nomCourt, SEUIL_CACHE_MS, surcoutCache, tokens, totalTokens, versionAnterieure, VIDE } from './calcul'
 import type { CacheEtat } from './calcul'
 import { TARIFS } from './tarifs'
 
@@ -198,14 +198,16 @@ export function duree(ms: number): string {
 
 /**
  * Ligne de tête repliée : le résumé, la mention `· ⏳ N en cours` quand des sous-agents tournent,
- * puis la flèche. Trop large, on coupe dans cet ordre : la mention entière, le 🧠, les libellés
- * ⏱ (`quota`), le 🧠, les libellés « lus / écrits » ; le coût et le carbone restent, la ligne se coupe en dernier recours.
+ * puis la flèche. Trop large, on coupe dans cet ordre : la mention entière, l'indicateur
+ * ⚠ (`alerte`), le ⏱ (`quota`), le 🧠, les libellés « lus / écrits » ; le coût et le carbone restent, la ligne se coupe en dernier recours.
  */
-export function tete(cumul: Cumul | null, fleche: string, dispo: number, ctx?: number, quota = ''): string {
+export function tete(cumul: Cumul | null, fleche: string, dispo: number, ctx?: number, quota = '', alerte = ''): string {
   const n = Object.keys(cumul?.enCours ?? {}).length
   const mention = n > 0 ? ` · ${EMOJI.enCours} ${n} en cours` : ''
   const variantes: string[] = []
-  if (mention) variantes.push(`${resume(cumul, ctx, { quota })}${mention} ${fleche}`)
+  const signes = [quota, alerte].filter(Boolean).join(' · ')
+  if (mention) variantes.push(`${resume(cumul, ctx, { quota: signes })}${mention} ${fleche}`)
+  if (alerte) variantes.push(`${resume(cumul, ctx, { quota: signes })} ${fleche}`)
   variantes.push(`${resume(cumul, ctx, { quota })} ${fleche}`)
   // Plus étroit : le ⏱ tombe avant le 🧠 et le coût (après la mention des sous-agents).
   if (quota) variantes.push(`${resume(cumul, ctx)} ${fleche}`)
@@ -341,6 +343,27 @@ export function contexte(c: Contexte | undefined, largeur: number): string[] {
   return [tete, ...rangs].map(l => couper(l, largeur))
 }
 
+/** Lignes discrètes des niveaux 1 et 2 : tarif d'une version plus ancienne, changements de modèle. Vide le plus souvent. */
+export function signalements(cumul: Cumul | null, maintenant: number, decalage: Decalage): string[] {
+  const lignes = Object.entries(cumul?.modeles ?? {}).flatMap(([modele, c]) => {
+    const cle = totalTokens(c) > 0 ? versionAnterieure(modele) : undefined
+    return cle ? [`⚠ ${nomCourt(modele)} au tarif de ${nomCourt(cle)}, version plus ancienne (tarifs.json à compléter)`] : []
+  })
+  const suite = changements(cumul?.fils)
+  const dernier = suite[suite.length - 1]
+  if (dernier) {
+    const nombre = suite.length > 1 ? `${suite.length} changements de modèle, dernier` : 'Changement de modèle'
+    lignes.push(`${nombre} : ${nomCourt(dernier.de)} → ${nomCourt(dernier.vers)} (${remise(dernier.instant, maintenant, decalage)})`)
+  }
+  return lignes
+}
+
+/** Niveau 0 : `⚠ bascule` (changement de modèle dans un fil), `⚠ tarif` (tarif d'une version plus ancienne), ou les deux. Vide sinon. */
+export function indicateur(cumul: Cumul | null): string {
+  const tarif = Object.entries(cumul?.modeles ?? {}).some(([m, c]) => totalTokens(c) > 0 && versionAnterieure(m))
+  return [changements(cumul?.fils).length > 0 ? '⚠ bascule' : '', tarif ? '⚠ tarif' : ''].filter(Boolean).join(' · ')
+}
+
 /** Les lignes de texte sous la ligne de tête, selon le niveau. */
 export function corps(entree: Entree): string[] {
   const { cumul, niveau, largeur, lignesMax } = entree
@@ -351,6 +374,7 @@ export function corps(entree: Entree): string[] {
   const q = quotas(entree.limites ?? [], entree.instant ?? 0, entree.decalage ?? decalagePoste)
   const ligneQuotas = q.length > 0 ? [couper(`Quotas (officiels) : ${q.join(' · ')}`, largeur)] : []
   const ligneDuCache = ligneCache(entree.cache, entree.instant ?? 0, entree.tokensContexte).map(l => couper(l, largeur))
-  const place = lignesMax - 1 - modeles.length - ligneDuCache.length - ligneQuotas.length - basDePage.length - ctx.length
-  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...ligneDuCache, ...ligneQuotas, ...basDePage, ...ctx]
+  const alertes = signalements(cumul, entree.instant ?? 0, entree.decalage ?? decalagePoste).map(l => couper(l, largeur))
+  const place = lignesMax - 1 - modeles.length - alertes.length - ligneDuCache.length - ligneQuotas.length - basDePage.length - ctx.length
+  return [...modeles, ...parAgent(cumul, largeur, place, entree.maintenant), ...alertes, ...ligneDuCache, ...ligneQuotas, ...basDePage, ...ctx]
 }
