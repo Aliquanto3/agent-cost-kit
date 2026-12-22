@@ -398,23 +398,23 @@ def test_cout_non_mesure(agy):
     assert cr.cout_revues(agy["rac"]) == 1.0
 
 
-@pytest.mark.parametrize(("chaines", "code", "appels"), [(36.5, 3, 0), (35.5, 3, 2), (20.0, 0, 6)])
+@pytest.mark.parametrize(("chaines", "code", "appels"), [(53.5, 3, 0), (52.5, 3, 2), (20.0, 0, 6)])
 def test_plafond_de_la_phase(agy, capsys, chaines, code, appels):
-    """36,50 + 1 > 37 : rien ne part ; 35,50 : deux revues à 0,48 $, puis 36,46 + 1 > 37."""
+    """53,50 + 1 > 54 : rien ne part ; 52,50 : deux revues à 0,48 $, puis 53,46 + 1 > 54."""
     out = agy["rac"] / "out" / "P2__R0__usine-6-12__e1"
     out.mkdir(parents=True)
     (out / "resultat.json").write_text(json.dumps({"cout_usd": chaines}), encoding="utf-8")
     assert lance(agy) == code
     assert len(agy["appels"]()) == appels
-    assert ("ARRÊT : plafond 37 $" in capsys.readouterr().out) is (code == 3)
+    assert ("ARRÊT : plafond 54 $" in capsys.readouterr().out) is (code == 3)
 
 
 def test_plafond_contre_revues_et_echecs_comptes(agy):
-    for cid, nom, cout in (("P2/R1/usine-6-12/e1", "echec-x.json", 16.0), ("P2/R1/usine-6-12/e2", "cr-x.json", 20.5)):
+    for cid, nom, cout in (("P2/R1/usine-6-12/e1", "echec-x.json", 33.0), ("P2/R1/usine-6-12/e2", "cr-x.json", 20.5)):
         out = agy["rac"] / "antigravity" / cid.replace("/", "__") / "out"
         out.mkdir(parents=True)
         (out / nom).write_text(json.dumps({"total_cost_usd": cout}), encoding="utf-8")
-    assert lance(agy) == 3  # 36,50 $ déjà payés
+    assert lance(agy) == 3  # 53,50 $ déjà payés
     assert agy["appels"]() == []
 
 

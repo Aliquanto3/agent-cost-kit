@@ -69,6 +69,9 @@ Décisions d'Anaël du jour :
 19. **Critère de signalement.** La consigne du lecteur aveugle disait « même mécanisme, même endroit ou même effet », plus large que la 0.33.0. L'orchestrateur a appliqué ensuite le critère de la 0.33.0 aux trois cas limites que le lecteur avait listés avant toute levée de l'aveugle (f05 dans 3 rapports de `usine-6-12`, f12 dans 1 rapport de `frugal-9-3`). Cette correction change l'issue pour Neon : voir « Sensibilité à la lecture ».
 20. **Antigravity CLI (`agy` 1.6.1)** a été installé par Anaël à 11 h 46, après P0.3 (10 h 50). P0.3 reste ratée pour ce pilote ; la sonde de `agy` fait l'objet d'un lot à part (`docs/etudes/`).
 21. **Contre-revues de la phase 2 par `agy`** (2026-12-22, demande d'Anaël) au lieu de `run_workflow` dans l'application : même modèle (Neon Medium) et même consigne, les 18 par le même outil (`banc_p2.py contre-revues`). Les chiffres Neon de la phase 1 viennent, eux, de l'application.
+22. **Pool non paginé, 4 Go au lieu de 3** (Anaël, 2026-12-22, 10 h 41), par `BANC_P2_SEUIL_POOL_GO=4`, pour finir la phase 2 sur le PC « Dumas ». Le run lancé à 9 h 40 s'est arrêté à 10 h 46 à 3,04 Go ; la montée n'est portée par aucun processus visible.
+23. **Plafond de la phase 2 relevé de 37 à 54 $** (Anaël, 2026-12-22, trois essais gardés) : 42 $ pour les 12 chaînes, 12 $ pour les 18 contre-revues. La première chaîne M1 (`usine-6-12` e2) a coûté 3,50 $ au lieu de 1,3 à 1,8 $ : revue Opus 1,66 $, seconde passe 0,78 $, orchestrateur 0,87 $, dev Vibe 0,16 $, second avis 0,03 $. Le devis ne comptait qu'une passe à 0,80 $.
+24. **Modèles 5.6** : les alias `opus` et `sonnet` de Claude Code 2.1.354 servent Opus 5.6 et Sonnet 5.6 en phase 2, contre les 5.5 en phase 1 (2.1.353). Les deux configurations jouées, R0 et M1, sont touchées de la même façon. Quota Claude relevé à la main (`--sans-quota`, pas de `quota.json` sur ce PC).
 
 ## Phase 1 — reviewer croisé
 

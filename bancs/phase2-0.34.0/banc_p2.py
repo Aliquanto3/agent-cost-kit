@@ -62,11 +62,11 @@ ORACLES = {
     "frugal-ai-workbench": ["uv", "run", "python", "-m", "pytest", "tests/unit", "tests/app", "tests/v2",
                             "--ignore=tests/v2/integration", "-q", "--tb=short"],
 }
-# Garde-fous (spec : plafond 37 $ du devis de phase 2 accepté, dont 16 $ de contre-revues Neon jouées à part).
-PLAFOND_TOTAL = 37.0
-RESERVE_CONTRE_REVUES = 16.0
-PLAFOND_CHAINES = PLAFOND_TOTAL - RESERVE_CONTRE_REVUES  # 21 $
-ALERTE_CHAINES = round(0.8 * PLAFOND_TOTAL - RESERVE_CONTRE_REVUES, 2)  # alerte à 80 % du total : 13,6 $
+# Garde-fous (devis de phase 2 : 37 $, relevé à 54 $, dont 12 $ de contre-revues Neon jouées à part).
+PLAFOND_TOTAL = 54.0  # relevé de 37 $ par Anaël le 2026-12-22 (écart 23)
+RESERVE_CONTRE_REVUES = 12.0  # 18 à 0,66 $ (essai réel du 2026-12-22)
+PLAFOND_CHAINES = PLAFOND_TOTAL - RESERVE_CONTRE_REVUES  # 42 $
+ALERTE_CHAINES = round(0.8 * PLAFOND_TOTAL - RESERVE_CONTRE_REVUES, 2)  # alerte à 80 % du total : 31,2 $
 SEUIL_QUOTA_PCT = 90
 # Spec 0.34.0 (« Calendrier ») : 3 Go. Le relèvement à 5 Go ne valait que pour la tour (écart 2 de la phase 1).
 SEUIL_POOL_GO = float(os.environ.get("BANC_P2_SEUIL_POOL_GO") or 3.0)
