@@ -75,7 +75,7 @@ Décisions d'Anaël du jour :
 25. **`frugal-9-3` R0 e2 marqué « à rejouer » à tort, gardé.** L'application de bureau Vibe, ouverte par Anaël, a réécrit `~/.vibe/config.toml` à 10 h 49 (plugin `vibe-security` activé). Aucune des 172 actions de la chaîne ne mentionne Vibe. Pour les chaînes M1 suivantes, l'application a été fermée et le plugin retiré, puis remis après la dernière. `usine-6-12` M1 e2 avait fini son développement à 10 h 11, donc avant ce changement.
 26. **Ordre des essais.** L'ordre tiré (graine 342) n'a pas été tenu : après les deux premières chaînes, les cinq R0 restantes sont passées avant les cinq M1, le temps de régler l'écart 25.
 27. **`frugal-9-3` M1 e1 rejoué une fois**, comme le prévoit la spec. L'API Mistral a répondu 404 (« no Route matched with those values ») après 10 min de développement, sans commit. Coût de l'échec : 0,69 $, compté à part.
-28. **Coûts Vibe du journal surestimés sur cinq lignes `essai`.** `lancer_role.py` rattachait à un appel Vibe toutes les sessions Vibe ouvertes en même temps, donc celles de la chaîne parallèle. Le journal garde les valeurs brutes du pilote ; les tableaux de la phase 2 ci-dessous reprennent la seule session de chaque appel. Correctif : branche `fix/sessions-vibe-paralleles`.
+28. **Coûts Vibe du journal surestimés sur cinq lignes `essai`.** `lancer_role.py` rattachait à un appel Vibe toutes les sessions Vibe ouvertes en même temps, donc celles de la chaîne parallèle. Le journal garde les valeurs brutes du pilote ; les tableaux de la phase 2 ci-dessous reprennent la seule session de chaque appel. Correctif : PR 145, fusionnée le 2026-12-22.
 
 ## Phase 1 — reviewer croisé
 
