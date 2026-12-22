@@ -96,6 +96,16 @@ def depot(gh: Path, nom: str, spec: str) -> tuple[str, str, str]:
     return base, tete, patch
 
 
+@pytest.fixture(autouse=True)
+def sans_vrai_agy(tmp_path, monkeypatch):
+    """Le vrai `agy` du poste reste hors d'atteinte : ni par le PATH, ni par le repli %LOCALAPPDATA%."""
+    chemins = [p for p in os.environ["PATH"].split(os.pathsep)
+               if p and not any(Path(p, n).is_file() for n in ("agy", "agy.exe", "agy.cmd", "agy.bat"))]
+    monkeypatch.setenv("PATH", os.pathsep.join(chemins))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    monkeypatch.setenv("BANC_P2_AGY_BRAIN", str(tmp_path / "brain"))
+
+
 @pytest.fixture
 def banc(tmp_path, monkeypatch):
     gh = tmp_path / "gh"
@@ -179,6 +189,26 @@ def test_prep_clones_chaine_et_r1(banc):
         assert git(["rev-list", "--count", "main..HEAD"], c) == "1"
         assert git(["status", "--porcelain"], c) == ""
     assert bp.prep(banc["plan_path"], sync=False) == 0  # reprise : clones déjà prêts gardés
+
+
+def test_prep_equipe_aussi_les_clones_r1(banc, monkeypatch):
+    """Le juge n'a pas de réseau : un livré R1 doit avoir son venv, même si son clone a été préparé sans."""
+    rac, vrai, vus = banc["rac"], bp.run_cmd, []
+
+    def faux_uv(args, cwd=None, **k):  # frontière : `uv sync` télécharge
+        if args != ["uv", "sync"]:
+            return vrai(args, cwd=cwd, **k)
+        vus.append(cwd.name)
+        (cwd / ".venv" / "Lib" / "site-packages" / "paquet-1.0.dist-info").mkdir(parents=True)
+        (cwd / ".venv" / ".gitignore").write_text("*\n", encoding="utf-8")
+        return 0, "", ""
+
+    monkeypatch.setattr(bp, "run_cmd", faux_uv)
+    assert bp.prep(banc["plan_path"], sync=False) == 0 and vus == []
+    r1 = [r["clone"] for r in banc["plan"]["r1"]]
+    assert bp.prep(banc["plan_path"]) == 0
+    assert vus == r1 and all(bp.venv_pret(rac / "clones" / c) for c in r1)
+    assert bp.prep(banc["plan_path"]) == 0 and vus == r1  # reprise : venv garni gardé
 
 
 def test_prep_sha_absent_de_github(banc, capsys):
