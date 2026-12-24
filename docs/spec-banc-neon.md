@@ -158,6 +158,16 @@ CI rouge sur 7c17143, corrigée avant de conclure ; verte sur dc56b26. Base à j
 - Reporté : aucune session DeepSeek n'existe sur le poste. Au premier jugement réel, vérifier `modeles_reels`, un coût non nul et `isolement` à faux avant de lancer les autres.
 - Complexité : aucun constat.
 
+### Passe 3 (2026-12-25, SHA revu 55fcdee, CI verte)
+
+Limitée aux correctifs de la passe 2 (`7c17143..55fcdee`). CI verte sur dc56b26 ; 55fcdee ne change que la spec.
+
+- Important, medium, relecture : au rejeu d'une chaîne, le résultat était archivé, puis le clone supprimé (venv compris), et seulement après `lance.json` écrit. Pendant cette suppression, le coût remplacé manquait au plafond vu par l'autre chaîne ; pilote coupé à ce moment, il était perdu pour de bon. Corrigé : `lance.json` est écrit juste après l'archivage, avant la suppression. Test ajouté, en échec sans le correctif.
+- Vérifié sans constat, refus d'`agy` : dans les flux du poste, les deux messages reconnus n'apparaissent dans `error` que derrière « permission check failed ». La sortie d'une commande va dans `output` : un « Permission denied » du système n'y fait pas passer un accès abouti pour un refus.
+- Vérifié sans constat, coût : ni double compte ni zéro après une coupure, un clone en échec ou une exception ; `lance.json` n'est lu qu'en l'absence de `resultat.json`.
+- Vérifié sans constat, consigne du dev : la spec reste lisible. Elle interdit à la lettre les sorties tronquées qu'`agy` enregistre hors du clone, mais aucun des 26 flux concernés ne les avait relues.
+- Complexité : aucun constat.
+
 ## Rapport de développement N.1
 
 Fait le 2026-12-24, sans aucun appel au vrai `agy` : la recette de N.1 reste à jouer. `status` reste `draft`, N.2 n'étant pas commencée.

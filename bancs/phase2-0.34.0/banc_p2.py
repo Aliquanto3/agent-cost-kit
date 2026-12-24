@@ -666,10 +666,11 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
         archive = out.with_name(out.name + "__rejeu-" + datetime.now().strftime("%H%M%S"))
         shutil.move(str(out), str(archive))  # un rejeu ne relit pas les manifestes précédents
         res["notes"].append(f"essai rejoué ; sorties précédentes dans {archive.name}")
-        rmtree_force(clone)
     out.mkdir(parents=True, exist_ok=True)
     if phase == 3:  # rien d'engagé encore, mais le report du rejeu archivé ne doit pas se perdre
         module_p3().note_lancement(out, res, 0.0)
+    if ancien:  # après la trace : la suppression est longue, le coût archivé manquerait au cumul
+        rmtree_force(clone)
     if not clone_pret(clone):
         if phase == 3:
             ok, msg = module_p3().cree_clone_chaine(e, plan, rac, sync=not sans_oracles)

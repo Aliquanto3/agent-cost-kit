@@ -491,6 +491,24 @@ def test_rejeu_en_vol_garde_le_cout_remplace(b3):
     assert bp.cout_cumule(b3["rac"], b3["plan"]) == 3.5  # la réserve de la chaîne en vol s'y ajoute
 
 
+def test_pilote_coupe_pendant_la_suppression_du_clone_garde_le_cout_remplace(b3, monkeypatch):
+    prepare(b3)
+    pose_cout(b3, M7, 3.5)
+    e = next(x for x in b3["plan"]["essais"] if x["id"] == M7)
+
+    def coupe(_chemin):  # supprimer un clone et son venv prend plusieurs secondes : l'autre chaîne lit alors le cumul
+        assert bp.cout_cumule(b3["rac"], b3["plan"]) == 3.5
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(bp, "rmtree_force", coupe)
+        with pytest.raises(KeyboardInterrupt):
+            bp.exec_essai(e, b3["plan"], b3["rac"], sans_oracles=True)
+    prepare(b3)
+    assert res_m7(b3)["incidents"] == ["essai interrompu (pilote coupé)"]
+    assert bp.cout_cumule(b3["rac"], b3["plan"]) == 3.5  # aucun modèle lancé : ni zéro, ni réserve, ni double
+
+
 def test_m7_sans_appel_antigravity_est_un_incident_de_protocole(b3, monkeypatch):
     prepare(b3)
     monkeypatch.setenv("FAUX_IGNORE_VIBE", "1")  # l'orchestrateur code lui-même
