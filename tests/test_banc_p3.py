@@ -67,8 +67,12 @@ sys.exit(reglage.get("code", 0))
 
 FAUX_ROLE = r'''
 import json, os, runpy, subprocess, sys
+from datetime import datetime
 from pathlib import Path
 
+if "--help" in sys.argv:
+    print("--interdire-lecture DOSSIER")
+    sys.exit(0)
 def arg(nom):
     return sys.argv[sys.argv.index(nom) + 1]
 if arg("--harnais") != "antigravity":
@@ -78,9 +82,19 @@ if arg("--harnais") != "antigravity":
     sys.exit(0)
 etat = Path(os.environ["FAUX_P3_ETAT"])
 reglage = json.loads((etat / "neon.json").read_text(encoding="utf-8"))
+maintenant = lambda: datetime.now().astimezone().isoformat(timespec="seconds")
+debut = maintenant()
 (etat / "neon-venv.txt").write_text(os.environ.get("VIRTUAL_ENV", ""), encoding="utf-8")
+(etat / "neon-env.json").write_text(json.dumps([k for k in os.environ if k.upper().startswith("BANC_")]),
+                                    encoding="utf-8")
 (etat / "neon-argv.json").write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
 wt, rapport = Path(arg("--worktree")), Path(arg("--rapport"))
+if reglage.get("code"):  # rien de commité ni de lancé
+    rapport.parent.mkdir(parents=True, exist_ok=True)
+    (rapport.parent / "appel.json").write_text(json.dumps({
+        "harnais": "antigravity", "role": "dev-story", "code": reglage["code"], "incident": "x", "sessions": [],
+        "debut": "2026-12-24T10:00:00+00:00", "fin": "2026-12-24T10:10:00+00:00"}), encoding="utf-8")
+    sys.exit(reglage["code"])
 (wt / "dev_neon.py").write_text("x = 1\n", encoding="utf-8")
 for a in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
                          "commit", "-q", "-m", "feat: neon"]):
@@ -110,8 +124,7 @@ if not reglage.get("sans_transcription"):
 (rapport.parent / "appel.json").write_text(json.dumps({
     "format": 1, "harnais": reglage.get("harnais", "antigravity"), "role": "dev-story", "story": arg("--story"),
     "worktree": str(wt), "code": 0, "incident": None, "version_cli": "1.6.4",
-    "debut": "2026-12-24T10:00:00+00:00", "fin": "2026-12-24T10:10:00+00:00",
-    "sessions": [{"id": conv, "chemin": None}]}), encoding="utf-8")
+    "debut": debut, "fin": maintenant(), "sessions": [{"id": conv, "chemin": None}]}), encoding="utf-8")
 '''
 
 FAUX_MESURER = r'''
@@ -286,7 +299,37 @@ def test_prep_p3_clones_sans_vraie_livraison(b3):
     assert git(["rev-parse", "HEAD"], clone) == git(["rev-parse", "main"], clone) == s["base"]
     assert git(["branch", "--show-current"], clone) == "story"
     assert not (clone / ".git" / "logs").exists()
+    # la vraie livraison n'est plus lisible, même par son SHA ou par fsck
+    assert git(["cat-file", "-t", s["tete"]], b3["rac"] / "sources" / s["depot"]) == "commit"
+    for args in (["cat-file", "-t", s["tete"]], ["show", s["tete"]]):
+        assert subprocess.run(["git", *args], cwd=clone, capture_output=True).returncode != 0
+    assert git(["fsck", "--unreachable", "--no-reflogs"], clone) == ""
     assert sorted(p.name for p in (b3["rac"] / "clones").iterdir()) == sorted(e["clone"] for e in b3["plan"]["essais"])
+
+
+def test_clone_sans_commit_posterieur_a_la_base_ni_objet_isole(b3):
+    s, src = b3["plan"]["stories"]["usine-6-12"], b3["tmp"] / "src"
+    subprocess.run(["git", "clone", "-q", str(b3["tmp"] / "gh" / s["depot"]), str(src)], check=True)
+    isole = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=src, input=b"correctif isole\n",
+                           capture_output=True, check=True).stdout.decode().strip()
+    git(["checkout", "-q", "-b", "autre", s["base"]], src)
+    git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
+         "--allow-empty", "-m", "entre la base et la tete"], src)
+    autre = git(["rev-parse", "HEAD"], src)
+    tag(src, "v1.5.0", autre)  # postérieur à la base, sans contenir la vraie livraison
+    git(["pack-refs", "--all"], src)
+    clone = b3["tmp"] / "c"
+    ok, head = p3.cree_clone(src, s["depot"], s["base"], s["tete"], clone, sync=False)
+    assert ok and head == s["base"] and git(["tag"], clone) == "v0.1.0"
+    for sha in (isole, autre, s["tete"]):
+        assert subprocess.run(["git", "cat-file", "-e", sha], cwd=clone, capture_output=True).returncode != 0
+    # livraison atteignable depuis la base demandée : préparation refusée, rien de laissé
+    ok, msg = p3.cree_clone(src, s["depot"], s["tete"], s["tete"], clone, sync=False)
+    assert (ok, msg) == (False, f"la vraie livraison {s['tete']} est encore lisible") and not clone.exists()
+    alternates = b3["tmp"] / "src2"
+    subprocess.run(["git", "clone", "-q", "--shared", str(src), str(alternates)], check=True)
+    ok, msg = p3.cree_clone(alternates, s["depot"], s["base"], s["tete"], clone, sync=False)
+    assert not ok and "alternates" in msg
 
 
 def test_racine_de_p3_dans_celle_de_p2_refusee(b3, monkeypatch, capsys):
@@ -312,6 +355,28 @@ def test_commande_du_dev_porte_tous_les_refus_et_tient_dans_le_shell(b3):
         "clones/P3-M7-usine-6-12-e2", "clones/P3-M7-usine-6-12-e3", "clones/P3-M7-frugal-9-3-e1",
         "clones/P3-M7-frugal-9-3-e2", "clones/P3-M7-frugal-9-3-e3"}
     assert len(bp.ligne_commande(cmd)) < 8000
+
+
+def test_voisins_de_hors_depot_refuses_sauf_la_racine(b3, monkeypatch):
+    hors = b3["tmp"] / "hors"
+    for nom in ("banc-agy-pistes/clones", "run-neon", "sonde-agy", "rac3"):
+        (hors / nom).mkdir(parents=True)
+    rac = (hors / "rac3").resolve()
+    monkeypatch.setattr(p3, "HORS_DEPOT", hors)
+    e = next(x for x in b3["plan"]["essais"] if x["id"] == M7)
+    refus = p3.lectures_interdites(b3["plan"], rac, rac / "clones" / e["clone"], p3.entrees_dev(e, rac))
+    assert {p.name for p in refus if p.parent == hors.resolve()} == {"banc-agy-pistes", "run-neon", "sonde-agy"}
+    assert rac not in refus and rac / "specs" not in refus and rac / "clones" / e["clone"] not in refus
+    assert not any(q in p.parents for p in refus for q in refus)
+
+
+@pytest.mark.parametrize("dossier", ["_hors-depot/banc-agy-pistes/clones/x", "agent-cost-kit-wt-cree-apres/bancs"])
+def test_controle_apres_coup_voit_un_voisin_inconnu_au_lancement(b3, dossier):
+    clone = b3["rac"] / "clones" / "P3-M7-usine-6-12-e1"
+    zones = p3.zones_controle(b3["plan"], b3["rac"])
+    outils = [("run_command", {"CommandLine": f"cat {(bp.KIT.parent / dossier / 'a.py').as_posix()}"}, False)]
+    [acces] = p3.acces_interdits(outils, zones, [clone], clone)
+    assert acces.startswith("run_command dossier voisin/")
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash absent")
@@ -346,6 +411,7 @@ def test_chaine_m7_complete(b3, monkeypatch):
     assert "Ta réponse finale est ton rapport" in dev and "rapport.md" not in dev
     assert "aucun fichier avec l'outil d'écriture, fichiers temporaires compris" in dev
     assert "venv-du-pilote" not in (b3["etat"] / "neon-venv.txt").read_text(encoding="utf-8")
+    assert json.loads((b3["etat"] / "neon-env.json").read_text(encoding="utf-8")) == []
     argv = json.loads((b3["etat"] / "neon-argv.json").read_text(encoding="utf-8"))
     assert argv.count("--interdire-lecture") == consigne.count("--interdire-lecture") > 10
     with open(b3["tmp"] / "journal.csv", encoding="utf-8") as f:
@@ -361,6 +427,46 @@ def test_m7_sans_appel_antigravity_est_un_incident_de_protocole(b3, monkeypatch)
     res = res_m7(b3)
     assert res["incidents"] == ["M7 : aucun appel lancer_role.py vers Antigravity (manquement au protocole)"]
     assert bp.a_jouer(b3["rac"], {"id": M7}) is False
+
+
+@pytest.mark.parametrize("code, attendu", [
+    (3, "M7 : Antigravity non lancé (code 3 : x)"),
+    (5, "M7 : aucun commit pendant l'appel à Neon, Claude a codé à sa place"),
+])
+def test_m7_claude_code_a_la_place_de_neon(b3, code, attendu):
+    prepare(b3)
+    b3["regler"](neon={"code": code})  # le faux orchestrateur commite quand même
+    assert lance(b3, "run", "--only", M7, "--sans-oracles") == 0
+    assert attendu in res_m7(b3)["incidents"]
+    assert bp.a_jouer(b3["rac"], {"id": M7}) is False
+
+
+def test_run_refuse_si_lancer_role_ne_lance_pas_antigravity(b3, monkeypatch, capsys):
+    prepare(b3)
+    ancien = b3["tmp"] / "ancien_role.py"
+    ancien.write_text("import argparse\nargparse.ArgumentParser().parse_args()\n", encoding="utf-8")
+    monkeypatch.setattr(bp, "LANCER_ROLE", ancien)
+    assert lance(b3, "run", "--sans-oracles") == 3
+    assert "ne sait pas lancer antigravity" in capsys.readouterr().out
+    assert not (b3["tmp"] / "trace.json").exists()
+
+
+def test_essai_interrompu_compte_a_sa_reserve(b3, monkeypatch):
+    prepare(b3)
+    pose_cout(b3, M7, 1.5)
+    vrai = bp.commande_orchestrateur
+
+    def coupe(*a):
+        raise KeyboardInterrupt  # pilote coupé au lancement de l'orchestrateur
+
+    monkeypatch.setattr(bp, "commande_orchestrateur", coupe)
+    e = next(x for x in b3["plan"]["essais"] if x["id"] == M7)
+    with pytest.raises(KeyboardInterrupt):
+        bp.exec_essai(e, b3["plan"], b3["rac"], sans_oracles=True)
+    monkeypatch.setattr(bp, "commande_orchestrateur", vrai)
+    prepare(b3)  # toute commande de la phase consigne l'essai coupé
+    assert res_m7(b3)["incidents"] == ["essai interrompu (pilote coupé)"]
+    assert bp.cout_cumule(b3["rac"], b3["plan"]) == 9.5  # 8 $ de réserve et 1,50 $ du résultat remplacé
 
 
 def test_m7_acces_interdit_abouti_ou_refuse(b3):
@@ -527,6 +633,26 @@ def test_jugements_en_echec(b3, reglage, erreur):
     assert json.loads(echec.read_text(encoding="utf-8"))["erreur"] == erreur
 
 
+@pytest.mark.parametrize("exception, erreur", [
+    (RuntimeError, "exception du pilote : RuntimeError: x"), (KeyboardInterrupt, "jugement interrompu")])
+def test_jugement_paye_puis_coupe_reste_au_cumul(b3, monkeypatch, exception, erreur):
+    prepare(b3)
+
+    def coupe(session):  # après l'appel payé, pendant la relecture de la session
+        raise exception("x")
+
+    monkeypatch.setattr(p3, "outils_vibe", coupe)
+    if exception is RuntimeError:
+        assert juge(b3, "--only", R0) == 1
+    else:
+        with pytest.raises(KeyboardInterrupt):
+            juge(b3, "--only", R0)
+    assert len(b3["appels"]()) == 1
+    [echec] = sortie_juge(b3, R0).glob("*.json")
+    assert json.loads(echec.read_text(encoding="utf-8"))["erreur"] == erreur
+    assert p3.cout_juge(b3["rac"], b3["plan"]) == 1.0
+
+
 def test_ecriture_du_juge_dans_son_clone_est_notee_sans_echec(b3):
     prepare(b3)
     b3["regler"](vibe={"ecrit": True})
@@ -551,6 +677,7 @@ def test_bilan_et_statut(b3, capsys):
     prepare(b3)
     assert juge(b3, "--only", R0) == 0
     pose_cout(b3, "P3/M8/usine-6-12/e1", 1.25)
+    pose_cout(b3, M7, None)
     assert lance(b3, "bilan") == 0 and lance(b3, "statut") == 0
     with open(b3["rac"] / "bilan" / "bilan-p3.csv", encoding="utf-8") as f:
         lignes = {(r["config"], r["story"], r["essai"]): r for r in csv.DictReader(f)}
@@ -560,4 +687,5 @@ def test_bilan_et_statut(b3, capsys):
     assert lignes["M8", "usine-6-12", "1"]["cout_usd"] == "3.25"  # R0 et les deux appels de M8
     assert lignes["M7", "usine-6-12", "1"]["cout_usd"] == ""
     out = capsys.readouterr().out
+    assert "usine-6-12 M7 : 0.00 $ sur 0 essai(s), plus 1 essai(s) au coût non mesuré, hors total\n" in out
     assert "usine-6-12 M8 : 3.25 $ sur 1 essai(s)\n" in out and "identiques à ceux de R0" in out

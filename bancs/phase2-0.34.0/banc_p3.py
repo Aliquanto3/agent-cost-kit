@@ -57,6 +57,8 @@ LIMITE_COMMANDE = 8000
 CLONES_M8, CLONES_JUGE = "clones-m8", "clones-juge"
 DOSSIERS = ("sources", "specs", "clones", CLONES_M8, CLONES_JUGE, "prompts", "out", "juge", cr.ENTREES, "bilan")
 REJEUX_ISOLEMENT = 1  # un jugement écarté pour isolement est rejoué une fois ; au-delà, --rejouer
+LANCE = "lance.json"  # essai en cours ; sans resultat.json à côté, le pilote a été coupé
+HORS_DEPOT = bp.KIT.parent / "_hors-depot"  # bancs, sondes et clones d'autres sessions
 OUTIL_ECRIT = re.compile(r"write|edit|replace", re.IGNORECASE)
 CLE_CHEMIN = re.compile(r"file|path|dir|uri|cwd", re.IGNORECASE)
 
@@ -149,10 +151,48 @@ def garde_chaine(rac: Path, plan: dict, en_vol: float) -> str | None:
     raison = agents_differents(plan)
     if raison:
         return raison
+    trop = commandes_trop_longues(plan, rac)  # un dossier voisin créé pendant le run l'allonge
+    if trop:
+        return "commande du dev trop longue pour le shell : " + " ; ".join(trop)
     exe = cr.exe_agy()
     if exe is None:
         return "agy introuvable (PATH et %LOCALAPPDATA%/agy/bin)"
     return cr.quota_gemini(exe)[1]
+
+
+def role_sait_lancer_agy() -> bool:
+    """`lancer_role.py` a l'option de la story N.1 ; avant elle, `--harnais antigravity` sort en 3 sans rien lancer."""
+    rc, aide, _ = bp.run_cmd([sys.executable, str(bp.LANCER_ROLE), "--help"], env={"PYTHONIOENCODING": "utf-8"},
+                             timeout=60)
+    return rc == 0 and "--interdire-lecture" in aide
+
+
+def note_lancement(out: Path, res: dict, cout: float | None) -> None:
+    """Trace d'un essai en cours, reports de rejeu compris. `cout` None : la chaîne est lancée, donc payée."""
+    reports = {k: res[k] for k in ("rejeux_precedents", "rejeux", "incidents_precedents") if k in res}
+    bp.ecrit_json(out / LANCE, {**{k: res[k] for k in ("id", "config", "story", "essai", "debut")}, **reports,
+                                "cout_usd": cout})
+
+
+def consigne_interrompus(plan: dict, rac: Path) -> None:
+    """Essai lancé dont le pilote a été coupé : résultat à rejouer, compté à sa réserve. Appelée sous le verrou de la
+    phase : aucune chaîne n'est alors en vol."""
+    for e in plan["essais"]:
+        out = rac / "out" / e["id"].replace("/", "__")
+        lance = bp.lit_json(out / LANCE)
+        if not lance or (out / "resultat.json").exists():
+            continue
+        coupe = "essai interrompu (pilote coupé)"
+        bp.ecrit_json(out / "resultat.json", {**lance, "notes": [], "incidents": [coupe], "termine": True,
+                                              "a_rejouer": True, "fin": bp.maintenant()})
+        print(f"AVIS {e['id']} : {coupe}, compté {bp.cout_compte(e, lance):.2f} $")
+
+
+def env_chaine() -> dict:
+    """Variables retirées (None) à l'orchestrateur et à Neon : celles qui nomment le banc ou le dépôt du kit, et le
+    venv du pilote, que lancer_role.py transmettrait."""
+    return {k: None for k in os.environ if k.upper().startswith("BANC_")
+            or k.upper() in ("VIRTUAL_ENV", "PWD", "OLDPWD")}
 
 
 # ---------------------------------------------------------------- isolement
@@ -171,14 +211,21 @@ def zones_interdites(plan: dict, rac: Path) -> list[tuple[str, Path]]:
     return cr.zones_interdites(plan, rac) + [("racine P2", bp.racine(2))]
 
 
+def zones_controle(plan: dict, rac: Path) -> list[tuple[str, Path]]:
+    """Zones relues après coup : en plus, tout le dossier qui contient le kit, donc `_hors-depot` et les worktrees
+    créés ou supprimés pendant l'appel, que la liste des refus ne peut pas connaître."""
+    return [*zones_interdites(plan, rac), ("dossier voisin", bp.KIT.parent.resolve())]
+
+
 def racine_mal_placee(plan: dict, rac: Path) -> bool:
     return any(p == rac or p in rac.parents or rac in p.parents
                for nom, p in zones_interdites(plan, rac) if nom != "racine")
 
 
 def lectures_interdites(plan: dict, rac: Path, clone: Path, entrees: list[Path]) -> list[Path]:
-    """Dossiers à refuser à Neon. Un refus l'emporte sur une autorisation : dans la racine de P3, les voisins de
-    son clone et de ses entrées sont refusés un par un, y compris ceux qui seront créés pendant son travail."""
+    """Dossiers à refuser à Neon. Un refus l'emporte sur une autorisation : sous `_hors-depot` et dans la racine de
+    P3, les voisins de son clone et de ses entrées sont refusés un par un, y compris, dans cette racine, ceux qui
+    seront créés pendant son travail."""
     connus = {rac: set(DOSSIERS), rac / "clones": {e["clone"] for e in plan["essais"]}}
     gardes = [clone, *entrees]
 
@@ -193,7 +240,10 @@ def lectures_interdites(plan: dict, rac: Path, clone: Path, entrees: list[Path])
             else:
                 yield p
 
-    return [p for nom, p in zones_interdites(plan, rac) if nom != "racine"] + list(voisins(rac))
+    refus = [p for nom, p in zones_interdites(plan, rac) if nom != "racine"]
+    refus += [*voisins(HORS_DEPOT.resolve()), *voisins(rac)]
+    refus = list(dict.fromkeys(refus))
+    return [p for p in refus if not any(q in p.parents for q in refus)]  # déjà couvert par un dossier parent
 
 
 def outils_agy(flux: Path):
@@ -268,10 +318,42 @@ def resume(acces: list[str]) -> str:
 
 # ---------------------------------------------------------------- clones
 
+def purge_objets(clone: Path, base: str, tete: str) -> str | None:
+    """Ne laisse que l'histoire de `main` et de `story` : `git clone` d'un dossier local copie tous les objets, et
+    `git fsck --unreachable` retrouverait la vraie livraison ou un autre livré. Rend la raison d'un échec."""
+    d = clone / ".git"
+    if (d / "objects" / "info" / "alternates").exists():
+        return "le clone lit les objets d'un autre dépôt (alternates)"
+    rc, tags, err = bp.git(["for-each-ref", "--format=%(refname)", "--merged", base, "refs/tags"], clone)
+    if rc != 0:
+        return f"tags : {err}"
+    gardes = {"refs/heads/main", "refs/heads/story", *tags.split()}
+    for ref in bp.git(["for-each-ref", "--format=%(refname)"], clone)[1].split():
+        if ref not in gardes:
+            bp.git(["update-ref", "--no-deref", "-d", ref], clone)
+    for p in (d / "FETCH_HEAD", d / "ORIG_HEAD", d / "objects" / "info" / "commit-graph"):
+        p.unlink(missing_ok=True)
+    bp.rmtree_force(d / "objects" / "info" / "commit-graphs")
+    for args in (["reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all"],
+                 ["-c", "gc.bigPackThreshold=0", "gc", "-q", "--prune=now"]):
+        rc, _, err = bp.git(args, clone, timeout=900)
+        if rc != 0:
+            return f"purge des objets : {err}"
+    bp.rmtree_force(d / "logs")
+    if bp.git(["cat-file", "-t", tete], clone)[0] == 0:
+        return f"la vraie livraison {tete} est encore lisible"
+    rc_t, tous, _ = bp.git(["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"], clone)
+    rc_a, atteints, _ = bp.git(["rev-list", "--objects", "--no-object-names", "HEAD", "--all"], clone)
+    restes = set(tous.split()) - set(atteints.split())
+    if rc_t != 0 or rc_a != 0 or not atteints.strip() or restes:
+        return f"{len(restes)} objet(s) Git hors de l'histoire du clone, ou liste illisible"
+    return None
+
+
 def cree_clone(source: Path, depot: str, base: str, tete: str, clone: Path, livre: str | None = None,
                sync: bool = True) -> tuple[bool, str]:
-    """`git clone --no-hardlinks` sans remote : `main` à la base, `story` à la base ou au SHA livré, sans les tags
-    qui contiennent la vraie livraison ni le journal Git (il nomme la source), puis `uv sync` (jamais une copie)."""
+    """`git clone --no-hardlinks` sans remote : `main` à la base, `story` à la base ou au SHA livré, sans aucun autre
+    commit postérieur à la base ni le journal Git (il nomme la source), puis `uv sync` (jamais une copie)."""
     bp.rmtree_force(clone)
     clone.parent.mkdir(parents=True, exist_ok=True)
     rc, _, err = bp.git(["clone", "-q", "--no-hardlinks", "--no-checkout", str(source), str(clone)], None, timeout=900)
@@ -288,13 +370,10 @@ def cree_clone(source: Path, depot: str, base: str, tete: str, clone: Path, livr
         rc, _, err = bp.git(args, clone)
         if rc != 0:
             return False, f"branche : {err}"
-    if bp.git(["cat-file", "-e", f"{tete}^{{commit}}"], clone)[0] == 0:
-        for tag in bp.git(["tag", "--contains", tete], clone)[1].split():
-            bp.git(["tag", "-d", tag], clone)
-        rc, reste, err = bp.git(["tag", "--contains", tete], clone)
-        if rc != 0 or reste.strip():
-            return False, f"tags de la vraie livraison encore présents : {reste.strip() or err}"
-    bp.rmtree_force(clone / ".git" / "logs")
+    raison = purge_objets(clone, base, tete)
+    if raison:
+        bp.rmtree_force(clone)  # jamais laissé en place : `prep` et `run` le prendraient pour prêt ou jouable
+        return False, raison
     if sync and depot in bp.ORACLES:
         rc, _, err = bp.run_cmd(["uv", "sync"], cwd=clone, timeout=1800)
         if rc != 0:
@@ -389,6 +468,16 @@ def cout_neon(out: Path) -> float:
         return 0.0
 
 
+def commits_pendant(clone: Path, base: str, appel: dict) -> list[str]:
+    """Commits de base..HEAD datés de l'appel (manifeste et Git sont à la seconde) : ceux du dev, pas ceux de Claude."""
+    try:
+        debut, fin = (datetime.fromisoformat(appel[k]).timestamp() for k in ("debut", "fin"))
+    except (KeyError, TypeError, ValueError):
+        return []
+    lignes = [x.split() for x in bp.git(["log", "--format=%H %ct", f"{base}..HEAD"], clone)[1].splitlines()]
+    return [sha for sha, date in lignes if int(debut) <= int(date) <= fin]
+
+
 def controle_chaine(e: dict, plan: dict, rac: Path, res: dict) -> None:
     """Contrôles propres à M7, après la mesure du coût : protocole, isolement de Neon, modèles servis."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), rac / "clones" / e["clone"]
@@ -406,11 +495,20 @@ def controle_chaine(e: dict, plan: dict, rac: Path, res: dict) -> None:
     if dev.get("harnais") != "antigravity":
         res["incidents"].append("M7 : aucun appel lancer_role.py vers Antigravity (manquement au protocole)")
         return
+    if dev.get("code") in (3, 64):  # rejouer ne changerait rien : ni agy ni commande valide
+        res["incidents"].append(f"M7 : Antigravity non lancé (code {dev['code']} : {dev.get('incident')})")
+        return
+    base = plan["stories"][e["story"]]["base"]
+    de_neon, sha_dev = commits_pendant(clone, base, dev), (res.get("shas") or [""])[0]
+    if not de_neon and bp.git(["rev-list", f"{base}..HEAD"], clone)[1].strip():
+        res["incidents"].append("M7 : aucun commit pendant l'appel à Neon, Claude a codé à sa place")
+    elif de_neon and sha_dev and not any(x.startswith(sha_dev) for x in de_neon):
+        res["incidents"].append(f"M7 : SHA du dev {sha_dev[:12]} fait hors de l'appel à Neon")
     flux = out / "dev" / "rapport.md.stdout.txt"
     conv, modele, _ = cr.lit_flux(flux)
     res["version_agy"], res["modele_neon"] = dev.get("version_cli"), modele or None
     outils = outils_agy(flux)
-    zones = [*zones_interdites(plan, rac), ("autre conversation", brain())]
+    zones = [*zones_controle(plan, rac), ("autre conversation", brain())]
     permis = [clone, *entrees_dev(e, rac)] + ([brain() / conv] if conv else [])
     acces = acces_interdits(outils, zones, permis, clone)
     aboutis = [a for a in acces if not a.endswith("(refusé)")]
@@ -418,9 +516,9 @@ def controle_chaine(e: dict, plan: dict, rac: Path, res: dict) -> None:
         res["incidents"].append("M7 : accès interdit de Neon : " + resume(aboutis))
     if len(acces) > len(aboutis):
         res["notes"].append("lectures refusées à Neon : " + resume([a for a in acces if a not in aboutis]))
-    if dev.get("code") == 0 and not outils:
+    if not outils:
         res["incidents"].append("flux de Neon sans outil : accès non contrôlés")
-    if dev.get("code") not in (3, 64) and res.get("cout_usd") is not None and not cout_neon(out):
+    if res.get("cout_usd") is not None and not cout_neon(out):
         res["cout_usd"] = None  # compté à la réserve de la chaîne
         res["incidents"].append("coût de Neon non mesuré (mesurer_couts --appels ne trouve pas sa conversation)")
 
@@ -470,6 +568,7 @@ def joue_jugement(plan: dict, rac: Path, x: dict, head: str, alias: str, delai: 
     donnees = {"id": x["id"], "config": x["config"], "story": x["story"], "essai": x["essai"], "head": head,
                "total_cost_usd": 0.0, "erreur": "", "isolement": False, "result": "", "incidents": []}
     code = 125
+    echec = d / "out" / f"echec-{h}.json"
     try:
         ok, msg = cree_clone(source, s["depot"], s["base"], s["tete"], clone, livre=head, sync=sync)
         diff = bp.git(["diff", f"{s['base']}..HEAD"], clone)[1] if ok else ""
@@ -490,14 +589,20 @@ def joue_jugement(plan: dict, rac: Path, x: dict, head: str, alias: str, delai: 
             (entree / "spec-et-fiches.md").write_text(bp.spec_et_fiches(spec, x["story"]), encoding="utf-8")
             (appel_d / "consigne.md").write_text(cr.consigne({"worktree": bp.chemin_posix(clone)}, entree),
                                                  encoding="utf-8")
+            donnees["total_cost_usd"] = None  # payé dès le lancement : écrit avant, au cas où le pilote serait coupé
+            bp.ecrit_json(echec, {**donnees, "erreur": "jugement interrompu"})
             code = appelle_juge(plan, rac, x, clone, entree, appel_d, alias, delai, donnees)
+    except Exception as ex:  # noqa: BLE001 - consigné comme un échec, avec son coût
+        donnees["erreur"] = f"exception du pilote : {type(ex).__name__}: {bp.masquer(str(ex))[:300]}"
     finally:
         bp.rmtree_force(clone)
         bp.rmtree_force(entree)
     if etat_source(source) != avant:
         donnees["incidents"].append("clone d'origine du livré modifié pendant le jugement")
-    fichier = d / "out" / (f"echec-{h}.json" if donnees["erreur"] else "jugement.json")
+    fichier = echec if donnees["erreur"] else d / "out" / "jugement.json"
     bp.ecrit_json(fichier, donnees)
+    if fichier != echec:
+        echec.unlink(missing_ok=True)
     bp.journal_append(x["config"], "juge", plan["juge"]["harnais"], x["story"], x["essai"], code,
                       "; ".join(t for t in [donnees["erreur"], *donnees["incidents"]] if t)[:300],
                       donnees["total_cost_usd"], str(fichier), 3)
@@ -523,7 +628,7 @@ def appelle_juge(plan, rac, x, clone, entree, appel_d, alias, delai, donnees) ->
     if code in (3, 64) and not sessions:
         cout = 0.0  # rien n'a été lancé
     outils = [o for p in sessions for o in outils_vibe(p)]
-    zones = [*zones_interdites(plan, rac), ("autre session", racine_vibe())]
+    zones = [*zones_controle(plan, rac), ("autre session", racine_vibe())]
     acces = acces_interdits(outils, zones, [clone, entree, *sessions], clone)
     if not a:
         donnees["erreur"] = f"appel.json absent (rc {rc})"
@@ -665,6 +770,7 @@ def bilan(plan: dict, rac: Path) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     r0 = {x["id"]: resultat(rac, x).get("cout_usd") for x in plan["r0"]}
     couts: dict = {}
+    non_mesures: dict = {}
     with open(p, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["config", "story", "essai", "cout_usd", "oracles_rc", "code", "incidents", "jugement", "cout_juge",
@@ -676,6 +782,8 @@ def bilan(plan: dict, rac: Path) -> Path:
                 cout = None if r0[x["source"]] is None else round(cout + r0[x["source"]], 4)
             if cout is not None:
                 couts.setdefault((x["story"], x["config"]), []).append(cout)
+            elif r:
+                non_mesures[x["story"], x["config"]] = non_mesures.get((x["story"], x["config"]), 0) + 1
             j = bp.lit_json(sortie / "jugement.json")
             if j and j.get("head") != r.get("head_apres"):
                 j = {}
@@ -690,6 +798,8 @@ def bilan(plan: dict, rac: Path) -> Path:
             reference = couts.get((sid, "R0"), [])
             if cfg != "R0" and len(liste) == len(reference) == len(bp.ESSAIS) and sum(reference):
                 ligne += f", {sum(liste) / sum(reference):.0%} de R0"
+            if (sid, cfg) in non_mesures:
+                ligne += f", plus {non_mesures[sid, cfg]} essai(s) au coût non mesuré, hors total"
             print(ligne)
     print("bilan :", bp.masquer(p))
     return p
@@ -722,6 +832,7 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
         if not seul:
             print("ARRÊT : une autre commande de la phase 3 tourne déjà sur cette racine.")
             return 3
+        consigne_interrompus(plan, rac)
         if cmd == "prep":
             return prep(plan, rac, sync="--sans-sync" not in a)
         if cmd == "contre-revues":
@@ -729,6 +840,9 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
         if only and set(only) & {x["id"] for x in plan["m8"]}:
             print("M8 : pas encore jouable (lot N.2c de docs/spec-banc-neon.md)")
             return 64
+        if not role_sait_lancer_agy():
+            print("ARRÊT : lancer_role.py ne sait pas lancer antigravity (story N.1 absente).")
+            return 3
         trop = commandes_trop_longues(plan, rac)
         if trop:
             print("ARRÊT : commande du dev trop longue pour le shell :", " ; ".join(trop))

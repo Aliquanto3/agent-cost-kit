@@ -68,7 +68,7 @@ Recette avec le vrai `agy`, sur le dépôt jouet et son remote local, avant N.2 
 Mêmes stories (`usine-6-12`, `frugal-9-3`), mêmes bases, mêmes oracles et 3 essais. Nouveau plan `plans/P3.json` (graine 343 ; `plan --phase 3`), P2 reste régénéré à l'identique.
 
 - **Racine de P3 distincte** : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3`. La racine de P2 n'est que lue. Sans cela, `cout_revues` compterait les contre-revues de P2 dans le plafond de P3 et `entree-juge` serait vidé sous un banc en cours. Le journal note `phase` = 3.
-- **Clones de P3** (M7, M8, juge) : par `git clone --no-hardlinks` puis `uv sync`, jamais par copie de dossier (venv éditable, voir les faits). Sans remote, `main` à la base, branche `story`. Les tags qui contiennent la `tete` de la story sont supprimés, les autres gardés.
+- **Clones de P3** (M7, M8, juge) : par `git clone --no-hardlinks` puis `uv sync`, jamais par copie de dossier (venv éditable, voir les faits). Sans remote, `main` à la base, branche `story`. Seuls les tags ancêtres de la base sont gardés ; tout objet Git hors de l'histoire de `main` et de `story` est purgé, et la préparation est refusée si la `tete` reste lisible.
 - **Conditions égales à R0** : R0 n'est pas rejoué. Avant le premier appel, le pilote compare à R0 les agents du plugin installé (empreinte de `agents/*.md` de 0.40.1) et s'arrête s'ils diffèrent (code 3) : ne pas mettre le plugin à jour avant la fin de P3. La version de Claude Code et les modèles réellement servis sont notés par essai ; un autre Opus ou Sonnet que ceux de R0 est un écart soumis à Anaël.
 - **M7** : M1 avec `--harnais antigravity --role dev-story` (Neon Medium) à la place de Vibe. 6 chaînes. Une chaîne M7 sans appel antigravity (`dev/appel.json` absent ou d'un autre harnais) est un manquement au protocole, comme M1 sans appel Vibe : préfixe `M7 : ` ajouté à `PROTOCOLE`. La consigne du dev ne lui demande pas d'écrire son rapport dans un fichier (écriture hors du worktree, refusée).
 - **M8** : part des 6 livrés R0 déjà joués (essais appariés, chaînes non rejouées). `frugal-9-3` R0 e2 est gardé malgré `a_rejouer` (écart 25 de `docs/banc-multi-harnais.md`).
@@ -125,4 +125,20 @@ Choix faits là où la spec laissait la place :
 - Un livré M7 à rejouer ou non retenu n'est jugé que s'il est nommé par `--only`.
 - Une seule commande de la phase 3 à la fois par racine (`prep`, `run`, `contre-revues`), pour que le cumul des coûts reste juste.
 
-Limites : les objets Git de la vraie livraison restent dans les clones, sans tag ni branche qui y mène ; il faudrait en connaître le SHA. Un chemin construit par le code de Neon ou du juge échappe au contrôle après coup, comme en P2.
+Limites : les deux dépôts sont publics, donc un appel qui a le réseau peut y relire la vraie livraison ; les adresses ne sont pas contrôlées. Un commit de Claude ajouté après celui de Neon ne se distingue pas d'une correction de revue. Un chemin construit par le code de Neon ou du juge échappe au contrôle après coup, comme en P2.
+
+## Revue N.2a et N.2b
+
+### Passe 1 (2026-12-24, SHA revu 5b920b3, CI absente)
+
+Branche non poussée ; base à jour d'`origin/master`, sans N.1 (en revue).
+
+- Important, high, second avis 1 : vraie livraison lisible par `git fsck --unreachable`. Corrigé : `purge_objets` supprime les références hors de l'histoire du clone, le journal, `FETCH_HEAD`, `ORIG_HEAD` et le commit-graph, puis lance `git gc --prune=now`. La préparation est refusée si la `tete` est lisible, si un seul objet reste hors de l'histoire, ou si le clone lit un autre dépôt (alternates). Les tags entre la base et la `tete` partent aussi. Vérifié sur les deux dépôts réels et les 6 livrés R0 (2 à 3 s par clone, sources inchangées).
+- Important, high, second avis 2 : Neon absent, chaîne codée par Claude. Confirmé en partie : le code 3 levait déjà un incident, mais un incident de harnais, rejoué seul. Corrigé : code 3 ou 64, aucun commit daté de l'appel à Neon, ou SHA du dev fait hors de cet appel donnent un incident de protocole `M7 : `. La règle de date retrouve le commit du dev des 6 chaînes M1 de P2. `run` sort en 3 si `lancer_role.py` n'a pas `--interdire-lecture`.
+- Important, medium, second avis 3 : essai interrompu absent du plafond. Corrigé pour P3 seulement (`lance.json`, puis essai consigné à 8 $ par la commande suivante, reports de rejeu compris). P2 garde ce défaut (Pre-existing).
+- Important, medium, second avis 4 : jugement payé perdu sur exception. Corrigé : échec écrit avant l'appel et compté à 1 $, exception consignée comme un échec.
+- Important, medium, second avis 5 : `git fsck` et `git show <sha>` non vus après coup. Couvert par la purge.
+- Important, medium, orchestrateur : dossiers voisins. Corrigé : chaque dossier de `_hors-depot` est refusé, sauf la racine de P3 (détaillée à part). La liste est refaite à chaque chaîne ; un worktree créé pendant l'appel n'y est pas, mais le contrôle après coup, de Neon comme du juge, couvre tout le dossier qui contient le kit. Commande de 2811 caractères sur la tour ; la limite est revérifiée avant chaque chaîne.
+- Nit, low, second avis 6 : variables `BANC_*` héritées. Corrigé (`PWD` et `OLDPWD` aussi).
+- Nit, low, second avis 7 : M7 au coût non mesuré absent des totaux. Corrigé : leur nombre est affiché à côté du total.
+- Complexité : aucun constat.

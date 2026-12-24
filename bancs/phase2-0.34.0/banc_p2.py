@@ -668,6 +668,8 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
         res["notes"].append(f"essai rejoué ; sorties précédentes dans {archive.name}")
         rmtree_force(clone)
     out.mkdir(parents=True, exist_ok=True)
+    if phase == 3:  # rien d'engagé encore, mais le report du rejeu archivé ne doit pas se perdre
+        module_p3().note_lancement(out, res, 0.0)
     if not clone_pret(clone):
         if phase == 3:
             ok, msg = module_p3().cree_clone_chaine(e, plan, rac, sync=not sans_oracles)
@@ -691,8 +693,9 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
 
     # 1. orchestrateur Opus par lancer_role.py ; BASH_MAX_TIMEOUT_MS pour l'appel Vibe de M1 (plus de 10 min)
     env = {"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": BASH_MS}
-    if phase == 3:  # lancer_role.py le transmettrait à Neon : c'est le venv du pilote, pas celui du clone
-        env["VIRTUAL_ENV"] = None
+    if phase == 3:
+        env.update(module_p3().env_chaine())
+        module_p3().note_lancement(out, res, None)
     rc, _, err = run_cmd(commande_orchestrateur(e, plan, rac), cwd=KIT, env=env,
                          timeout=e["time_limit"] + 900, stdout_file=out / "lancer_role.out")
     if err:
