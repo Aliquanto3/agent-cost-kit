@@ -108,3 +108,12 @@ Règle de décision de la spec 0.34.0, niveau `indicatif`, avec trois écarts fi
 - M7 ou M8 gagne sur la qualité avec au moins 3 défauts medium+ certains de moins que R0 cumulés, sans être pire que R0 + 1 sur une story. M7 ne doit pas, en plus, coûter plus que R0 (point 5 de la règle).
 - Si Q(R0) cumulé est inférieur à 3, aucun gain de qualité n'est mesurable : le résultat est « non concluant », pas « Neon n'apporte rien ».
 - Les disqualifiants de la spec 0.34.0 s'appliquent à M7 et M8.
+
+## Rapport de développement N.1
+
+Fait le 2026-12-24, sans aucun appel au vrai `agy` : la recette de N.1 reste à jouer. `status` reste `draft`, N.2 n'étant pas commencée.
+
+- **Expression de refus** : la forme proposée, élargie aux commandes sur plusieurs lignes et aux suites collées (`git push; …`, `(git push)`). `gh pr merge` a la même forme (`gh -R o/r pr merge` compris). Les parenthèses littérales y sont écrites `\x28` et `\x29`, pour garder équilibrées celles de la règle `command(…)`. À vérifier en recette : `agy` accepte cette écriture.
+- **Précisions** : `--effort` s'ajoute à un slug sans suffixe ; un dossier `--interdire-lecture` absent donne un avis, la règle est posée quand même ; chaque lecture refusée l'est par le chemin donné et par le chemin réel (liens).
+- **`--appels`** : une conversation est comptée par son identifiant, quelle que soit la racine. `--antigravity` sans valeur garde son sens, l'application seule.
+- **Reports pour N.2** : `lancer_role.py` transmet `VIRTUAL_ENV` tel quel et ne pose pas `UV_NO_SYNC`, à la différence de `contre_revue_agy.py` ; le pilote doit les régler dans l'environnement de l'appel. Le repli par worktree suppose que la CLI déclare ses workspaces comme l'application (non vérifié).
