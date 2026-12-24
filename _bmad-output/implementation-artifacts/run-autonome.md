@@ -14,7 +14,7 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 ## Règles propres au run
 
 - Plafonds : P2 58 $, P3 40 $ en équivalent API (28 $ de chaînes). Au plafond : arrêt de l'étape, notification, jamais de relèvement seul. Seul DeepSeek est facturé ; jamais de crédits Google (`useG1Credits: false`).
-- Pool non paginé : seuil du banc 3 Go (2,57 Go au départ). Relevé avant chaque lancement ; seuil relevé seulement par Anaël.
+- Pool non paginé : seuil porté à 5 Go par Anaël pour cette nuit seulement (`BANC_P2_SEUIL_POOL_GO=5` devant chaque commande du banc ; 2,57 Go au départ). Relevé avant chaque lancement ; pas de relèvement au-delà.
 - Quota : Claude par `~/.claude/cost-kit/quota.json` ou l'outil d'usage de l'app ; Gemini : arrêt sous 15 % restant sur 5 h, reprise après la remise.
 - Pendant `run` de P3 : aucun commit ni écriture dans `agent-cost-kit-wt-p3` (le pilote y verrait une écriture hors clone). M8 se code dans un autre worktree.
 - `prep`, `run` et `contre-revues` de P3 ne tournent jamais ensemble.
@@ -44,3 +44,4 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 
 - 2026-12-25 00:35 · 1.2 · CI · verte sur dc56b26, passe 2 en cours de clôture (4 Important corrigés) · dc56b26
 - 2026-12-25 00:35 · 1.1 · dev · plafond porté à 58 $, tests ciblés en cours · —
+- 2026-12-25 00:37 · run · décision · Anaël porte le seuil du pool à 5 Go pour cette nuit · —
