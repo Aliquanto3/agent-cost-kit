@@ -45,3 +45,5 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 00:35 · 1.2 · CI · verte sur dc56b26, passe 2 en cours de clôture (4 Important corrigés) · dc56b26
 - 2026-12-25 00:35 · 1.1 · dev · plafond porté à 58 $, tests ciblés en cours · —
 - 2026-12-25 00:37 · run · décision · Anaël porte le seuil du pool à 5 Go pour cette nuit · —
+- 2026-12-25 00:39 · 1.2 · review · passe 2 finie, 5 Important corrigés ; passe 3 lancée sur les seuls correctifs · 55fcdee
+- 2026-12-25 00:39 · 1.3 · dev · premier jugement DeepSeek lancé (P2/R0/usine-6-12/e1) · —
