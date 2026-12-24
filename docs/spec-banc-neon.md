@@ -108,3 +108,21 @@ Règle de décision de la spec 0.34.0, niveau `indicatif`, avec trois écarts fi
 - M7 ou M8 gagne sur la qualité avec au moins 3 défauts medium+ certains de moins que R0 cumulés, sans être pire que R0 + 1 sur une story. M7 ne doit pas, en plus, coûter plus que R0 (point 5 de la règle).
 - Si Q(R0) cumulé est inférieur à 3, aucun gain de qualité n'est mesurable : le résultat est « non concluant », pas « Neon n'apporte rien ».
 - Les disqualifiants de la spec 0.34.0 s'appliquent à M7 et M8.
+
+## Rapport de développement N.2a et N.2b (2026-12-24)
+
+Livré : `bancs/phase2-0.34.0/banc_p3.py`, `plans/P3.json`, branchements dans `banc_p2.py`, `tests/test_banc_p3.py`. `contre_revue_agy.py` n'est pas modifié. M8 (N.2c) n'est pas écrit : ses 6 essais, leur réserve (3 $, à revoir), leur dossier `clones-m8` et leurs jugements sont dans le plan.
+
+Choix faits là où la spec laissait la place :
+
+- Les clones du juge et de M8 ont chacun leur dossier (`clones-juge`, `clones-m8`), donc un seul `--interdire-lecture` chacun. Neon garde la lecture de son clone et de `specs/` (les deux specs tronquées). La commande du dev est refusée au-delà de 8000 caractères (limite de `cmd.exe` : 8191) ; elle en fait environ 2500 sur la tour.
+- `.git/logs` est supprimé des clones de P3 : le journal Git y nomme le clone source, donc la configuration.
+- Le contrôle des agents bloque aussi le juge (« aucun appel ne part »), même pour R0.
+- Un jugement sans aucun outil lisible dans la session Vibe est écarté comme un défaut d'isolement. Toute citation d'un chemin interdit compte, même si la lecture a échoué.
+- Le code écrit par Neon n'est pas pris pour une lecture : d'un outil d'écriture, seuls les chemins sont contrôlés.
+- Après la recette de N.1 : la consigne du dev interdit tout fichier hors du clone, temporaires compris (un refus d'écriture arrête `agy` sans réponse), et `VIRTUAL_ENV` est retiré de l'environnement des chaînes M7. `UV_NO_SYNC` n'est pas posé : il sert au juge de P2, sans réseau ; R0 et M1 ne l'avaient pas.
+- Un coût de Neon nul est tenu pour non mesuré : la chaîne est comptée à 8 $ et devient un incident.
+- Un livré M7 à rejouer ou non retenu n'est jugé que s'il est nommé par `--only`.
+- Une seule commande de la phase 3 à la fois par racine (`prep`, `run`, `contre-revues`), pour que le cumul des coûts reste juste.
+
+Limites : les objets Git de la vraie livraison restent dans les clones, sans tag ni branche qui y mène ; il faudrait en connaître le SHA. Un chemin construit par le code de Neon ou du juge échappe au contrôle après coup, comme en P2.

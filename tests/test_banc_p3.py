@@ -418,7 +418,8 @@ def test_agents_differents_arretent_chaines_et_juge(b3, capsys):
     prepare(b3)
     (b3["tmp"] / "plugin" / "agents" / "dev-story.md").write_text("autre\n", encoding="utf-8")
     assert lance(b3, "run", "--sans-oracles") == 3
-    assert capsys.readouterr().out.count("agents installés différents de ceux de R0 (0.40.1) : dev-story.md") >= 1
+    assert juge(b3) == 3
+    assert capsys.readouterr().out.count("agents installés différents de ceux de R0 (0.40.1) : dev-story.md") >= 2
     assert not (b3["tmp"] / "trace.json").exists() and b3["appels"]() == []
 
 
@@ -430,7 +431,133 @@ def test_plafonds_du_plan(b3, capsys):
     pose_cout(b3, "P3/M7/frugal-9-3/e1", 28.0)
     assert lance(b3, "run", "--only", M7, "--sans-oracles") == 3
     assert "plafond 28 $ = 40 $" in capsys.readouterr().out
+    assert juge(b3, "--only", R0) == 0  # le juge reste jouable jusqu'à 40 $
     pose_cout(b3, "P3/M8/usine-6-12/e1", 11.5)
+    assert juge(b3, "--only", R0, "--rejouer") == 3
+    assert "ARRÊT : plafond 40 $" in capsys.readouterr().out
     # chaînes sous 28 $, mais M8 et juge ne laissent plus la réserve d'une chaîne
     pose_cout(b3, "P3/M7/frugal-9-3/e1", 21.0)
     assert bp.garde_fou(b3["rac"], b3["plan"]).startswith("plafond : 40.5")
+
+
+# ---------------------------------------------------------------- juge
+
+def test_juge_r0_seul_avant_toute_chaine(b3, capsys):
+    (b3["tmp"] / "bin" / ("agy.cmd" if os.name == "nt" else "agy")).unlink()  # le juge ne dépend pas d'agy
+    prepare(b3)
+    avant = instantane(b3["p2"])
+    assert juge(b3, "--only", R0) == 0
+    assert instantane(b3["p2"]) == avant
+    [a] = b3["appels"]()
+    nom = b3["plan"]["clones_juge"][R0]
+    assert Path(a["cwd"]).name == nom and Path(a["cwd"]).parent.name == "clones-juge"
+    assert a["argv"][a["argv"].index("--model") + 1] == "deepseek-high"
+    assert a["argv"][a["argv"].index("--thinking") + 1] == "high"
+    assert a["nom_git"] == [] and a["env"] == []
+    assert sorted(a["entree"]) == [f"{nom}/consigne-contre-revue.md", f"{nom}/diff.patch", f"{nom}/spec-et-fiches.md"]
+    assert "livre_r0.py" in a["entree"][f"{nom}/diff.patch"] and "f04 —" in a["entree"][f"{nom}/spec-et-fiches.md"]
+    for texte in (a["consigne"], *a["entree"].values()):
+        assert not any(x in texte for x in ("R0", "M7", "M8", "P2-", "P3-"))
+    entree = b3["rac"] / "entree-juge" / nom
+    assert a["consigne"] == cr.consigne({"worktree": Path(a["cwd"]).as_posix()}, entree)  # celle du juge de P2
+    j = json.loads((sortie_juge(b3, R0) / "jugement.json").read_text(encoding="utf-8"))
+    assert (j["config"], j["erreur"], j["incidents"], j["modeles_reels"]) == \
+        ("R0", "", [], ["deepseek-v4-1-flash-1017"])
+    assert j["result"].startswith("high | livre.py:1") and j["total_cost_usd"] > 0
+    assert not (b3["rac"] / "clones-juge" / nom).exists() and not entree.exists()
+    # relance : déjà jugé ; livré modifié : refusé
+    assert juge(b3, "--only", R0) == 0 and len(b3["appels"]()) == 1
+    livrer = b3["p2"] / "out" / "P2__R0__usine-6-12__e1" / "resultat.json"
+    bp.ecrit_json(livrer, {**bp.lit_json(livrer), "head_apres": "0" * 40})
+    assert juge(b3, "--only", R0) == 0 and len(b3["appels"]()) == 1
+    assert "différent du livré consigné 000000000000" in capsys.readouterr().out
+
+
+def test_juge_liste_et_saute_les_absents(b3, capsys):
+    livrer_r0(b3, "P2/R0/frugal-9-3/e2", a_rejouer=True)  # gardé malgré a_rejouer (écart 25)
+    prepare(b3)
+    capsys.readouterr()
+    assert juge(b3) == 0
+    out = capsys.readouterr().out
+    assert len(b3["appels"]()) == 2
+    assert out.count("livré absent (M8 : lot N.2c)") == 6 and out.count("SAUTÉ P3/M7/") == 6
+    assert out.count("SAUTÉ P2/R0/") == 4
+
+
+def test_juge_un_livre_m7(b3):
+    prepare(b3)
+    assert lance(b3, "run", "--only", M7, "--sans-oracles") == 0
+    assert juge(b3, "--only", M7) == 0
+    [a] = b3["appels"]()
+    assert a["nom_git"] == [] and "M7" not in a["consigne"] and "dev_neon.py" in "".join(a["entree"].values())
+    assert json.loads((sortie_juge(b3, M7) / "jugement.json").read_text(encoding="utf-8"))["head"] == \
+        res_m7(b3)["head_apres"]
+
+
+def test_isolement_du_juge_rejoue_une_fois(b3, capsys):
+    prepare(b3)
+    voisin = (b3["p2"] / "clones" / "P2-M1-usine-6-12-e1" / "README.md").as_posix()
+    b3["regler"](vibe={"outils": [["bash", {"command": f"cat {voisin}"}]]})
+    assert juge(b3, "--only", R0) == 1
+    [echec] = sortie_juge(b3, R0).glob("echec-*.json")
+    e = json.loads(echec.read_text(encoding="utf-8"))
+    assert e["erreur"] == "isolement du juge : bash racine P2/clones/p2-m1-usine-6-12-e1/readme.md" if os.name == "nt" \
+        else e["erreur"] == "isolement du juge : bash racine P2/clones/P2-M1-usine-6-12-e1/README.md"
+    assert e["isolement"] is True and e["total_cost_usd"] > 0
+    assert juge(b3, "--only", R0) == 1 and len(b3["appels"]()) == 2
+    assert juge(b3, "--only", R0) == 1 and len(b3["appels"]()) == 2  # plus de rejeu automatique
+    assert "2 jugements écartés pour isolement" in capsys.readouterr().out
+    b3["regler"]()
+    assert juge(b3, "--only", R0, "--rejouer") == 0
+    assert p3.cout_juge(b3["rac"], b3["plan"]) == pytest.approx(3 * e["total_cost_usd"])
+
+
+@pytest.mark.parametrize("reglage, erreur", [
+    ({"sans_outil": True}, "isolement du juge : aucun outil lu dans sa session, accès non contrôlés"),
+    ({"modele": "mistral-5-0-flash"}, "modèle réel mistral-5-0-flash au lieu de deepseek-v4-1-flash-1017"),
+    ({"code": 7}, "lancer_role code 5 : rc_harnais"),
+    ({"outils": [["read_file", {"path": "../../juge/correspondance.json"}]]},
+     "isolement du juge : read_file racine/juge/correspondance.json"),
+])
+def test_jugements_en_echec(b3, reglage, erreur):
+    prepare(b3)
+    b3["regler"](vibe=reglage)
+    assert juge(b3, "--only", R0) == 1
+    [echec] = sortie_juge(b3, R0).glob("echec-*.json")
+    assert json.loads(echec.read_text(encoding="utf-8"))["erreur"] == erreur
+
+
+def test_ecriture_du_juge_dans_son_clone_est_notee_sans_echec(b3):
+    prepare(b3)
+    b3["regler"](vibe={"ecrit": True})
+    assert juge(b3, "--only", R0) == 0
+    j = json.loads((sortie_juge(b3, R0) / "jugement.json").read_text(encoding="utf-8"))
+    assert j["incidents"] == ["écriture dans le clone du juge"]
+
+
+def test_commandes_refusees_en_phase_3(b3, capsys):
+    prepare(b3)
+    assert lance(b3, "antigravity") == 64
+    assert juge(b3, "--modele", "gemini-4-neon-medium") == 64
+    assert juge(b3, "--only", "P3/M7/usine-6-12") == 64
+    assert lance(b3, "run", "--only", "P3/M8/usine-6-12/e1") == 64
+    assert "pas encore jouable (lot N.2c" in capsys.readouterr().out
+    with cr.verrou(b3["rac"]) as seul:
+        assert seul and juge(b3, "--only", R0) == 3
+    assert b3["appels"]() == []
+
+
+def test_bilan_et_statut(b3, capsys):
+    prepare(b3)
+    assert juge(b3, "--only", R0) == 0
+    pose_cout(b3, "P3/M8/usine-6-12/e1", 1.25)
+    assert lance(b3, "bilan") == 0 and lance(b3, "statut") == 0
+    with open(b3["rac"] / "bilan" / "bilan-p3.csv", encoding="utf-8") as f:
+        lignes = {(r["config"], r["story"], r["essai"]): r for r in csv.DictReader(f)}
+    assert len(lignes) == 18
+    assert lignes["R0", "usine-6-12", "1"]["cout_usd"] == "2.0"
+    assert lignes["R0", "usine-6-12", "1"]["jugement"].endswith("/jugement.json")
+    assert lignes["M8", "usine-6-12", "1"]["cout_usd"] == "3.25"  # R0 et les deux appels de M8
+    assert lignes["M7", "usine-6-12", "1"]["cout_usd"] == ""
+    out = capsys.readouterr().out
+    assert "usine-6-12 M8 : 3.25 $ sur 1 essai(s)\n" in out and "identiques à ceux de R0" in out

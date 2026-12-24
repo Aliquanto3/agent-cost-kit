@@ -3,8 +3,10 @@
 Protocole : docs/spec-banc-neon.md, story N.2. Appelé par `banc_p2.py` quand le plan est de phase 3 :
   plan --phase 3                          régénère plans/P3.json (graine 343)
   prep plans/P3.json [--sans-sync]        sources GitHub, specs, 6 clones M7
+  contre-revues plans/P3.json [--only ID,..] [--rejouer] [--delai SECONDES] [--sans-sync]
+                                          juge les livrés R0, M7 et M8 présents ; les absents sont listés
   run plans/P3.json [mêmes options qu'en phase 2]     joue les 6 chaînes M7
-  statut plans/P3.json
+  statut | bilan plans/P3.json
 M8 (lot N.2c) a sa place dans le plan, le cumul des coûts, le juge et le bilan ; rien ici ne le joue.
 
 Racine : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3`. Celle de P2 (`BANC_P2_RACINE`) n'est que lue.
@@ -19,6 +21,10 @@ import json
 import os
 import random
 import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
 from pathlib import Path
 
 import banc_p2 as bp
@@ -50,6 +56,7 @@ REFERENCE = {
 LIMITE_COMMANDE = 8000
 CLONES_M8, CLONES_JUGE = "clones-m8", "clones-juge"
 DOSSIERS = ("sources", "specs", "clones", CLONES_M8, CLONES_JUGE, "prompts", "out", "juge", cr.ENTREES, "bilan")
+REJEUX_ISOLEMENT = 1  # un jugement écarté pour isolement est rejoué une fois ; au-delà, --rejouer
 OUTIL_ECRIT = re.compile(r"write|edit|replace", re.IGNORECASE)
 CLE_CHEMIN = re.compile(r"file|path|dir|uri|cwd", re.IGNORECASE)
 
@@ -155,6 +162,10 @@ def brain() -> Path:
     return Path(b) if b else Path.home() / ".gemini" / "antigravity-cli" / "brain"
 
 
+def racine_vibe() -> Path:
+    return Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe") / "logs" / "session" / "unified"
+
+
 def zones_interdites(plan: dict, rac: Path) -> list[tuple[str, Path]]:
     """Racines de P3 et de P2, dépôts du kit et clones de travail des deux projets."""
     return cr.zones_interdites(plan, rac) + [("racine P2", bp.racine(2))]
@@ -198,6 +209,42 @@ def outils_agy(flux: Path):
         parametres = info.get("parameters") or (ancien[1] if ancien else None)
         pas[s.get("step_index")] = (str(s.get("tool_name")), parametres, refuse)
     return list(pas.values())
+
+
+def _appels_outils(x):
+    if isinstance(x, dict):
+        if isinstance(x.get("name"), str) and isinstance(x.get("arguments"), (dict, str)):
+            yield x["name"], x["arguments"]
+        for v in x.values():
+            yield from _appels_outils(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _appels_outils(v)
+
+
+def outils_vibe(session: Path):
+    """(outil, paramètres, False) d'une session Vibe : `chunks/*.json` (historique) et `journal/*.jsonl` (qu'une
+    session fermée peut avoir élagué). Vibe n'a pas de refus de lecture."""
+    trouves = []
+    for p in sorted(session.glob("chunks/*.json")) + sorted(session.glob("journal/*.jsonl")):
+        try:
+            texte = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for bloc in [texte] if p.suffix == ".json" else texte.split("\n"):
+            try:
+                contenu = json.loads(bloc)
+            except ValueError:
+                continue
+            for nom, arguments in _appels_outils(contenu):
+                brut = arguments.get("raw") if isinstance(arguments, dict) else arguments
+                if isinstance(brut, str):
+                    try:
+                        arguments = json.loads(brut)
+                    except ValueError:
+                        arguments = {"raw": brut}
+                trouves.append((nom, arguments, False))
+    return trouves
 
 
 def acces_interdits(outils: list, zones: list, permis: list[Path], clone: Path) -> list[str]:
@@ -378,6 +425,191 @@ def controle_chaine(e: dict, plan: dict, rac: Path, res: dict) -> None:
         res["incidents"].append("coût de Neon non mesuré (mesurer_couts --appels ne trouve pas sa conversation)")
 
 
+# ---------------------------------------------------------------- juge
+
+def alias_juge(plan: dict) -> str | None:
+    """Alias Vibe du modèle du juge à l'effort du plan : `--model` de Vibe prend un alias, comme en M1."""
+    j = plan["juge"]
+    return next((m.get("alias") or m.get("name") for m in bp.modeles_vibe()
+                 if m.get("name") == j["modele"] and m.get("thinking") == j["effort"]), None)
+
+
+def env_juge() -> dict:
+    """Sans variable qui nomme le banc ou le dépôt du kit ; `uv run` prend le venv du clone tel quel."""
+    return {k: v for k, v in cr.env_juge().items()
+            if not k.upper().startswith("BANC_") and k.upper() not in ("PWD", "OLDPWD")}
+
+
+def commande_juge(plan: dict, x: dict, clone: Path, appel: Path, alias: str, delai: int) -> list[str]:
+    j, s = plan["juge"], plan["stories"][x["story"]]
+    return [sys.executable, str(bp.LANCER_ROLE), "--harnais", j["harnais"], "--role", "second-avis",
+            "--story", x["story"], "--worktree", str(clone), "--base", s["base"],
+            "--consigne", str(appel / "consigne.md"), "--rapport", str(appel / "rapport.md"),
+            "--time-limit", str(delai), "--max-price", str(j["max_price"]), "--modele", alias, "--effort", j["effort"]]
+
+
+def etat_source(clone: Path) -> tuple[str, str]:
+    """HEAD et statut, sans que `git status` ne réécrive l'index du clone lu."""
+    return (bp.git(["rev-parse", "HEAD"], clone)[1].strip(),
+            bp.git(["--no-optional-locks", "status", "--porcelain"], clone)[1].rstrip())
+
+
+def sessions_appel(appel: dict) -> list[Path]:
+    ids = [s["id"] for s in appel.get("sessions") or [] if isinstance(s, dict) and isinstance(s.get("id"), str)]
+    return [racine_vibe() / i for i in ids if Path(i).name == i and (racine_vibe() / i).is_dir()]
+
+
+def joue_jugement(plan: dict, rac: Path, x: dict, head: str, alias: str, delai: int, sync: bool) -> dict:
+    """Un livré jugé dans un clone jetable. Écrit out/jugement.json, ou out/echec-*.json."""
+    s, nom = plan["stories"][x["story"]], plan["clones_juge"][x["id"]]
+    h = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    d, clone, entree = rac / "juge" / nom, rac / CLONES_JUGE / nom, rac / cr.ENTREES / nom
+    appel_d = d / f"appel-{h}"
+    source = dossier_clone(rac, x)
+    avant = etat_source(source)
+    donnees = {"id": x["id"], "config": x["config"], "story": x["story"], "essai": x["essai"], "head": head,
+               "total_cost_usd": 0.0, "erreur": "", "isolement": False, "result": "", "incidents": []}
+    code = 125
+    try:
+        ok, msg = cree_clone(source, s["depot"], s["base"], s["tete"], clone, livre=head, sync=sync)
+        diff = bp.git(["diff", f"{s['base']}..HEAD"], clone)[1] if ok else ""
+        if not ok:
+            donnees["erreur"] = "clone du juge : " + msg[:300]
+        elif not diff.strip():
+            donnees["erreur"] = "diff vide"
+        elif sync and not bp.venv_pret(clone):
+            donnees["erreur"] = "clone du juge sans venv garni"
+        else:
+            # seul dossier donné au juge ; vidé à chaque appel
+            bp.rmtree_force(entree.parent)
+            entree.mkdir(parents=True)
+            appel_d.mkdir(parents=True)
+            shutil.copyfile(cr.CONSIGNE, entree / cr.CONSIGNE.name)
+            (entree / "diff.patch").write_text(diff, encoding="utf-8")
+            spec = (rac / "specs" / f"{x['story']}.md").read_text(encoding="utf-8")
+            (entree / "spec-et-fiches.md").write_text(bp.spec_et_fiches(spec, x["story"]), encoding="utf-8")
+            (appel_d / "consigne.md").write_text(cr.consigne({"worktree": bp.chemin_posix(clone)}, entree),
+                                                 encoding="utf-8")
+            code = appelle_juge(plan, rac, x, clone, entree, appel_d, alias, delai, donnees)
+    finally:
+        bp.rmtree_force(clone)
+        bp.rmtree_force(entree)
+    if etat_source(source) != avant:
+        donnees["incidents"].append("clone d'origine du livré modifié pendant le jugement")
+    fichier = d / "out" / (f"echec-{h}.json" if donnees["erreur"] else "jugement.json")
+    bp.ecrit_json(fichier, donnees)
+    bp.journal_append(x["config"], "juge", plan["juge"]["harnais"], x["story"], x["essai"], code,
+                      "; ".join(t for t in [donnees["erreur"], *donnees["incidents"]] if t)[:300],
+                      donnees["total_cost_usd"], str(fichier), 3)
+    return donnees
+
+
+def appelle_juge(plan, rac, x, clone, entree, appel_d, alias, delai, donnees) -> int:
+    cmd = commande_juge(plan, x, clone, appel_d, alias, delai)
+    with open(appel_d / "lancer_role.out", "wb") as f:
+        try:
+            rc = subprocess.run(cmd, cwd=bp.KIT, env=env_juge(), stdin=subprocess.DEVNULL, stdout=f,
+                                stderr=subprocess.STDOUT, timeout=delai + 900).returncode
+        except subprocess.TimeoutExpired:
+            rc = 124
+    a = bp.lit_json(appel_d / "appel.json")
+    code = a.get("code", rc)
+    rapport = appel_d / "rapport.md"
+    texte = rapport.read_text(encoding="utf-8", errors="replace") if rapport.is_file() else ""
+    sessions = sessions_appel(a)
+    modeles = sorted({str(((bp.lit_json(p / "meta.json").get("config")) or {}).get("model_name") or "")
+                      for p in sessions} - {""})
+    cout = bp.cout_appels(appel_d) or None  # 0 : session non trouvée, donc non mesurée
+    if code in (3, 64) and not sessions:
+        cout = 0.0  # rien n'a été lancé
+    outils = [o for p in sessions for o in outils_vibe(p)]
+    zones = [*zones_interdites(plan, rac), ("autre session", racine_vibe())]
+    acces = acces_interdits(outils, zones, [clone, entree, *sessions], clone)
+    if not a:
+        donnees["erreur"] = f"appel.json absent (rc {rc})"
+    elif code not in (0, 4):  # 4 : écriture dans le clone jetable, sans effet sur le livré
+        donnees["erreur"] = f"lancer_role code {code} : {a.get('incident')}"
+    elif not texte.strip():
+        donnees["erreur"] = "rapport vide"
+    elif acces:
+        donnees.update(erreur="isolement du juge : " + resume(acces), isolement=True)
+    elif not outils:  # il doit au moins lire la consigne : session absente ou de format inconnu
+        donnees.update(erreur="isolement du juge : aucun outil lu dans sa session, accès non contrôlés", isolement=True)
+    elif modeles != [plan["juge"]["modele"]]:
+        donnees["erreur"] = f"modèle réel {', '.join(modeles) or 'inconnu'} au lieu de {plan['juge']['modele']}"
+    if code == 4:
+        donnees["incidents"].append("écriture dans le clone du juge")
+    if cout is None:
+        donnees["incidents"].append(f"coût non mesuré (compté {plan['juge']['max_price']:.0f} $)")
+    donnees.update(total_cost_usd=cout, result=texte, modeles_reels=modeles, outil=f"vibe {a.get('version_cli')}",
+                   duree_s=a.get("duree_s"), appel=appel_d.name)
+    return code
+
+
+def juger(plan: dict, rac: Path, only=None, rejouer=False, delai=None, sync=True) -> int:
+    """Juge les livrés présents, dans l'ordre du plan. Ne dépend ni d'agy, ni d'une chaîne M7 jouée."""
+    livres = {x["id"]: x for x in plan["r0"] + plan["essais"] + plan["m8"]}
+    inconnus = sorted(set(only or []) - set(livres))
+    if inconnus:
+        print("--only : identifiants inconnus (id complet attendu, ex. P2/R0/usine-6-12/e1) :", ", ".join(inconnus))
+        return 64
+    raison = agents_differents(plan)
+    alias = alias_juge(plan)
+    if raison is None and alias is None:
+        raison = f"Vibe : modèle {plan['juge']['modele']}/{plan['juge']['effort']} absent de config.toml"
+    if raison is None and shutil.which(plan["juge"]["harnais"]) is None:
+        raison = "vibe absent du PATH"
+    if raison is None and [sid for sid in plan["stories"] if not (rac / "specs" / f"{sid}.md").is_file()]:
+        raison = "specs absentes : lancer `prep` d'abord"
+    if raison:
+        print("ARRÊT :", raison)
+        return 3
+    ecrit_correspondance(plan, rac)
+    bp.rmtree_force(rac / CLONES_JUGE)  # restes d'un jugement coupé
+    echecs, de_suite = 0, 0
+    for cid in plan["contre_revues"]:
+        if only and cid not in only:
+            continue
+        x, sortie = livres[cid], rac / "juge" / plan["clones_juge"][cid] / "out"
+        head, raison = livre_pret(rac, x, demande=bool(only))
+        if raison:
+            print(f"SAUTÉ {cid} : {raison}")
+            continue
+        fait = sortie / "jugement.json"
+        if fait.exists() and not rejouer and bp.lit_json(fait).get("head") == head:
+            print("déjà jugé :", cid)
+            continue
+        ecartes = [p for p in sortie.glob("echec-*.json")
+                   if bp.lit_json(p).get("isolement") and bp.lit_json(p).get("head") == head]
+        if len(ecartes) > REJEUX_ISOLEMENT and not rejouer:
+            print(f"SAUTÉ {cid} : {len(ecartes)} jugements écartés pour isolement ; à soumettre à Anaël (--rejouer)")
+            echecs += 1
+            continue
+        paye, total = engage(rac, plan), plan["plafonds"]["total"]
+        if paye + plan["juge"]["max_price"] > total:
+            print(f"ARRÊT : plafond {total:.0f} $ : {paye:.2f} $ engagés et {plan['juge']['max_price']:.0f} $ de "
+                  "réserve. Prévenir Anaël.")
+            return 3
+        if fait.exists():  # son coût reste au cumul
+            fait.rename(sortie / f"ancien-{datetime.now():%Y%m%d-%H%M%S-%f}.json")
+        print(f"[{bp.maintenant()}] DÉBUT jugement {cid}", flush=True)
+        r = joue_jugement(plan, rac, x, head, alias, delai or plan["juge"]["time_limit"], sync)
+        print(f"[{bp.maintenant()}] FIN jugement {cid} coût={r['total_cost_usd']} "
+              f"{'ÉCHEC ' + r['erreur'] if r['erreur'] else 'ok'}", flush=True)
+        for i in r["incidents"]:
+            print("  INCIDENT :", i)
+        echecs += bool(r["erreur"])
+        de_suite = de_suite + 1 if r["erreur"] else 0
+        if de_suite >= cr.ECHECS_DE_SUITE:
+            print(f"ARRÊT : {cr.ECHECS_DE_SUITE} échecs de suite. Lire juge/*/out/echec-*.json.")
+            return 3
+    if echecs:
+        print(f"{echecs} jugement(s) en échec ou sauté(s) : relancer la même commande pour les rejouer.")
+        return 1
+    print("JUGEMENTS TERMINÉS")
+    return 0
+
+
 # ---------------------------------------------------------------- prep, statut, bilan
 
 def prep(plan: dict, rac: Path, sync: bool = True) -> int:
@@ -427,6 +659,42 @@ def statut(plan: dict, rac: Path) -> None:
     print("agents installés :", agents_differents(plan) or "identiques à ceux de R0")
 
 
+def bilan(plan: dict, rac: Path) -> Path:
+    """bilan/bilan-p3.csv : un livré par ligne. Coût de M8 : celui de R0, rejeux exclus, plus ses deux appels."""
+    p = rac / "bilan" / "bilan-p3.csv"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    r0 = {x["id"]: resultat(rac, x).get("cout_usd") for x in plan["r0"]}
+    couts: dict = {}
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["config", "story", "essai", "cout_usd", "oracles_rc", "code", "incidents", "jugement", "cout_juge",
+                    "rejeux", "incidents_precedents", "version_claude", "modeles", "ecarts"])
+        for x in plan["r0"] + sorted(plan["essais"], key=lambda y: (y["story"], y["essai"])) + plan["m8"]:
+            r, sortie = resultat(rac, x), rac / "juge" / plan["clones_juge"][x["id"]] / "out"
+            cout = r.get("cout_usd")
+            if x["config"] == "M8" and cout is not None:
+                cout = None if r0[x["source"]] is None else round(cout + r0[x["source"]], 4)
+            if cout is not None:
+                couts.setdefault((x["story"], x["config"]), []).append(cout)
+            j = bp.lit_json(sortie / "jugement.json")
+            if j and j.get("head") != r.get("head_apres"):
+                j = {}
+            w.writerow([x["config"], x["story"], x["essai"], cout, r.get("oracles_rc"), r.get("code"),
+                        " | ".join(r.get("incidents", [])), bp.masquer(sortie / "jugement.json") if j else "",
+                        j.get("total_cost_usd"), r.get("rejeux") or 0, " | ".join(r.get("incidents_precedents", [])),
+                        r.get("version_claude"), " ".join(r.get("modeles", [])), " | ".join(r.get("ecarts", []))])
+    for sid in plan["stories"]:
+        for cfg in ("R0", "M7", "M8"):
+            liste = couts.get((sid, cfg), [])
+            ligne = f"{sid} {cfg} : {sum(liste):.2f} $ sur {len(liste)} essai(s)"
+            reference = couts.get((sid, "R0"), [])
+            if cfg != "R0" and len(liste) == len(reference) == len(bp.ESSAIS) and sum(reference):
+                ligne += f", {sum(liste) / sum(reference):.0%} de R0"
+            print(ligne)
+    print("bilan :", bp.masquer(p))
+    return p
+
+
 # ---------------------------------------------------------------- commandes
 
 def commande(cmd: str, chemin, a: list[str]) -> int:
@@ -443,11 +711,12 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
     if cmd == "statut":
         statut(plan, rac)
         return 0
-    if cmd in ("contre-revues", "bilan"):
-        print(f"{cmd} : pas encore disponible en phase 3 (lot N.2b)")
-        return 64
+    if cmd == "bilan":
+        bilan(plan, rac)
+        return 0
     only = bp._option(a, "--only")
     only = only.split(",") if only else None
+    delai = bp._entier(a, "--delai", plan["juge"]["time_limit"])
     workers = bp._entier(a, "--workers", 2)
     with cr.verrou(rac) as seul:  # un seul appelant payant à la fois : le cumul des coûts reste juste
         if not seul:
@@ -455,6 +724,8 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
             return 3
         if cmd == "prep":
             return prep(plan, rac, sync="--sans-sync" not in a)
+        if cmd == "contre-revues":
+            return juger(plan, rac, only, "--rejouer" in a, delai, sync="--sans-sync" not in a)
         if only and set(only) & {x["id"] for x in plan["m8"]}:
             print("M8 : pas encore jouable (lot N.2c de docs/spec-banc-neon.md)")
             return 64
