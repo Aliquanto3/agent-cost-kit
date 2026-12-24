@@ -127,6 +127,42 @@ if not reglage.get("sans_transcription"):
     "debut": debut, "fin": maintenant(), "sessions": [{"id": conv, "chemin": None}]}), encoding="utf-8")
 '''
 
+# Neon joué par un faux `agy` sous le vrai lancer_role.py : commite, tente une écriture sans règle, rend sa réponse.
+FAUX_NEON = r'''
+import json, os, subprocess, sys
+from pathlib import Path
+
+if "--version" in sys.argv:
+    print("1.6.4")
+    sys.exit(0)
+if sys.argv[1:3] == ["usage", "--json"]:
+    print(json.dumps({"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
+        {"window": "5h", "remaining_fraction": 0.8}]}]}}}))
+    sys.exit(0)
+def arg(nom):
+    return sys.argv[sys.argv.index(nom) + 1]
+etat, wt, conv = Path(os.environ["FAUX_P3_ETAT"]), Path.cwd(), "0a0a0a0a-0000-4000-8000-000000000009"
+(etat / "neon-stdin.json").write_bytes(sys.stdin.buffer.read())
+(etat / "neon-reglages.json").write_text(Path(arg("--settings")).read_text(encoding="utf-8"), encoding="utf-8")
+(wt / "dev_neon.py").write_text("x = 1\n", encoding="utf-8")
+for a in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                         "commit", "-q", "-m", "feat: neon"]):
+    subprocess.run(["git", *a], cwd=wt, check=True, stdout=subprocess.DEVNULL)
+logs = Path(os.environ["AGY_BRAIN"], conv, ".system_generated", "logs")
+logs.mkdir(parents=True)
+(logs / "transcript.jsonl").write_text(json.dumps({
+    "step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-24T10:00:00Z",
+    "model": arg("--model"), "input_tokens": 100000, "cache_read_tokens": 200000, "output_tokens": 10000}) + "\n",
+    encoding="utf-8")
+voisin = {"name": "write_file", "parameters": {"Path": (wt.parent / "voisin.txt").as_posix()}, "error": {
+    "type": "TOOL_ERROR", "message": "permission check failed for write_file: user denied permission for write_file(x)"}}
+for ev in ({"event": "init", "conversation_id": conv, "init": {"model": arg("--model")}},
+           {"event": "step_update", "step_update": {"step_index": 1, "state": "ERROR", "step_type": "tool",
+                                                    "tool_name": "write_file", "tool_info": voisin}},
+           {"event": "result", "result": {"conversation_id": conv, "status": "SUCCESS", "response": "SHA, tests"}}):
+    print(json.dumps(ev))
+'''
+
 FAUX_MESURER = r'''
 import os, runpy, sys
 from pathlib import Path
@@ -226,7 +262,12 @@ def prepare(b) -> None:
 
 
 def juge(b, *options) -> int:
-    return lance(b, "contre-revues", "--sans-sync", *options)
+    code = lance(b, "contre-revues", "--sans-sync", *options)
+    # lancer_role.py admet une session du même clone modifiée 1 s avant l'appel : les faux jugements s'enchaînent
+    # plus vite qu'en vrai, où un clone et `uv sync` les séparent
+    for session in p3.racine_vibe().glob("*"):
+        os.utime(session, (0, 0))
+    return code
 
 
 def sortie_juge(b, cid) -> Path:
@@ -418,6 +459,36 @@ def test_chaine_m7_complete(b3, monkeypatch):
         lignes = [r[1:5] for r in csv.reader(f) if r[2] == "M7"]
     assert lignes == [["3", "M7", "orchestrateur", "claude"], ["3", "M7", "dev-story", "antigravity"],
                       ["3", "M7", "essai", "-"]]
+
+
+def test_chaine_m7_par_le_vrai_lancer_role(b3, monkeypatch):
+    """Contrat de N.1 sans doublure interne : options, story, rapport repris, manifeste, coût, réglages."""
+    prepare(b3)
+    installer(b3["tmp"] / "bin", "agy", FAUX_NEON)
+    monkeypatch.setattr(bp, "LANCER_ROLE", Path(os.environ["VRAI_ROLE"]))
+    monkeypatch.setattr(bp, "MESURER", Path(os.environ["VRAI_MESURER"]))
+    assert lance(b3, "run", "--only", M7, "--sans-oracles", "--workers", "1") == 0
+    res = res_m7(b3)
+    assert res["incidents"] == [] and res["a_rejouer"] is False and res["cout_usd"] > 0
+    assert res["notes"][-1] == "lectures refusées à Neon : write_file racine/clones/voisin.txt (refusé)"
+    dev = b3["rac"] / "out" / "P3__M7__usine-6-12__e1" / "dev"
+    assert (dev / "rapport.md").read_text(encoding="utf-8") == "SHA, tests"
+    assert json.loads((dev / "appel.json").read_text(encoding="utf-8"))["code"] == 0
+    consigne = json.loads((b3["etat"] / "neon-stdin.json").read_text(encoding="utf-8"))["message"]["content"]
+    assert "Ne lis et ne liste rien hors du clone, sauf la spec" in consigne
+    refus = json.loads((b3["etat"] / "neon-reglages.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+    assert any(r.startswith("read_file(") and r.endswith("/rac3/clones/P3-M7-usine-6-12-e2)") for r in refus)
+    assert not any(r.endswith(("/rac3/clones/P3-M7-usine-6-12-e1)", "/rac3/specs)")) for r in refus)
+
+
+def test_rejeu_en_vol_garde_le_cout_remplace(b3):
+    pose_cout(b3, M7, 3.5)
+    out = b3["rac"] / "out" / "P3__M7__usine-6-12__e1"
+    (out / "resultat.json").rename(out / "archive.json")
+    e = next(x for x in b3["plan"]["essais"] if x["id"] == M7)
+    p3.note_lancement(out, {"id": M7, "config": "M7", "story": e["story"], "essai": 1, "debut": "x",
+                            "rejeux_precedents": 3.5, "rejeux": 1}, None)
+    assert bp.cout_cumule(b3["rac"], b3["plan"]) == 3.5  # la réserve de la chaîne en vol s'y ajoute
 
 
 def test_m7_sans_appel_antigravity_est_un_incident_de_protocole(b3, monkeypatch):

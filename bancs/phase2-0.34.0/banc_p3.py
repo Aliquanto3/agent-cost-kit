@@ -59,6 +59,8 @@ DOSSIERS = ("sources", "specs", "clones", CLONES_M8, CLONES_JUGE, "prompts", "ou
 REJEUX_ISOLEMENT = 1  # un jugement écarté pour isolement est rejoué une fois ; au-delà, --rejouer
 LANCE = "lance.json"  # essai en cours ; sans resultat.json à côté, le pilote a été coupé
 HORS_DEPOT = bp.KIT.parent / "_hors-depot"  # bancs, sondes et clones d'autres sessions
+# Règle de refus, puis outil sans règle (refusé d'office) : les deux messages d'agy 1.6.4 (recettes de N.1).
+REFUS_AGY = ("Permission denied", "user denied permission")
 OUTIL_ECRIT = re.compile(r"write|edit|replace", re.IGNORECASE)
 CLE_CHEMIN = re.compile(r"file|path|dir|uri|cwd", re.IGNORECASE)
 
@@ -254,7 +256,8 @@ def outils_agy(flux: Path):
         if ev.get("event") != "step_update" or not isinstance(s, dict) or s.get("step_type") != "tool":
             continue
         info = s.get("tool_info") if isinstance(s.get("tool_info"), dict) else {}
-        refuse = "Permission denied" in json.dumps(info.get("error") or "")
+        erreur = json.dumps(info.get("error") or "")
+        refuse = any(m in erreur for m in REFUS_AGY)
         ancien = pas.get(s.get("step_index"))
         parametres = info.get("parameters") or (ancien[1] if ancien else None)
         pas[s.get("step_index")] = (str(s.get("tool_name")), parametres, refuse)
@@ -439,7 +442,9 @@ def consigne_dev(e: dict, plan: dict, rac: Path) -> str:
     debut, sep, _ = texte.partition("N'écris rien hors du clone, sauf ton rapport.")
     if not sep:
         raise RuntimeError("consigne du dev de M1 modifiée : adapter banc_p3.consigne_dev")
-    return (debut + "N'écris rien hors du clone : aucun fichier avec l'outil d'écriture, fichiers temporaires compris "
+    spec = bp.chemin_posix(rac / "specs" / f"{e['story']}.md")
+    return (debut + f"Ne lis et ne liste rien hors du clone, sauf la spec {spec} : ni dossier parent, ni autre clone, "
+            "même par une commande (l'essai serait annulé). N'écris rien hors du clone : aucun fichier avec l'outil d'écriture, fichiers temporaires compris "
             "(un seul refus arrête tout l'appel). Ta réponse finale est ton rapport, court (SHA du commit, tests, "
             "points ouverts).\n")
 

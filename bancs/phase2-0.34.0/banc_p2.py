@@ -826,8 +826,10 @@ def cout_compte(e: dict, r: dict) -> float:
 def cout_cumule(rac: Path, plan: dict) -> float:
     total = 0.0
     for e in plan["essais"]:
-        r = lit_json(rac / "out" / e["id"].replace("/", "__") / "resultat.json")
-        total += cout_compte(e, r) + (r.get("rejeux_precedents") or 0)
+        out = rac / "out" / e["id"].replace("/", "__")
+        r = lit_json(out / "resultat.json")
+        # rejeu en vol (phase 3) : le résultat remplacé est archivé, son coût n'est plus que dans lance.json
+        total += cout_compte(e, r) + ((r or lit_json(out / "lance.json")).get("rejeux_precedents") or 0)
     return round(total, 4)
 
 
