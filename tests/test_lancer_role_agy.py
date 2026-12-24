@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -45,6 +46,7 @@ if r.get("dort"):
 if not r.get("sans_result"):
     emet({"event": "result", "result": {"conversation_id": conv, "status": r.get("status", "SUCCESS"),
                                         "response": r.get("response", "constat → « été »")}})
+sys.stderr.write(r.get("stderr", ""))
 sys.exit(r.get("rc", 0))
 '''
 
@@ -137,6 +139,23 @@ def test_sortie_non_nulle_code_5_sans_reprise(agy):
     assert not agy["rapport"].exists()
 
 
+def test_outil_sans_regle_dit_sur_stderr(agy, capsys):
+    avis = 'no output produced - a tool required the "write_file" permission'
+    code, appel = agy["jouer"]("dev-story", commit=True, response="", stderr=avis)
+    assert (code, appel["incidents"]) == (1, ["rapport_vide"])
+    assert "l'outil write_file n'est pas couvert par les réglages (écriture hors du worktree ?)" in capsys.readouterr().err
+    code, _ = agy["jouer"]("dev-story", response="livré", stderr=avis)
+    assert code == 0 and "n'est pas couvert" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("conv", ["..", "../ailleurs"])
+def test_identifiant_qui_sort_de_la_racine_sans_chemin(agy, conv):
+    agy["brain"].mkdir()
+    (agy["tmp"] / "ailleurs").mkdir()
+    _, appel = agy["jouer"](conv=conv)
+    assert appel["sessions"] == [{"id": conv, "chemin": None}]
+
+
 def test_delai_code_124_garde_la_conversation(agy):
     code, appel = agy["jouer"](dort=True, options={"--time-limit": "3"})
     assert (code, appel["incidents"]) == (124, ["delai", "rapport_vide"])
@@ -194,7 +213,7 @@ def test_consigne_100_ko_relue_a_l_identique_hors_de_la_commande(agy):
     agy["consigne"].write_bytes(texte.encode("utf-8"))
     code, appel = agy["jouer"]("orchestrateur")
     assert code == 0
-    assert contenu(agy) == texte + "\n\n" + lr.FIN_CONSIGNE_AGY  # l'orchestrateur n'a pas de corps d'agent
+    assert contenu(agy) == f"{texte}\n\n{lr.ECRITURE_AGY}\n\n{lr.FIN_CONSIGNE_AGY}"  # l'orchestrateur n'a pas de corps d'agent
     assert "CONSIGNE-UNIQUE" not in json.dumps(appel) and "CONSIGNE-UNIQUE" not in " ".join(agy["trace"]()["argv"])
 
 
@@ -208,7 +227,8 @@ def test_consigne_precedee_du_corps_de_l_agent_sans_en_tete(agy, role, debut):
     source = (lr.KIT / "plugins" / "antigravity" / "agents" / f"{role}.md").read_text(encoding="utf-8")
     _, entete, corps = source.split("---\n", 2)
     assert "description:" in entete
-    assert texte == corps.strip() + "\n\nCONSIGNE-UNIQUE fais la story\n\n\n" + lr.FIN_CONSIGNE_AGY
+    ecriture = lr.ECRITURE_AGY + "\n\n" if role in ("dev-story", "reviewer") else ""
+    assert texte == corps.strip() + "\n\nCONSIGNE-UNIQUE fais la story\n\n\n" + ecriture + lr.FIN_CONSIGNE_AGY
     for ligne in entete.strip().splitlines():
         assert ligne.startswith("  - ") or ligne not in texte
     assert debut is None or texte.startswith(debut)
@@ -243,10 +263,25 @@ def test_reglages_par_role(agy):
         assert r["permissions"]["allow"] == ["command(*)", "read_file(*)"], role
         refus = r["permissions"]["deny"]
         attendu = (lecture_seule if role in ("second-avis", "lookup") else []) + lr.REFUS_AGY_PUBLICATION
-        assert refus[:len(attendu)] == attendu and all(x.startswith("read_file(/") for x in refus[len(attendu):])
+        assert refus[:len(attendu)] == attendu and all(x.startswith(("read_file(/", "write_file(/")) for x in refus[len(attendu):])
         for p in (agy["wt"].resolve() / ".env", Path.home() / ".ssh", Path.home() / ".aws",
                   Path.home() / ".claude" / ".credentials.json", Path.home() / ".codex" / "auth.json"):
             assert f"read_file({sans_lecteur(p)})" in refus, role
+
+
+def test_ecriture_refusee_dans_le_dossier_temporaire_sauf_s_il_touche_le_worktree(tmp_path, monkeypatch):
+    def refus(role, worktree, temp):
+        monkeypatch.setattr(tempfile, "tempdir", str(temp))
+        return lr.reglages_agy(role, worktree, [])["permissions"]["deny"]
+
+    temp, wt = tmp_path / "temp", tmp_path / "wt"
+    for d in (temp / "wt", wt / "tmp"):
+        d.mkdir(parents=True)
+    regle = f"write_file({sans_lecteur(temp.resolve())})"
+    assert regle in refus("dev-story", wt, temp) and regle in refus("orchestrateur", wt, temp)
+    assert regle not in refus("second-avis", wt, temp)  # write_file(*) y est déjà refusé
+    assert regle not in refus("dev-story", temp / "wt", temp)
+    assert f"write_file({sans_lecteur((wt / 'tmp').resolve())})" not in refus("dev-story", wt, wt / "tmp")
 
 
 def test_interdire_lecture_repetable(agy, capsys):
@@ -285,14 +320,19 @@ def test_interdire_lecture_sous_un_autre_harnais_code_64(env, capsys, harnais): 
     "git push", "git push origin main", 'git -C "a b" push', "git -C 'a b' push", "git -C . push", "git -c k=v merge x",
     "git.exe push", "git --no-pager push", "git add . && git push", "git add .; git merge x", "git status\ngit push",
     "(git push)", "git push; echo ok", "git push && echo ok", "gh pr merge 3 --squash", "gh -R o/r pr merge 3",
-    "gh pr -R o/r merge", "cd x && gh.exe pr merge"])
+    "gh pr -R o/r merge", "cd x && gh.exe pr merge",
+    "/usr/bin/git push", '"C:\\Program Files\\Git\\cmd\\git.exe" push', '& "C:\\Program Files\\Git\\cmd\\git.exe" -C x push',
+    "C:/Git/cmd/git.exe merge x", "env X=1 git push", "X=1 Y='a b' git push", "git\tpush", "git add . &&\tgit push",
+    "/usr/bin/gh pr merge 3", "GH_REPO=o/r gh pr merge 3"])
 def test_refus_de_publication_couvre(commande):
     assert refuse(commande)
 
 
 @pytest.mark.parametrize("commande", [
     'git commit -m "Fix: merge des listes"', 'git commit -m "push et merge"', "git merge-base a b", "git log --merges",
-    "git stash push", "git log --oneline", "gh pr view 3", 'gh pr create --title "merge"', "git config push.default x"])
+    "git stash push", "git log --oneline", "gh pr view 3", 'gh pr create --title "merge"', "git config push.default x",
+    "ls /usr/bin/git push", 'git commit -m "docs: /usr/bin/git push"', 'git commit -m "env X=1 git push"', "cat outils/git.md",
+    "python push/git.py merge", "X=1 git commit -m push", 'git commit -m "a/git" -m "push"'])
 def test_refus_de_publication_laisse_passer(commande):
     assert not refuse(commande)
 

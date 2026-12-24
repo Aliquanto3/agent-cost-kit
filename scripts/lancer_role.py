@@ -23,6 +23,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -50,18 +51,26 @@ EFFORTS_AGY = ("low", "medium", "high", "xhigh")
 SUFFIXE_EFFORT_RE = re.compile(r"-(low|medium|high|xhigh|max)$")
 MARGE_AGY_S = 60  # --print-timeout : le délai du script tombe le premier
 FIN_CONSIGNE_AGY = "Ta réponse finale est le rapport complet ; n'écris pas de fichier de rapport."
+# Une écriture par l'outil dans un dossier sans règle arrête `agy` sans réponse (recette du 2026-12-24, agy 1.6.4).
+ECRITURE_AGY = ("N'écris rien hors du dossier de travail avec l'outil d'écriture : l'appel s'arrêterait sans réponse. "
+                "Un fichier temporaire va dans le dossier de travail ; supprime-le avant de commiter.")
+OUTIL_SANS_REGLE_RE = re.compile(r'a tool required the "([^"]+)" permission')
 ECRITURES_GIT = ("commit|push|checkout|switch|restore|stash|reset|clean|add|rm|mv|merge|rebase|cherry-pick|revert|"
                  "apply|am|fetch|pull|update-ref|gc")
 # `git( .*)? ` : couvre aussi `git -C x commit` et `git -c k=v commit` (vérifié sur agy 1.6.1)
 REFUS_AGY_LECTURE = ["write_file(*)", f"command(regex:git( .*)? ({ECRITURES_GIT})( .*)?)"]
 # Seules des options globales sont admises avant la sous-commande : un message de commit peut citer « merge ».
 # \x28 et \x29 : parenthèses littérales, écrites ainsi pour que celles de la règle restent équilibrées.
-DEBUT_CMD, FIN_CMD = r"([\s\S]*[;&|\x28\n] *)?", r"([ ;&|\x29\r\n][\s\S]*)?"
-OPTIONS_GIT = r"""( +(-[Cc] +("[^"]*"|'[^']*'|[^ ]+)|-[^ ]+))*"""
-OPTIONS_GH = r"( +(-R +[^ ]+|-[^ ]+))*"
+# Avant l'exécutable : `env`, des affectations (`X=1`) et un chemin, entre guillemets ou non.
+ENV_CMD = r"""(env[ \t]+)?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'[^']*'|[^ \t;&|"']*)[ \t]+)*"""
+CHEMIN_CMD = r"""("[^"\n]*[/\\]|'[^'\n]*[/\\]|[^ \t\n;&|"']*[/\\]|["'])?"""
+DEBUT_CMD, FIN_CMD = r"([\s\S]*[;&|\x28\n][ \t]*)?" + ENV_CMD + CHEMIN_CMD, r"([ \t;&|\x29\r\n][\s\S]*)?"
+FIN_EXE = r"""(\.exe)?["']?"""
+OPTIONS_GIT = r"""([ \t]+(-[Cc][ \t]+("[^"]*"|'[^']*'|[^ \t]+)|-[^ \t]+))*"""
+OPTIONS_GH = r"([ \t]+(-R[ \t]+[^ \t]+|-[^ \t]+))*"
 REFUS_AGY_PUBLICATION = [
-    f"command(regex:{DEBUT_CMD}git(\\.exe)?{OPTIONS_GIT} +(push|merge){FIN_CMD})",
-    f"command(regex:{DEBUT_CMD}gh(\\.exe)?{OPTIONS_GH} +pr{OPTIONS_GH} +merge{FIN_CMD})",
+    f"command(regex:{DEBUT_CMD}git{FIN_EXE}{OPTIONS_GIT}[ \\t]+(push|merge){FIN_CMD})",
+    f"command(regex:{DEBUT_CMD}gh{FIN_EXE}{OPTIONS_GH}[ \\t]+pr{OPTIONS_GH}[ \\t]+merge{FIN_CMD})",
 ]
 SECRETS_HOME = (".ssh", ".aws", ".claude/.credentials.json", ".codex/auth.json")
 MARGE_VIBE_S = 15  # Vibe tient --time-limit lui-même et écrit son export : le script coupe un peu après
@@ -302,7 +311,7 @@ def session_agy(conversation: str) -> list[dict]:
         return []
     racine = os.environ.get("AGY_BRAIN")
     dossier = (Path(racine) if racine else Path.home() / ".gemini" / "antigravity-cli" / "brain") / conversation
-    connu = Path(conversation).name == conversation and dossier.is_dir()
+    connu = Path(conversation).name == conversation != ".." and dossier.is_dir()
     return [{"id": conversation, "chemin": str(dossier) if connu else None}]
 
 
@@ -437,15 +446,29 @@ def modele_agy(modele: str | None, effort: str | None) -> tuple[str, str | None]
     return slug, suffixe.group(1) if suffixe else None
 
 
+def formes_agy(dossier: Path) -> list[str]:
+    """Chemin tel que donné et chemin réel (liens, /var de macOS), dans la forme vérifiée sur agy 1.6.1 :
+    sans lettre de lecteur, barres obliques."""
+    return [c.as_posix()[len(c.drive):] for c in (Path(os.path.abspath(dossier)), dossier.resolve())]
+
+
+def temporaires_agy(worktree: Path) -> list[Path]:
+    """Dossiers temporaires où refuser l'écriture : un refus explicite laisse `agy` continuer, l'absence de règle l'arrête.
+
+    Jamais un dossier qui contient le worktree ou qui est dedans : le refus l'emporterait sur `accept-edits`."""
+    top = worktree.resolve()
+    return [d for d in (Path(tempfile.gettempdir()), Path("/tmp"))
+            if not top.is_relative_to(d.resolve()) and not d.resolve().is_relative_to(top)]
+
+
 def reglages_agy(role: str, worktree: Path, interdits: list[str]) -> dict:
     """Réglages d'un appel. Un refus l'emporte sur une autorisation ; un outil sans règle arrête `agy` sans réponse."""
     dossiers = [worktree / ".env", *(Path.home() / s for s in SECRETS_HOME), *map(Path, interdits)]
-    # chemin tel que donné et chemin réel (liens, /var de macOS), dans la forme vérifiée sur agy 1.6.1 :
-    # sans lettre de lecteur, barres obliques
-    chemins = [c for d in dossiers for c in (Path(os.path.abspath(d)), d.resolve())]
-    lectures = [f"read_file({c.as_posix()[len(c.drive):]})" for c in chemins]
+    chemins = [f"read_file({c})" for d in dossiers for c in formes_agy(d)]
+    if role not in ROLES_LECTURE:  # en lecture seule, write_file(*) est déjà refusé
+        chemins += [f"write_file({c})" for d in temporaires_agy(worktree) for c in formes_agy(d)]
     refus = (REFUS_AGY_LECTURE if role in ROLES_LECTURE else []) + REFUS_AGY_PUBLICATION
-    return {"permissions": {"allow": ["command(*)", "read_file(*)"], "deny": refus + list(dict.fromkeys(lectures))},
+    return {"permissions": {"allow": ["command(*)", "read_file(*)"], "deny": refus + list(dict.fromkeys(chemins))},
             "useG1Credits": False}  # jamais de crédits payants
 
 
@@ -472,7 +495,8 @@ def commande_agy(a, worktree: Path, consigne: Path, reglages: Path, entree: Path
     except (OSError, ValueError) as e:
         raise ErreurUsage(f"--consigne illisible en UTF-8 : {e}") from e
     corps = [] if a.role == "orchestrateur" else [corps_agent_agy(a.role)]
-    message = {"event": "user", "message": {"content": "\n\n".join([*corps, texte, FIN_CONSIGNE_AGY])}}
+    ecriture = [] if a.role in ROLES_LECTURE else [ECRITURE_AGY]
+    message = {"event": "user", "message": {"content": "\n\n".join([*corps, texte, *ecriture, FIN_CONSIGNE_AGY])}}
     entree.write_bytes((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
     reglages.write_text(json.dumps(reglages_agy(a.role, worktree, a.interdire_lecture), ensure_ascii=False, indent=2)
                         + "\n", encoding="utf-8")
@@ -737,6 +761,11 @@ def main(argv: list[str] | None = None) -> int:
                 incidents.append("rc_harnais")
         texte = objet(resultat).get("response")
         reponse = texte.encode("utf-8", "replace") if isinstance(texte, str) else b""
+        outil = OUTIL_SANS_REGLE_RE.search(err.read_text(encoding="utf-8", errors="replace"))
+        if outil and not reponse.strip():
+            print(f"agy : arrêté sans réponse, l'outil {outil.group(1)} n'est pas couvert par les réglages"
+                  + (" (écriture hors du worktree ?)" if outil.group(1) == "write_file" else "")
+                  + f" ; détail dans {err}", file=sys.stderr)
     try:
         vide = not rapport.read_bytes().strip()
     except OSError:

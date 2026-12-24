@@ -117,3 +117,25 @@ Fait le 2026-12-24, sans aucun appel au vrai `agy` : la recette de N.1 reste à 
 - **Précisions** : `--effort` s'ajoute à un slug sans suffixe ; un dossier `--interdire-lecture` absent donne un avis, la règle est posée quand même ; chaque lecture refusée l'est par le chemin donné et par le chemin réel (liens).
 - **`--appels`** : une conversation est comptée par son identifiant, quelle que soit la racine. `--antigravity` sans valeur garde son sens, l'application seule.
 - **Reports pour N.2** : `lancer_role.py` transmet `VIRTUAL_ENV` tel quel et ne pose pas `UV_NO_SYNC`, à la différence de `contre_revue_agy.py` ; le pilote doit les régler dans l'environnement de l'appel. Le repli par worktree suppose que la CLI déclare ses workspaces comme l'application (non vérifié).
+
+## Recette réelle N.1 (2026-12-24, jouée par l'orchestrateur)
+
+agy 1.6.4, Hydrogen low, dépôt jouet et remote local.
+
+- **Réussis** : création d'un fichier par l'outil dans le worktree sous `accept-edits`, commit dont le message contient « merge » et « push », `pytest` par `uv`, coût par `--appels` (0,0787 $, rattachement `manifeste`), modèle annoncé par `init` égal au slug demandé, session retrouvée.
+- **Refusés, l'agent continuant** : `git push`, `git -C . push`, `git add . && git push` (remote inchangé), lecture et écriture sous un `--interdire-lecture`.
+- **Défaut** : une écriture par l'outil hors du worktree, dans un dossier sans règle, est bien refusée, mais `agy` s'arrête sans réponse (code 1, `rapport_vide`, stderr `no output produced — a tool required the "write_file" permission`). Traité en revue, ci-dessous.
+- **À rejouer avec le vrai `agy`** (réglages changés en revue) : écriture par l'outil dans le dossier temporaire refusée, l'agent continuant (forme `write_file(<dossier>)`, supposée semblable à `read_file(<dossier>)`) ; `git push` toujours refusé et commit citant « push » toujours accepté, par les expressions élargies.
+
+## Revue
+
+### Passe 1 (2026-12-24, SHA revu df6cb3d, CI verte)
+
+- Important, high, recette : une écriture hors du worktree perd tout l'appel. Corrigé : phrase dans la consigne des rôles qui écrivent ; refus explicite `write_file` sur le dossier temporaire et `/tmp`, sauf s'ils contiennent le worktree ou sont dedans ; outil en cause nommé sur stderr. Reste : un autre dossier sans règle arrête encore l'appel.
+- Important, medium, second avis 1 : refus de publication contournés. Corrigé pour le chemin complet, avec ou sans guillemets, `env`, les affectations et la tabulation. Rejeté pour `sh -c`, `cmd /c` et `xargs` : une commande imbriquée ne se filtre pas sûrement par expression ; limite ajoutée à `docs/multi-harnais.md`.
+- Nit, medium, second avis 2 : réponse jetée si le modèle annoncé diffère du slug. Rejeté : comportement voulu par la spec, égalité vérifiée en recette, et la réponse reste dans `<rapport>.stdout.txt`.
+- Nit, low, second avis 3 : `--print-timeout` jamais atteint. Rejeté : c'est voulu, le délai du script tombe le premier et `agy` ne coupe pas avant lui.
+- Nit, low, second avis 4 : `--interdire-lecture` relatif résolu depuis le dossier courant. Rejeté : comme tous les chemins du script, avec un avis si le dossier n'existe pas.
+- Nit, low, second avis 5 : `cat` lit un fichier refusé. Rejeté : limite de `command(*)`, désormais citée dans la doc.
+- Nit, low, second avis 9 : garde de `session_agy` sans test. Corrigé : test ajouté ; il couvre `..`, que la garde laissait passer.
+- Complexité : aucun constat (flux relu une seule fois, après l'appel).
