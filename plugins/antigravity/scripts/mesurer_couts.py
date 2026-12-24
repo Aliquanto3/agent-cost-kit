@@ -2066,13 +2066,39 @@ def _sous_chemin(chemin: str | None, worktree: str) -> bool:
     return a == b or a.startswith(b + "/")
 
 
-def _lire_session_appel(harnais: str, ident: str, racines: dict[str, Path], signalements: list[str]) -> list[tuple[tuple, list[dict]]]:
-    """Appels d'une session (et de ses sous-agents) par les lecteurs existants : ``[(clé, appels), ...]``."""
+def _racines_antigravity() -> list[Path]:
+    """Transcriptions de l'application Antigravity, puis de sa CLI (``AGY_BRAIN``, comme ``lancer_role.py``)."""
+    cli = os.environ.get("AGY_BRAIN")
+    gemini = Path.home() / ".gemini"
+    return [gemini / "antigravity" / "brain", Path(cli) if cli else gemini / "antigravity-cli" / "brain"]
+
+
+def _racines_harnais(harnais: str, racines: dict[str, Path | list[Path]]) -> list[Path]:
+    valeur = racines.get(harnais)
+    return [] if valeur is None else [valeur] if isinstance(valeur, Path) else list(valeur)
+
+
+def _lire_session_appel(harnais: str, ident: str, racines: dict[str, Path | list[Path]], signalements: list[str]) -> list[tuple[tuple, list[dict]]]:
+    """Appels d'une session (et de ses sous-agents) par les lecteurs existants : ``[(clé, appels), ...]``.
+
+    Avec plusieurs racines, une session n'est signalée introuvable que si aucune ne l'a."""
+    toutes = _racines_harnais(harnais, racines)
+    presentes = [r for r in toutes if r.is_dir()]
+    if not presentes:
+        signalements.append(f"Session {harnais} {ident} : dossier des journaux introuvable ({', '.join(map(str, toutes)) or None}).")
+        return []
     resultat: list[tuple[tuple, list[dict]]] = []
-    racine = racines.get(harnais)
-    if racine is None or not racine.is_dir():
-        signalements.append(f"Session {harnais} {ident} : dossier des journaux introuvable ({racine}).")
-        return resultat
+    erreurs: list[str] = []
+    for racine in presentes:
+        resultat += _lire_session_racine(harnais, ident, racine, erreurs)
+    signalements += erreurs
+    if not resultat and not erreurs:
+        signalements.append(f"Session {harnais} {ident} introuvable ou sans appel mesuré.")
+    return resultat
+
+
+def _lire_session_racine(harnais: str, ident: str, racine: Path, signalements: list[str]) -> list[tuple[tuple, list[dict]]]:
+    resultat: list[tuple[tuple, list[dict]]] = []
     try:
         if harnais == "claude":
             for fichier in sorted(racine.glob(f"*/{ident}.jsonl")) + sorted(racine.glob(f"*/{ident}/subagents/agent-*.jsonl")):
@@ -2086,23 +2112,23 @@ def _lire_session_appel(harnais: str, ident: str, racines: dict[str, Path], sign
         elif harnais == "antigravity":
             for root, agent, _, _, liste in agents_antigravity(racine, [ident]):
                 if root == ident or agent == ident:
-                    resultat.append((("antigravity", root, agent), liste))
+                    # clé par conversation : la même, lue dans deux racines, n'est comptée qu'une fois
+                    resultat.append((("antigravity", root if agent == "MAIN" else agent), liste))
     except SystemExit as erreur:  # tarif inconnu d'un modèle Vibe : la session est signalée, la mesure continue
         signalements.append(f"Session {harnais} {ident} non lue : {erreur}")
         return []
     except (OSError, ValueError) as erreur:  # journal illisible (dont non UTF-8) : signalé, la mesure continue
         signalements.append(f"Session {harnais} {ident} non lue : {type(erreur).__name__}.")
         return []
-    if not resultat:
-        signalements.append(f"Session {harnais} {ident} introuvable ou sans appel mesuré.")
     return resultat
 
 
-def _candidats_repli(harnais: str, worktree: str, racines: dict[str, Path]) -> list[tuple[str, datetime]]:
+def _candidats_repli(harnais: str, worktree: str, racines: dict[str, Path | list[Path]]) -> list[tuple[str, datetime]]:
     """Sessions du harnais dont le dossier de travail est le worktree : ``[(identifiant, début), ...]``."""
-    racine = racines.get(harnais)
-    if racine is None or not racine.is_dir():
-        return []
+    return [c for r in _racines_harnais(harnais, racines) if r.is_dir() for c in _candidats_racine(harnais, worktree, r)]
+
+
+def _candidats_racine(harnais: str, worktree: str, racine: Path) -> list[tuple[str, datetime]]:
     trouves: list[tuple[str, datetime]] = []
     if harnais == "claude":
         dossier = dossier_transcriptions(Path(worktree), racine)
@@ -2141,7 +2167,7 @@ def _candidats_repli(harnais: str, worktree: str, racines: dict[str, Path]) -> l
     return trouves
 
 
-def cout_par_story(manifestes: list[dict], racines: dict[str, Path]) -> tuple[list[dict], list[str]]:
+def cout_par_story(manifestes: list[dict], racines: dict[str, Path | list[Path]]) -> tuple[list[dict], list[str]]:
     """Lignes de ``par-story.csv`` (une par story, harnais et rôle) et signalements.
 
     Passe 1 : les sessions nommées par les manifestes (``rattachement = manifeste``). Passe 2 : pour chaque appel,
@@ -2233,7 +2259,7 @@ def main_appels(options: argparse.Namespace) -> int:
     racines = {
         "claude": options.racine,
         "vibe": options.vibe if options.vibe is not None else _home_vibe() / "logs" / "session" / "unified",
-        "antigravity": options.antigravity if options.antigravity is not None else Path.home() / ".gemini" / "antigravity" / "brain",
+        "antigravity": options.antigravity if options.antigravity is not None else _racines_antigravity(),
     }
     lignes, plus = cout_par_story(manifestes, racines)
     signalements += plus
@@ -2311,7 +2337,7 @@ def main(argv: list[str] | None = None, aujourdhui: date | None = None) -> int:
         default=None,
         metavar="DOSSIER",
         help="coût par story, tous harnais : lit les appel.json (lancer_role.py) sous DOSSIER et rattache les sessions Claude (--racine), "
-        "Vibe (--vibe) et Antigravity (--antigravity) à leur story et leur rôle ; à lancer seul ; écrit par-story.csv et resume.md dans --out",
+        "Vibe (--vibe) et Antigravity (--antigravity ; par défaut l'application et la CLI agy, $AGY_BRAIN) à leur story et leur rôle ; à lancer seul ; écrit par-story.csv et resume.md dans --out",
     )
     analyseur.add_argument("--du", type=date_iso, metavar="AAAA-MM-JJ",
                            help="ne retenir que les arbres d'agents dont le premier appel (date locale) est à cette date ou après")

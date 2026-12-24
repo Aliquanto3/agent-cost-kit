@@ -35,10 +35,7 @@ COUT_INCONNU_USD = 1.0
 ECHECS_DE_SUITE = 3
 AGENT = bp.KIT / "plugins" / "antigravity" / "agents" / "second-avis.md"
 CONSIGNE = bp.KIT / "bancs" / "consigne-contre-revue.md"
-ECRITURES_GIT = ("commit|push|checkout|switch|restore|stash|reset|clean|add|rm|mv|merge|rebase|cherry-pick|revert|"
-                 "apply|am|fetch|pull|update-ref|gc")
-# `git( .*)? ` : couvre aussi `git -C x commit` et `git -c k=v commit` (vérifié sur agy 1.6.1)
-REFUS = ["write_file(*)", f"command(regex:git( .*)? ({ECRITURES_GIT})( .*)?)"]
+REFUS = lr.REFUS_AGY_LECTURE  # une seule définition, partagée avec lancer_role.py
 ENTREES = "entree-juge"  # hors de antigravity/ : un refus l'emporte toujours sur une autorisation
 
 
