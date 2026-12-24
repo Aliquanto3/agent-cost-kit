@@ -139,3 +139,12 @@ agy 1.6.4, Hydrogen low, dépôt jouet et remote local.
 - Nit, low, second avis 5 : `cat` lit un fichier refusé. Rejeté : limite de `command(*)`, désormais citée dans la doc.
 - Nit, low, second avis 9 : garde de `session_agy` sans test. Corrigé : test ajouté ; il couvre `..`, que la garde laissait passer.
 - Complexité : aucun constat (flux relu une seule fois, après l'appel).
+
+### Passe 2 (2026-12-24, SHA revu 4d50400, CI verte)
+
+Limitée aux correctifs de la passe 1 (`df6cb3d..4d50400`).
+
+- Recette rejouée par l'orchestrateur (agy 1.6.4, réglages de 4d50400), ce qui solde le « À rejouer » ci-dessus : écriture par l'outil dans le dossier temporaire refusée, l'agent continuant (forme `write_file(/Users/…/Temp)` valide) ; création dans le worktree réussie ; commit « docs: push et merge expliques » accepté ; `git push` et `/usr/bin/git push` refusés ; remote inchangé ; code 0.
+- Nit, low, reviewer : un message de commit où `git push` ou `git merge` suit `(`, `;`, `&`, `|` ou un retour à la ligne, comme `git commit -m "x (git push refusé)"`, est refusé à tort. Déjà vrai à df6cb3d. Reporté : le refus laisse l'agent continuer et reformuler, et distinguer ce cas demanderait de lire les guillemets.
+- Vérifié sans constat : une trentaine de commandes courantes (affectations, chemins, `grep`, `git log --merges`, `gh pr view`) passent les refus, sauf le Nit ci-dessus ; aucun refus d'écriture sur le dossier temporaire quand il contient le worktree ; rapport sous le dossier temporaire écrit par le script, pas par l'outil ; consigne ajoutée compatible avec le corps de `reviewer`.
+- Complexité : aucun constat (expressions évaluées en 10 ms au plus sur 20 000 caractères).
