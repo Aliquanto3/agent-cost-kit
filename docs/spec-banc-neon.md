@@ -143,6 +143,21 @@ Branche non poussée ; base à jour d'`origin/master`, sans N.1 (en revue).
 - Nit, low, second avis 7 : M7 au coût non mesuré absent des totaux. Corrigé : leur nombre est affiché à côté du total.
 - Complexité : aucun constat.
 
+### Passe 2 (2026-12-24, SHA revu 7c17143, CI verte)
+
+CI rouge sur 7c17143, corrigée avant de conclure ; verte sur dc56b26. Base à jour d'`origin/master`. Preuves sur données réelles, en lecture seule : 7 sessions de dev M1, 15 flux de contre-revue et 3 recettes de N.1.
+
+- Important, medium, CI : sous Linux, `test_isolement_du_juge_rejoue_une_fois` rattachait au 4e jugement la session du précédent, vieille de moins d'une seconde (tolérance de `lancer_role.sessions`). Corrigé dans le test ; en vrai, un clone et `uv sync` séparent deux jugements. Sous Windows, la suite dépassait 20 min : délai porté à 30 min dans `ci.yml`.
+- Important, medium, relecture : un outil sans règle, refusé d'office par `agy` (« user denied permission », recette 2 de N.1), comptait comme un accès abouti, donc comme un incident de protocole disqualifiant. Corrigé.
+- Important, medium, relecture : la consigne du dev n'interdisait pas de lire hors du clone. En P2, un dev sur six a listé la racine et un autre a ouvert `out/` : la chaîne M7 serait annulée. Corrigé : lecture limitée au clone et à la spec. La consigne de M7 s'écarte donc aussi de celle de M1 sur ce point.
+- Important, medium, relecture : pendant le rejeu d'une chaîne, le coût de l'essai remplacé sortait du cumul, donc du plafond vu par l'autre chaîne. Corrigé (lu dans `lance.json`).
+- Important, medium, relecture : N.1 n'était joué que par un faux `lancer_role.py`. Corrigé : une chaîne M7 passe par le vrai script et le vrai `mesurer_couts.py`, avec un faux `agy`.
+- Nit, low, relecture : un commit ou une modification du worktree du kit pendant `run` donne « ÉCRITURE HORS CLONE » à une chaîne propre (règle de P2). Écrit dans le README, code inchangé.
+- Pre-existing, medium, relecture : le dev de `P2/M1/frugal-9-3/e1` (essai retenu) a lu dans `out/` le début du `livre.patch` de R0 e1 et la taille des autres. P2 n'avait pas ce contrôle. À soumettre à Anaël, avec la lecture de M1.
+- Vérifié sans constat : la commande du dev (2811 caractères) passe dans Git Bash à l'identique et `lancer_role.py` l'accepte ; aucun refus ne couvre le clone ni `specs/`, tous les dossiers cités existent. Hors écarts réels, aucun faux accès sur les sessions et flux relus. Le coût d'une vraie conversation de la CLI est retrouvé.
+- Reporté : aucune session DeepSeek n'existe sur le poste. Au premier jugement réel, vérifier `modeles_reels`, un coût non nul et `isolement` à faux avant de lancer les autres.
+- Complexité : aucun constat.
+
 ## Rapport de développement N.1
 
 Fait le 2026-12-24, sans aucun appel au vrai `agy` : la recette de N.1 reste à jouer. `status` reste `draft`, N.2 n'étant pas commencée.
