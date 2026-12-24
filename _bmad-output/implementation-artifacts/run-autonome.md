@@ -1,0 +1,46 @@
+# Run autonome — banc cross-harnais, nuit du 2026-12-25
+
+Fichier d'état de l'orchestrateur, à relire en premier après une compaction ou un `/clear`. Règles génériques : `modeles/run-autonome.md` ; limites du PC : `claude-config/runs/limites-poste.md` (priment).
+
+## Périmètre
+
+Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2 porté à 58 $ (2026-12-25), run de nuit demandé (2026-12-25).
+
+| Périmètre | Contenu |
+|---|---|
+| Dans le run | 3 contre-revues P2, dépouillement P2, jugement R0, chaînes M7, M8 si la règle le permet, résultats et PR en brouillon |
+| Hors run | fusions, release, mise à jour du plugin du poste, pistes de la session Antigravity (`agent-cost-kit-wt-agy`, `_hors-depot/banc-agy-pistes`) |
+
+## Règles propres au run
+
+- Plafonds : P2 58 $, P3 40 $ en équivalent API (28 $ de chaînes). Au plafond : arrêt de l'étape, notification, jamais de relèvement seul. Seul DeepSeek est facturé ; jamais de crédits Google (`useG1Credits: false`).
+- Pool non paginé : seuil du banc 3 Go (2,57 Go au départ). Relevé avant chaque lancement ; seuil relevé seulement par Anaël.
+- Quota : Claude par `~/.claude/cost-kit/quota.json` ou l'outil d'usage de l'app ; Gemini : arrêt sous 15 % restant sur 5 h, reprise après la remise.
+- Pendant `run` de P3 : aucun commit ni écriture dans `agent-cost-kit-wt-p3` (le pilote y verrait une écriture hors clone). M8 se code dans un autre worktree.
+- `prep`, `run` et `contre-revues` de P3 ne tournent jamais ensemble.
+- Premier jugement DeepSeek seul, avec contrôle du modèle réel, d'un coût non nul et de l'isolement, avant les autres.
+- Jamais `bancs/verite-terrain.json` dans une entrée testée.
+- Une chaîne en échec technique est rejouée une fois ; un second échec est consigné tel quel.
+- Règles de lecture figées (`docs/spec-banc-neon.md`) : aucune modifiée après lecture des résultats. Question de méthode : `decisions-a-confirmer.md`.
+- Aucune fusion ; les PR restent ouvertes.
+
+## Vagues
+
+| Vague | Étapes | Après | Où |
+|---|---|---|---|
+| V0 | 1.1 (3 contre-revues P2) · 1.2 (clôture de la revue du lanceur P3) | — | wt-neon ; wt-p3 |
+| V1 | 1.3 (DeepSeek juge les 6 R0) · 1.4 (dépouillement P2) | 1.3 ← 1.2 ; 1.4 ← 1.1 | wt-p3 ; wt-neon |
+| V2 | 1.5 (6 chaînes M7, 2 à la fois) · 1.6 (code de M8, si Q(R0) cumulé ≥ 3) | 1.5 ← 1.3 ; 1.6 ← 1.3 | wt-p3 ; worktree neuf |
+| V3 | 1.7 (jugement de M7) · 1.8 (M8 joué puis jugé) | 1.7 ← 1.5 ; 1.8 ← 1.6, 1.7 | wt-p3 |
+| V4 | 1.9 (résultats, PR en brouillon, récapitulatif) | 1.9 ← 1.4, 1.7, 1.8 | wt-neon |
+
+## Brief
+
+- **Intention courante** : V0.
+- **Commandes** : B=bancs/phase2-0.34.0 ; `uv run --no-project python $B/banc_p2.py contre-revues|run $B/plans/P2.json|P3.json`, `PYTHONIOENCODING=utf-8`.
+- **Pièges** : `agy` sans permission rend code 0 et une réponse vide ; `python` nu bloque.
+
+## Journal
+
+- 2026-12-25 00:35 · 1.2 · CI · verte sur dc56b26, passe 2 en cours de clôture (4 Important corrigés) · dc56b26
+- 2026-12-25 00:35 · 1.1 · dev · plafond porté à 58 $, tests ciblés en cours · —
