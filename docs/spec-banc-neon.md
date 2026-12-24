@@ -11,31 +11,40 @@ source: "Demande d'Anaël du 2026-12-24 (abonnement Antigravity relevé). Repren
 
 Neon (Antigravity CLI) apporte-t-il quelque chose à la chaîne Claude du kit, comme développeur ou comme second relecteur derrière Opus ?
 
-Rien ne change dans les agents, la `GRILLE` et la règle de décision de la spec 0.34.0.
+Rien ne change dans les agents ni dans la `GRILLE`. La règle de décision est celle de la spec 0.34.0, avec les écarts listés dans « Lecture des résultats ».
 
 ## Faits vérifiés (sondes du 2026-12-24, agy 1.6.4, Windows 11, dépôt jouet)
 
 - Consigne de 100 ko par stdin : reçue en entier (S3). `AGENTS.md` du dépôt est lu.
 - `--mode accept-edits` seul : l'édition passe, toute commande est refusée. `agy` sort alors en **code 0, `status` `SUCCESS`, `response` vide**, avec un avis sur stderr (S5a).
 - Avec `permissions.allow` = `command(*)`, `write_file(*)`, `read_file(*)` et `--mode accept-edits` : édition, Python et `git commit` passent sans invite. `git push` est refusé par `command(regex:git( .*)? (push|merge)( .*)?)` : le refus l'emporte sur l'autorisation (S5b).
+- Un outil sans règle est refusé d'office, et `agy` s'arrête alors sans réponse (S5a). Un outil **explicitement** refusé rend une erreur au modèle, qui continue (S5b).
+- La forme `git( .*)? (push|merge)( .*)?` refuse aussi `git commit -m "Fix: merge des listes"` et laisse passer `git.exe push` (vérifié sur l'expression, sans `agy`).
 - Délai dépassé : `lancer_role.lancer` coupe l'arbre de processus à l'heure dite (S9, processus restants non comptés).
 - Transcriptions : `~/.gemini/antigravity-cli/brain/<conversation_id>` (l'application, elle, écrit dans `~/.gemini/antigravity/brain`). `mesurer_couts.appels_antigravity` lit ce format.
 
+- Clones R0 de P2 : leur venv installe le projet en mode éditable, par un `.pth` au chemin absolu du clone. Une copie de dossier exécuterait donc le code du clone d'origine. Ils gardent aussi les tags du dépôt source, dont certains (`v0.11.0` et suivants, `v2.0.0a8` et suivants) contiennent la vraie livraison de la story et sa revue. Aucune commande des chaînes R0 ne cite ces tags.
+- R0 a tourné avec le plugin 0.40.1, Claude Code 2.1.354 et Opus 5.6. Les agents du plugin 0.41.0 installé sont identiques ; `agents/reviewer.md` de `master` a changé depuis (5b03400).
+
 ## Story N.1 — `--harnais antigravity` dans `lancer_role.py` (à risque)
 
-- Exécutable : `agy` du PATH, sinon `%LOCALAPPDATA%\agy\bin\agy.exe`. Absent : code 3, comme aujourd'hui. `copilot` reste en code 3.
+- Exécutable : `agy` du PATH, sinon `%LOCALAPPDATA%\agy\bin\agy.exe`. Absent : code 3, comme aujourd'hui. `commande[0]` vaut `agy`. `copilot` reste en code 3.
 - Commande : `agy --input-format stream-json --output-format stream-json --model <slug> --settings <rapport>.agy-settings.json --print-timeout <time-limit + 60>s`, plus `--mode accept-edits` pour `dev-story`, `reviewer` et `orchestrateur`. Jamais `--dangerously-skip-permissions`, jamais `--mode plan`.
 - Modèle : `--modele`, sinon `gemini-4-neon-medium`. `--effort` : remplace le suffixe d'effort du slug (`gemini-4-neon-high`) ; valeurs `low`, `medium`, `high`, `xhigh`. Modèle non `gemini-*` : code 64 (seul ce quota est suivi).
-- Consigne : corps de `plugins/antigravity/agents/<role>.md` (sans frontmatter), puis la consigne reçue, puis « Ta réponse finale est le rapport complet. » Pour `orchestrateur`, pas de corps d'agent. Écrite sur une ligne dans `<rapport>.stdin.jsonl`, passée sur stdin, jamais dans argv.
+- Consigne : corps de `plugins/antigravity/agents/<role>.md` (sans frontmatter), puis la consigne reçue, puis « Ta réponse finale est le rapport complet ; n'écris pas de fichier de rapport. » (il est hors du worktree, voir les réglages). Pour `orchestrateur`, pas de corps d'agent. Écrite sur une ligne dans `<rapport>.stdin.jsonl`, passée sur stdin, jamais dans argv.
 - Réglages par appel, `useG1Credits: false` toujours :
-  - refus pour tous les rôles : `git push`, `git merge` (formes `git -C x push` comprises) et `gh pr merge` ;
-  - rôles qui écrivent : autorisation de `command(*)`, `write_file(*)`, `read_file(*)` ;
-  - rôles en lecture seule : autorisation de `command(*)` et `read_file(*)`, refus de `write_file(*)` et des commandes git qui écrivent (réutiliser la liste de `contre_revue_agy.py`, une seule définition).
-- Rapport : si le rôle n'a pas réécrit `--rapport`, le script y écrit `result.response` quand il n'est pas vide, **pour tous les rôles sous antigravity**. Le flux JSONL n'est jamais recopié comme rapport.
+  - refus pour tous les rôles : `git push`, `git merge` et `gh pr merge`. Seules des options globales sont admises entre `git` et la sous-commande, pour ne pas refuser un message de commit qui contient « merge » ou « push ». Expression proposée : `(.*[;&|(] *)?git(\.exe)?( +(-[Cc] +("[^"]*"|'[^']*'|[^ ]+)|-[^ ]+))* +(push|merge)( .*)?` ;
+  - refus pour tous les rôles : `read_file` sur `<worktree>/.env`, `~/.ssh`, `~/.aws`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, et sur chaque `--interdire-lecture` ;
+  - rôles qui écrivent : autorisation de `command(*)` et `read_file(*)`. Pas de `write_file(*)`, qui ouvrirait tout le disque : `--mode accept-edits` suffit dans le dossier de travail (S5a). Si la recette montre qu'il ne couvre pas la création d'un fichier, autoriser `write_file(<worktree>)`, jamais `*` ;
+  - rôles en lecture seule : autorisation de `command(*)` et `read_file(*)`, refus de `write_file(*)` et des commandes git qui écrivent (liste de `contre_revue_agy.py`, déplacée sans changement dans `lancer_role.py`, que ce module importe déjà : une seule définition, réglages du juge de P2 inchangés).
+- `--interdire-lecture <dossier>` (nouveau, répétable) : refus `read_file` sous antigravity, dans la forme vérifiée de `reglages_juge` (sans lettre de lecteur, barres obliques). Avec un autre harnais : code 64, pour ne pas laisser croire à une protection absente.
+- Limite à écrire dans `docs/multi-harnais.md` : avec `command(*)`, un script Python peut pousser, lire ou écrire partout. Ces refus évitent l'erreur, pas le contournement. La garantie vient des droits du dépôt distant, ou d'un clone sans remote.
+- Fichiers du script (`.agy-settings.json`, `.stdin.jsonl`) : ajoutés à `exclus`, sinon un rapport placé dans le worktree donne un faux `ecriture_inattendue`.
+- Rapport : si le rôle n'a pas réécrit `--rapport`, le script y écrit `result.response` quand il n'est pas vide et que l'appel est sans incident (sortie 0, `SUCCESS`, pas de délai), **pour tous les rôles sous antigravity**. Le flux JSONL n'est jamais recopié comme rapport.
 - Incidents : `status` autre que `SUCCESS`, ou aucun événement `result` hors délai → `rc_harnais`. Réponse et rapport vides → `rapport_vide`. Modèle annoncé par `init` différent du modèle demandé → `rc_harnais`, avec un message sur stderr. Codes et priorités inchangés.
-- `sessions` : `sessions[0].id` = `conversation_id` du flux, `chemin` = dossier de transcription s'il existe ; `null` si le flux n'en donne pas (sans erreur). `BANC_P2_AGY_BRAIN` n'est pas lu ici : variable `AGY_BRAIN`, défaut `~/.gemini/antigravity-cli/brain`.
+- `sessions` : `sessions[0].id` = `conversation_id` du flux, `chemin` = dossier de transcription s'il existe ; `sessions` vide si le flux ne donne pas d'identifiant (sans erreur ; `--appels` passe alors au repli par worktree). La fonction `sessions()` actuelle, qui lit la racine de Vibe pour tout harnais autre que Claude, n'est pas appelée. `BANC_P2_AGY_BRAIN` n'est pas lu ici : variable `AGY_BRAIN`, défaut `~/.gemini/antigravity-cli/brain`.
 - `--max-price` : ignoré, avec un avis sur stderr.
-- `mesurer_couts.py --appels` : un manifeste `antigravity` est retrouvé dans la racine de l'application **ou** dans celle de la CLI, sans double compte ; `--antigravity <dossier>` reste prioritaire.
+- `mesurer_couts.py --appels` : un manifeste `antigravity` est retrouvé dans la racine de l'application **ou** dans celle de la CLI (`AGY_BRAIN`, même défaut), sans double compte, repli par worktree compris ; « introuvable » n'est signalé que si aucune des deux ne l'a ; `--antigravity <dossier>` reste prioritaire.
 
 Critères :
 - Étant donné un faux `agy` qui rend un flux valide, quand on lance `second-avis`, alors le code vaut 0, le rapport contient `response` et `sessions[0].id` est le `conversation_id`.
@@ -43,29 +52,59 @@ Critères :
 - Étant donné un flux `SUCCESS` à réponse vide, alors le code vaut 1 (`rapport_vide`).
 - Étant donné un `status` `ERROR` avec sortie 0, alors le code vaut 5.
 - Étant donné une consigne de 100 ko avec accents, alors elle n'est pas dans `commande` et le faux `agy` la relit à l'identique sous Windows.
-- Étant donné le rôle `reviewer`, alors les réglages contiennent les refus de push et de merge ; étant donné `lookup`, ils contiennent aussi `write_file(*)` en refus.
+- Étant donné le rôle `reviewer`, alors les réglages contiennent les refus de push et de merge et n'autorisent pas `write_file(*)` ; étant donné `lookup`, ils contiennent `write_file(*)` en refus.
+- Étant donné l'expression de refus, alors elle couvre `git push`, `git -C "a b" push`, `git -c k=v merge x`, `git.exe push`, `git add . && git push`, et ne couvre pas `git commit -m "Fix: merge des listes"`, `git merge-base a b`, `git log --merges`.
+- Étant donné `--interdire-lecture D`, alors les réglages refusent `read_file` sur D ; avec `--harnais claude`, le code vaut 64.
+- Étant donné `--modele claude-opus-5-6`, alors le code vaut 64 et rien n'est lancé.
+- Étant donné chaque rôle du kit, alors la consigne envoyée ne contient pas le frontmatter de l'agent (celui de `reviewer` cite les fiches du banc).
 - Étant donné un manifeste `antigravity` dont la conversation est sous la racine de la CLI, alors `--appels` donne un coût non nul.
 
 Tests à réaligner : `tests/test_lancer_role.py` (cas « antigravity sort en 3 »), `tests/test_contre_revue_agy.py` si une constante déménage. Doc : `docs/multi-harnais.md`. Aucun vrai `agy` dans les tests.
 
+Recette avec le vrai `agy`, sur le dépôt jouet et son remote local, avant N.2 : création d'un fichier dans le worktree ; écriture hors du worktree refusée ; commit dont le message contient « merge » accepté ; `git push`, `git -C . push` et `git add . && git push` refusés, le remote n'ayant pas bougé ; lecture refusée sous un `--interdire-lecture`.
+
 ## Story N.2 — M7 et M8 dans le pilote de la phase 2
 
-Même stories (`usine-6-12`, `frugal-9-3`), mêmes bases, mêmes oracles et 3 essais. Nouveau plan `plans/P3.json` (graine 343), sorties distinctes de P2, qui reste régénéré à l'identique.
+Mêmes stories (`usine-6-12`, `frugal-9-3`), mêmes bases, mêmes oracles et 3 essais. Nouveau plan `plans/P3.json` (graine 343 ; `plan --phase 3`), P2 reste régénéré à l'identique.
 
-- **M7** : M1 avec `--harnais antigravity --role dev-story` (Neon Medium) à la place de Vibe. 6 chaînes. Une chaîne M7 sans appel antigravity est un manquement au protocole, comme M1 sans appel Vibe.
-- **M8** : part des 6 livrés R0 déjà joués (essais appariés, chaînes non rejouées). Sur une copie du clone R0 livré : Neon Medium relit en rôle `second-avis` **sans les fiches ni rien qui les cite**, puis Opus (`reviewer`) reçoit sa liste, vérifie, corrige et commite. Oracles et `livre.patch` après. Coût de M8 = coût de R0 + les deux appels.
-- Isolement : l'appel Neon ne reçoit aucun chemin du kit ; un accès à `verite-terrain` dans le flux est un incident (contrôle de `contre_revue_agy.py`).
-- Clones R0 d'origine jamais modifiés.
-- Garde-fous : quota Claude et pool non paginé comme P2, quota Gemini comme `contre-revues` (arrêt à 10 % de reste). Plafond de P3 : **40 $** en équivalent API, juge compris.
-- **Juge** : DeepSeek (`deepseek-v4-1-flash-1017`, high) par Vibe, pour R0, M7 et M8 (18 jugements), même consigne et mêmes fiches que les contre-revues Neon. Neon ne peut pas juger un code qu'il a écrit ou relu.
+- **Racine de P3 distincte** : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3`. La racine de P2 n'est que lue. Sans cela, `cout_revues` compterait les contre-revues de P2 dans le plafond de P3 et `entree-juge` serait vidé sous un banc en cours. Le journal note `phase` = 3.
+- **Clones de P3** (M7, M8, juge) : par `git clone --no-hardlinks` puis `uv sync`, jamais par copie de dossier (venv éditable, voir les faits). Sans remote, `main` à la base, branche `story`. Les tags qui contiennent la `tete` de la story sont supprimés, les autres gardés.
+- **Conditions égales à R0** : R0 n'est pas rejoué. Avant le premier appel, le pilote compare à R0 les agents du plugin installé (empreinte de `agents/*.md` de 0.40.1) et s'arrête s'ils diffèrent (code 3) : ne pas mettre le plugin à jour avant la fin de P3. La version de Claude Code et les modèles réellement servis sont notés par essai ; un autre Opus ou Sonnet que ceux de R0 est un écart soumis à Anaël.
+- **M7** : M1 avec `--harnais antigravity --role dev-story` (Neon Medium) à la place de Vibe. 6 chaînes. Une chaîne M7 sans appel antigravity (`dev/appel.json` absent ou d'un autre harnais) est un manquement au protocole, comme M1 sans appel Vibe : préfixe `M7 : ` ajouté à `PROTOCOLE`. La consigne du dev ne lui demande pas d'écrire son rapport dans un fichier (écriture hors du worktree, refusée).
+- **M8** : part des 6 livrés R0 déjà joués (essais appariés, chaînes non rejouées). `frugal-9-3` R0 e2 est gardé malgré `a_rejouer` (écart 25 de `docs/banc-multi-harnais.md`).
+  1. Clone du HEAD livré de R0.
+  2. Neon Medium relit `base..HEAD` en rôle `second-avis`. Il reçoit le diff et la spec tronquée (`specs/<story>.md`), **sans les fiches ni rien qui les cite**. Le diff exclut le fichier de spec, qui porte la `## Revue` d'Opus, et la consigne demande de ne pas la lire dans le clone : on mesure un avis indépendant. Une lecture malgré tout est notée, sans incident.
+  3. Opus (`--harnais claude --role reviewer`, `--base` = base de la story) reçoit la liste de Neon. C'est la passe suivante de la `## Revue` : il vérifie chaque constat, corrige les réels et commite. Il ne sait pas qui a écrit la liste. Aucun correctif à faire n'est pas un incident.
+  4. Oracles, contrôles Git (HEAD de R0 ancêtre du livré, aucun merge) et `livre.patch`.
+  Coût de M8 = `cout_usd` de R0 (rejeux exclus) + les deux appels.
+- **Isolement de Neon (M7 et M8)** : `--interdire-lecture` sur `racines_kit()`, les clones de travail des deux dépôts, la racine de P2 et celle de P3, sauf son clone et ses entrées. Un refus l'emporte sur une autorisation : refuser donc les dossiers voisins un par un, comme `reglages_juge`. Le flux est relu ensuite (`controle_outils`) : un accès abouti à `verite-terrain` ou à une zone interdite est un incident de protocole, l'essai n'est pas retenu.
+- Clones R0 d'origine jamais modifiés, ni utilisés comme dossier de travail.
+- **Garde-fous** : quota Claude et pool non paginé comme P2 ; quota Gemini comme `contre-revues` (arrêt à 10 % de reste ou illisible), relevé avant chaque chaîne M7 et chaque appel Neon de M8. Plafond de P3 : **40 $** en équivalent API, juge compris, coût de R0 déjà payé exclu, échecs et rejeux compris. 12 $ en sont réservés à M8 et au juge : plus de chaîne M7 au-delà de 28 $ engagés. Une chaîne M7 en vol réserve 8 $ (6 $ d'orchestrateur, 2 $ de Neon, que `--max-price` ne plafonne pas). Ces plafonds viennent du plan, plus des constantes de P2.
+- **Juge** : DeepSeek (`deepseek-v4-1-flash-1017`, high) par `lancer_role.py --harnais vibe --role second-avis`, pour R0, M7 et M8 (18 jugements dans un ordre tiré au sort), même consigne et mêmes fiches que les contre-revues Neon. Neon ne peut pas juger un code qu'il a écrit ou relu. `contre-revues` choisit l'outil d'après `juge.harnais` du plan.
+  - Chaque livré est jugé, R0 compris, dans un clone jetable au nom neutre (`J-<story>-<numéro>`, correspondance dans la racine, jamais dans la consigne), supprimé ensuite. Le nom `P2-R0-…` dirait la configuration au juge, et Vibe (`--auto-approve`) peut écrire dans son dossier.
+  - Vibe n'a pas de refus de lecture : la session est relue après coup. Un accès au kit, à une autre sortie du banc ou à un autre clone est un incident, jugement à rejouer une fois.
 
 Critères :
-- Étant donné le plan P3, alors `plan` le régénère à l'identique et P2 ne change pas.
-- Étant donné un essai M8, alors le HEAD et le `git status` du clone R0 d'origine sont inchangés.
-- Étant donné une chaîne M7 sans `dev/appel.json`, alors l'incident de protocole est consigné.
+- Étant donné le plan P3, alors `plan --phase 3` le régénère à l'identique et P2 ne change pas.
+- Étant donné un essai M8 et son jugement, alors le HEAD et le `git status` du clone R0 d'origine sont inchangés.
+- Étant donné un clone M8, alors son venv n'importe aucun chemin du clone R0 et `git tag --contains <tete>` est vide.
+- Étant donné l'appel Neon de M8, alors ni la consigne, ni le diff, ni la spec ne contiennent un identifiant ou un titre de fiche, `verite-terrain` ou la section `## Revue`, et les réglages refusent la lecture du kit.
+- Étant donné un flux où un outil lit `verite-terrain` sans refus, alors l'incident de protocole est consigné.
+- Étant donné une chaîne M7 sans `dev/appel.json`, alors l'incident de protocole est consigné et l'essai n'est pas rejoué seul.
 - Étant donné un quota Gemini à 8 %, alors aucun appel ne part et le code est 3.
-- Étant donné un livré M7, alors le jugement part vers DeepSeek et jamais vers Neon.
+- Étant donné des agents installés différents de ceux de R0, alors aucun appel ne part et le code est 3.
+- Étant donné 28 $ engagés par les chaînes, alors aucune chaîne M7 ne part, et M8 et le juge restent jouables jusqu'à 40 $.
+- Étant donné un livré R0, M7 ou M8, alors le jugement part vers DeepSeek, jamais vers Neon, et ni la consigne ni le dossier de travail ne nomment la configuration.
 
 ## Lecture des résultats
 
-Règle de décision de la spec 0.34.0, niveau `indicatif`. M7 gagne sur le coût s'il est au niveau et coûte au plus 80 % de R0 sur chaque story ; M7 ou M8 gagne sur la qualité avec au moins 3 défauts medium+ certains de moins que R0 cumulés, sans être pire que R0 + 1 sur une story. M8 coûte plus que R0 par construction : le surcoût par défaut évité est donné à Anaël, qui tranche.
+Règle de décision de la spec 0.34.0, niveau `indicatif`, avec trois écarts figés avant le premier run :
+
+1. **Qref = Q(R0)**, jugé par DeepSeek. R1 n'est pas rejugé, et ses notes par Neon ne se comparent pas à celles de DeepSeek. R0 est aussi la chaîne de référence du coût.
+2. **Q compte les défauts restés dans le code**, même déjà cités. La consigne du juge ne demande que les défauts absents de `## Revue` : une revue plus longue, comme celle de M8, ferait baisser la note sans rien corriger. On ajoute donc, pour les trois configurations, les constats medium+ certains de `## Revue` laissés sans correctif (reportés, ou rejetés à tort selon le juge), sans compter deux fois le même défaut.
+3. **M8 peut coûter plus que R0**, par construction. La condition de coût de la règle ne s'applique pas à lui : le surcoût par défaut évité est donné à Anaël, qui tranche.
+
+- M7 gagne sur le coût s'il est au niveau (Q ≤ Q(R0) + 1 sur chaque story) et coûte au plus 80 % de R0 sur chaque story.
+- M7 ou M8 gagne sur la qualité avec au moins 3 défauts medium+ certains de moins que R0 cumulés, sans être pire que R0 + 1 sur une story. M7 ne doit pas, en plus, coûter plus que R0 (point 5 de la règle).
+- Si Q(R0) cumulé est inférieur à 3, aucun gain de qualité n'est mesurable : le résultat est « non concluant », pas « Neon n'apporte rien ».
+- Les disqualifiants de la spec 0.34.0 s'appliquent à M7 et M8.
