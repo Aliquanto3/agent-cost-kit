@@ -4,7 +4,7 @@ Usage :
   uv run --no-project python scripts/lancer_role.py --harnais {claude,vibe,antigravity,copilot}
       --role {orchestrateur,dev-story,second-avis,reviewer,lookup} --story <id> --worktree <chemin>
       --base <sha> --consigne <fichier> --rapport <fichier> --time-limit <s>
-      [--max-price <$>] [--modele <id>] [--effort <niveau>]
+      [--max-price <$>] [--modele <id>] [--effort <niveau>] [--interdire-lecture <dossier>]...
 
 Écrit `appel.json` à côté de `--rapport`, même en cas d'échec. Codes : 0 ok, 1 rapport_vide,
 2 commits_absents, 3 harnais_absent, 4 ecriture_inattendue, 5 rc_harnais, 64 usage, 124 delai.
@@ -23,6 +23,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -36,7 +37,7 @@ except ImportError:  # Python 3.10
 KIT = Path(__file__).resolve().parent.parent
 FORMAT = 1
 HARNAIS = ("claude", "vibe", "antigravity", "copilot")
-SANS_LANCEMENT = ("antigravity", "copilot")  # pas de lancement sans interaction prouvé (phase 0)
+SANS_LANCEMENT = ("copilot",)  # pas de lancement sans interaction prouvé (phase 0)
 ROLES = ("orchestrateur", "dev-story", "second-avis", "reviewer", "lookup")
 ROLES_COMMIT = ("dev-story", "reviewer")
 ROLES_LECTURE = ("second-avis", "lookup")
@@ -44,6 +45,34 @@ PLUGIN_CLAUDE = "agent-cost-kit"  # agents du plugin : --agent agent-cost-kit:<r
 OUTILS_CLAUDE_LECTURE = ("Read", "Grep", "Glob", "Bash")
 OUTILS_CLAUDE_ECRITURE = OUTILS_CLAUDE_LECTURE + ("Edit", "Write")
 INTERDITS_CLAUDE = ("Bash(git push:*)", "Bash(git merge:*)", "Bash(gh pr merge:*)")
+MODELE_AGY = "gemini-4-neon-medium"
+MODELE_AGY_RE = re.compile(r"gemini-[A-Za-z0-9._-]+")  # seul le quota Gemini est suivi
+EFFORTS_AGY = ("low", "medium", "high", "xhigh")
+SUFFIXE_EFFORT_RE = re.compile(r"-(low|medium|high|xhigh|max)$")
+MARGE_AGY_S = 60  # --print-timeout : le délai du script tombe le premier
+FIN_CONSIGNE_AGY = "Ta réponse finale est le rapport complet ; n'écris pas de fichier de rapport."
+# Une écriture par l'outil dans un dossier sans règle arrête `agy` sans réponse (recette du 2026-12-24, agy 1.6.4).
+ECRITURE_AGY = ("N'écris rien hors du dossier de travail avec l'outil d'écriture : l'appel s'arrêterait sans réponse. "
+                "Un fichier temporaire va dans le dossier de travail ; supprime-le avant de commiter.")
+OUTIL_SANS_REGLE_RE = re.compile(r'a tool required the "([^"]+)" permission')
+ECRITURES_GIT = ("commit|push|checkout|switch|restore|stash|reset|clean|add|rm|mv|merge|rebase|cherry-pick|revert|"
+                 "apply|am|fetch|pull|update-ref|gc")
+# `git( .*)? ` : couvre aussi `git -C x commit` et `git -c k=v commit` (vérifié sur agy 1.6.1)
+REFUS_AGY_LECTURE = ["write_file(*)", f"command(regex:git( .*)? ({ECRITURES_GIT})( .*)?)"]
+# Seules des options globales sont admises avant la sous-commande : un message de commit peut citer « merge ».
+# \x28 et \x29 : parenthèses littérales, écrites ainsi pour que celles de la règle restent équilibrées.
+# Avant l'exécutable : `env`, des affectations (`X=1`) et un chemin, entre guillemets ou non.
+ENV_CMD = r"""(env[ \t]+)?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'[^']*'|[^ \t;&|"']*)[ \t]+)*"""
+CHEMIN_CMD = r"""("[^"\n]*[/\\]|'[^'\n]*[/\\]|[^ \t\n;&|"']*[/\\]|["'])?"""
+DEBUT_CMD, FIN_CMD = r"([\s\S]*[;&|\x28\n][ \t]*)?" + ENV_CMD + CHEMIN_CMD, r"([ \t;&|\x29\r\n][\s\S]*)?"
+FIN_EXE = r"""(\.exe)?["']?"""
+OPTIONS_GIT = r"""([ \t]+(-[Cc][ \t]+("[^"]*"|'[^']*'|[^ \t]+)|-[^ \t]+))*"""
+OPTIONS_GH = r"([ \t]+(-R[ \t]+[^ \t]+|-[^ \t]+))*"
+REFUS_AGY_PUBLICATION = [
+    f"command(regex:{DEBUT_CMD}git{FIN_EXE}{OPTIONS_GIT}[ \\t]+(push|merge){FIN_CMD})",
+    f"command(regex:{DEBUT_CMD}gh{FIN_EXE}{OPTIONS_GH}[ \\t]+pr{OPTIONS_GH}[ \\t]+merge{FIN_CMD})",
+]
+SECRETS_HOME = (".ssh", ".aws", ".claude/.credentials.json", ".codex/auth.json")
 MARGE_VIBE_S = 15  # Vibe tient --time-limit lui-même et écrit son export : le script coupe un peu après
 GRACE_S = 5
 DELAI_VERSION_S = 15
@@ -84,6 +113,8 @@ def parseur() -> Parseur:
     ap.add_argument("--max-price", type=float)
     ap.add_argument("--modele")
     ap.add_argument("--effort")
+    ap.add_argument("--interdire-lecture", action="append", default=[], metavar="DOSSIER",
+                    help="antigravity seulement, répétable : lecture refusée sous ce dossier")
     return ap
 
 
@@ -274,6 +305,16 @@ def dans_worktree(meta: dict, worktree: Path) -> bool:
         return False
 
 
+def session_agy(conversation: str) -> list[dict]:
+    """Conversation annoncée par le flux ; liste vide sans identifiant (`--appels` passe au repli par worktree)."""
+    if not conversation:
+        return []
+    racine = os.environ.get("AGY_BRAIN")
+    dossier = (Path(racine) if racine else Path.home() / ".gemini" / "antigravity-cli" / "brain") / conversation
+    connu = Path(conversation).name == conversation != ".." and dossier.is_dir()
+    return [{"id": conversation, "chemin": str(dossier) if connu else None}]
+
+
 def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
     if harnais == "claude":
         racine = racine_claude(worktree)
@@ -381,6 +422,110 @@ def commande_vibe(a, sid: str, consigne: Path, instructions: Path) -> tuple[list
         args += ["--thinking", a.effort]
     modele = a.modele or alias
     return args, modele, a.effort or effort_alias(config, alias)
+
+
+def exe_agy() -> str | None:
+    exe = shutil.which("agy")
+    local = os.environ.get("LOCALAPPDATA")
+    if exe or not local:
+        return exe
+    repli = Path(local) / "agy" / "bin" / "agy.exe"
+    return str(repli) if repli.is_file() else None
+
+
+def modele_agy(modele: str | None, effort: str | None) -> tuple[str, str | None]:
+    """Slug envoyé à `agy` et son effort : `--effort` remplace le suffixe du slug, ou s'y ajoute s'il n'en a pas."""
+    slug = modele or MODELE_AGY
+    if not MODELE_AGY_RE.fullmatch(slug):
+        raise ErreurUsage(f"--modele {slug} : modèle gemini-* attendu sous antigravity (seul ce quota est suivi)")
+    if effort:
+        if effort not in EFFORTS_AGY:
+            raise ErreurUsage(f"--effort {effort} : valeurs admises sous antigravity : {', '.join(EFFORTS_AGY)}")
+        slug = f"{SUFFIXE_EFFORT_RE.sub('', slug)}-{effort}"
+    suffixe = SUFFIXE_EFFORT_RE.search(slug)
+    return slug, suffixe.group(1) if suffixe else None
+
+
+def formes_agy(dossier: Path) -> list[str]:
+    """Chemin tel que donné et chemin réel (liens, /var de macOS), dans la forme vérifiée sur agy 1.6.1 :
+    sans lettre de lecteur, barres obliques."""
+    return [c.as_posix()[len(c.drive):] for c in (Path(os.path.abspath(dossier)), dossier.resolve())]
+
+
+def temporaires_agy(worktree: Path) -> list[Path]:
+    """Dossiers temporaires où refuser l'écriture : un refus explicite laisse `agy` continuer, l'absence de règle l'arrête.
+
+    Jamais un dossier qui contient le worktree ou qui est dedans : le refus l'emporterait sur `accept-edits`."""
+    top = worktree.resolve()
+    return [d for d in (Path(tempfile.gettempdir()), Path("/tmp"))
+            if not top.is_relative_to(d.resolve()) and not d.resolve().is_relative_to(top)]
+
+
+def reglages_agy(role: str, worktree: Path, interdits: list[str]) -> dict:
+    """Réglages d'un appel. Un refus l'emporte sur une autorisation ; un outil sans règle arrête `agy` sans réponse."""
+    dossiers = [worktree / ".env", *(Path.home() / s for s in SECRETS_HOME), *map(Path, interdits)]
+    chemins = [f"read_file({c})" for d in dossiers for c in formes_agy(d)]
+    if role not in ROLES_LECTURE:  # en lecture seule, write_file(*) est déjà refusé
+        chemins += [f"write_file({c})" for d in temporaires_agy(worktree) for c in formes_agy(d)]
+    refus = (REFUS_AGY_LECTURE if role in ROLES_LECTURE else []) + REFUS_AGY_PUBLICATION
+    return {"permissions": {"allow": ["command(*)", "read_file(*)"], "deny": refus + list(dict.fromkeys(chemins))},
+            "useG1Credits": False}  # jamais de crédits payants
+
+
+def corps_agent_agy(role: str) -> str:
+    """Texte de plugins/antigravity/agents/<role>.md, sans son en-tête."""
+    chemin = KIT / "plugins" / "antigravity" / "agents" / f"{role}.md"
+    try:
+        lignes = chemin.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError) as e:
+        raise ErreurUsage(f"agent antigravity du rôle {role} illisible ({chemin}) : {e}") from e
+    if lignes and lignes[0].strip() == "---":
+        fin = next((i for i, x in enumerate(lignes[1:], 1) if x.strip() == "---"), None)
+        if fin is None:
+            raise ErreurUsage(f"agent antigravity du rôle {role} : en-tête non fermé ({chemin})")
+        lignes = lignes[fin + 1:]
+    return "\n".join(lignes).strip()
+
+
+def commande_agy(a, worktree: Path, consigne: Path, reglages: Path, entree: Path) -> tuple[list[str], str, str | None]:
+    """Écrit les réglages et l'entrée standard de l'appel, rend les arguments : la consigne n'y figure pas."""
+    slug, effort = modele_agy(a.modele, a.effort)
+    try:
+        texte = consigne.read_bytes().decode("utf-8-sig")
+    except (OSError, ValueError) as e:
+        raise ErreurUsage(f"--consigne illisible en UTF-8 : {e}") from e
+    corps = [] if a.role == "orchestrateur" else [corps_agent_agy(a.role)]
+    ecriture = [] if a.role in ROLES_LECTURE else [ECRITURE_AGY]
+    message = {"event": "user", "message": {"content": "\n\n".join([*corps, texte, *ecriture, FIN_CONSIGNE_AGY])}}
+    entree.write_bytes((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
+    reglages.write_text(json.dumps(reglages_agy(a.role, worktree, a.interdire_lecture), ensure_ascii=False, indent=2)
+                        + "\n", encoding="utf-8")
+    args = ["--input-format", "stream-json", "--output-format", "stream-json", "--model", slug,
+            "--settings", str(reglages), "--print-timeout", f"{a.time_limit + MARGE_AGY_S}s"]
+    if a.role not in ROLES_LECTURE:
+        args += ["--mode", "accept-edits"]
+    return args, slug, effort
+
+
+def lire_flux_agy(chemin: Path) -> tuple[str, str, dict | None]:
+    """conversation_id, modèle annoncé par `init` et dernier événement `result` (None s'il manque)."""
+    conversation, modele, resultat = "", "", None
+    try:
+        lignes = chemin.read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError:
+        lignes = []
+    for ligne in lignes:
+        try:
+            ev = objet(json.loads(ligne))
+        except ValueError:
+            continue
+        if ev.get("event") == "init":
+            conversation = str(ev.get("conversation_id") or conversation)
+            modele = str(objet(ev.get("init")).get("model") or modele)
+        elif ev.get("event") == "result" and isinstance(ev.get("result"), dict):
+            resultat = ev["result"]
+            conversation = str(resultat.get("conversation_id") or conversation)
+    return conversation, modele, resultat
 
 
 def version_cli(exe: str) -> str | None:
@@ -529,6 +674,13 @@ def main(argv: list[str] | None = None) -> int:
         erreurs.append(f"--consigne introuvable : {consigne}")
     if a.harnais == "vibe" and a.max_price is None:
         erreurs.append("--max-price est obligatoire sous Vibe")
+    if a.harnais == "antigravity":
+        try:
+            modele_agy(a.modele, a.effort)
+        except ErreurUsage as e:
+            erreurs.append(str(e))
+    elif a.interdire_lecture:
+        erreurs.append(f"--interdire-lecture n'est pas appliqué sous {a.harnais} (antigravity seulement)")
     if erreurs:
         for e in erreurs:
             print(f"erreur : {e}", file=sys.stderr)
@@ -537,41 +689,53 @@ def main(argv: list[str] | None = None) -> int:
     if a.harnais in SANS_LANCEMENT:
         print(f"{a.harnais} : pas de lancement sans interaction connu (docs/multi-harnais.md)", file=sys.stderr)
         return fin(["harnais_absent"])
-    exe = shutil.which(a.harnais)
+    agy = a.harnais == "antigravity"
+    nom_cli = "agy" if agy else a.harnais
+    exe = exe_agy() if agy else shutil.which(a.harnais)
     if exe is None:
-        print(f"CLI {a.harnais} introuvable dans le PATH", file=sys.stderr)
+        print(f"CLI {nom_cli} introuvable dans le PATH", file=sys.stderr)
         return fin(["harnais_absent"])
+    if agy and a.max_price is not None:
+        print("avis : --max-price est ignoré sous antigravity (agy n'a pas de plafond de prix)", file=sys.stderr)
+    for d in a.interdire_lecture:
+        if not Path(d).exists():
+            print(f"avis : --interdire-lecture {d} n'existe pas (faute de frappe ?)", file=sys.stderr)
 
     rapport.parent.mkdir(parents=True, exist_ok=True)
     out = rapport.with_name(rapport.name + ".stdout.txt")
     err = rapport.with_name(rapport.name + ".stderr.txt")
     instructions = rapport.with_name(rapport.name + ".instructions.md")
+    reglages = rapport.with_name(rapport.name + ".agy-settings.json")
+    entree = rapport.with_name(rapport.name + ".stdin.jsonl")
     rapport_avant = etat_rapport()  # un rapport préexistant que le harnais n'a pas réécrit compte comme vide
     sid = str(uuid.uuid4())
     try:
         if a.harnais == "claude":
             args, modele, effort = commande_claude(a, sid)
+        elif agy:
+            args, modele, effort = commande_agy(a, worktree, consigne, reglages, entree)
         else:
             args, modele, effort = commande_vibe(a, sid, consigne, instructions)
     except ErreurUsage as e:
         print(f"erreur : {e}", file=sys.stderr)
         return fin(["usage"])
-    m.update(modele=modele, effort=effort, commande=[a.harnais, *masquer(args)])
+    m.update(modele=modele, effort=effort, commande=[nom_cli, *masquer(args)])
     m["version_cli"] = version_cli(exe)
 
     top = Path(top_txt.strip()).resolve()
-    exclus = relatifs(top, [rapport, chemin_appel, out, err, instructions,
+    exclus = relatifs(top, [rapport, chemin_appel, out, err, instructions, reglages, entree,
                             chemin_appel.with_name(chemin_appel.name + ".tmp")])
     _, head_avant = git(["rev-parse", "HEAD"], top)
     avant = statut(top, exclus, contenu=a.role in ROLES_LECTURE)
     m["arbre_sale"] = bool(avant)
-    m["sessions"] = [{"id": sid, "chemin": None}]
+    m["sessions"] = [] if agy else [{"id": sid, "chemin": None}]  # agy choisit son identifiant
 
     env = dict(os.environ, COST_KIT_STORY=a.story, COST_KIT_ROLE=a.role)
     delai_s = a.time_limit + (MARGE_VIBE_S if a.harnais == "vibe" else 0)
+    stdin = {"claude": consigne, "antigravity": entree}.get(a.harnais)
     t0 = time.time()
     try:
-        rc, delai = lancer([exe, *args], worktree, env, consigne if a.harnais == "claude" else None, out, err, delai_s)
+        rc, delai = lancer([exe, *args], worktree, env, stdin, out, err, delai_s)
     except OSError as e:
         print(f"lancement de {a.harnais} impossible : {e}", file=sys.stderr)
         return fin(["harnais_absent"])
@@ -584,16 +748,35 @@ def main(argv: list[str] | None = None) -> int:
         incidents.append("delai")
     elif rc != 0:
         incidents.append("rc_harnais")
+    conversation, reponse = "", b""
+    if agy:
+        conversation, annonce, resultat = lire_flux_agy(out)
+        statut_agy = objet(resultat).get("status")
+        if not incidents and statut_agy != "SUCCESS":  # agy peut sortir en 0 sur un échec
+            print(f"agy : {'aucun événement result' if resultat is None else f'status {statut_agy}'}", file=sys.stderr)
+            incidents.append("rc_harnais")
+        if annonce and annonce != modele:
+            print(f"agy : modèle {annonce} annoncé au lieu de {modele}", file=sys.stderr)
+            if "rc_harnais" not in incidents:
+                incidents.append("rc_harnais")
+        texte = objet(resultat).get("response")
+        reponse = texte.encode("utf-8", "replace") if isinstance(texte, str) else b""
+        outil = OUTIL_SANS_REGLE_RE.search(err.read_text(encoding="utf-8", errors="replace"))
+        if outil and not reponse.strip():
+            print(f"agy : arrêté sans réponse, l'outil {outil.group(1)} n'est pas couvert par les réglages"
+                  + (" (écriture hors du worktree ?)" if outil.group(1) == "write_file" else "")
+                  + f" ; détail dans {err}", file=sys.stderr)
     try:
         vide = not rapport.read_bytes().strip()
     except OSError:
         vide = True
     if rapport_avant is not None and etat_rapport() == rapport_avant:
         vide = True
-    if vide and a.role in ROLES_LECTURE and not incidents:
+    if vide and (agy or a.role in ROLES_LECTURE) and not incidents:
         # Rôle en lecture seule : le rapport est sur la sortie standard, on la recopie (harnais sorti en 0, sans délai).
+        # Sous antigravity, c'est la réponse finale pour tous les rôles, jamais le flux JSONL.
         try:
-            contenu = out.read_bytes()
+            contenu = reponse if agy else out.read_bytes()
             if contenu.strip():
                 rapport.write_bytes(contenu)
                 vide = False
@@ -608,7 +791,7 @@ def main(argv: list[str] | None = None) -> int:
             incidents.append("commits_absents")
     if a.role in ROLES_LECTURE and (head_apres != head_avant or statut(top, exclus) != avant):
         incidents.append("ecriture_inattendue")
-    m["sessions"] = sessions(a.harnais, worktree, sid, t0)
+    m["sessions"] = session_agy(conversation) if agy else sessions(a.harnais, worktree, sid, t0)
     return fin(incidents)
 
 
