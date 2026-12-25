@@ -220,7 +220,7 @@ Une fois ces défauts traités de la même façon partout, l'avance de M7 tombe 
 ### Ce que chaque configuration apporte vraiment
 
 - **M7 corrige f06 dans 3 livrés sur 3** (adresse du serveur local lue dans `.env`), qu'aucune chaîne R0, M1 ou R1 ne corrigeait. Il laisse f07 dans e2.
-- **M8 fait corriger 4 vrais défauts `medium` en 6 essais**, tous confirmés par Opus : délai de 600 s ramené à 300 s (`usine-6-12` e1), f06 (e3), deux erreurs du bandeau (`frugal-9-3` e3). Trois de ces quatre défauts n'avaient été vus ni par la revue d'origine, ni par le juge. Trois essais sur six ne corrigent rien de `medium`.
+- **M8 fait corriger 4 vrais défauts `medium` en 6 essais**, tous confirmés par Opus : délai de 600 s ramené à 300 s (`usine-6-12` e1), f06 (e3), deux erreurs du bandeau (`frugal-9-3` e3). Deux n'avaient été vus par personne ; un avait été classé mineur par la revue de R0 ; f06 était connu. Trois essais sur six ne corrigent rien de `medium`.
 - **Prix de M8 : environ 2,70 $ par défaut `medium` corrigé**, soit 10,87 $ pour quatre. Une passe Neon systématique ne se justifie pas ; sur une story à risque, elle peut se discuter.
 - **Biais :** M8 ajoute aussi une passe d'Opus. Ce banc ne dit pas ce qu'elle aurait trouvé sans la liste de Neon.
 
