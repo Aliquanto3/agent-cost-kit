@@ -75,3 +75,5 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 12:14 · 1.7 · incident · jugement M7 frugal-9-3/e1 invalidé (le juge a listé clones-juge, qui ne contenait que son clone, sans fuite) ; rejoué, puis M8 usine-6-12/e1 enchaîné (juge-m7-rejoue.log, m8-premier.log) · —
 - 2026-12-25 12:43 · 1.8 · clôture · M8 usine-6-12/e1 : 1,77 $ (Neon 0,96, Opus 0,82), 1 medium et 3 low de Neon, tous confirmés et corrigés par Opus, oracles verts ; code 1 = rapport d'Opus court, sans effet · a1543b3 (clone)
 - 2026-12-25 12:43 · 1.8 · dev · M8 suivants lancés sous 40 $ (m8-suite.log) ; environ 31 $ engagés · —
+- 2026-12-25 13:12 · 1.8 · incident · veille du PC de 12:55 à 13:10 (batterie vide, débranché depuis 11:48), pendant la suite de tests lancée par Neon sur M8 usine-6-12/e2 ; reprise sans perte, Neon code 0, durée gonflée de 15 min, coût à vérifier · —
+- 2026-12-25 13:12 · 1.8 · décision · Anaël relève le plafond de P3 de 40 à 50 $ ; patch testé, à appliquer dans wt-m8 à l'arrêt de la série en cours · —
