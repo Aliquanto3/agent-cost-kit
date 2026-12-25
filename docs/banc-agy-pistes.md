@@ -1,0 +1,117 @@
+---
+title: "Résultats des pistes libres Antigravity (Piste 1 consigne relecteur, Piste 2 second avis léger)"
+status: review
+date: 2026-12-25
+branche: feat/banc-agy-pistes
+---
+
+# Banc pistes libres Antigravity — Résultats (2026-12-24 / 2026-12-25)
+
+Travail isolé sur la branche `feat/banc-agy-pistes` (worktree `agent-cost-kit-wt-agy`, racine hors dépôt `_hors-depot/banc-agy-pistes`), strictement disjoint de la session Claude Code (`feat/banc-neon`). Protocole figé dans [spec-banc-agy-pistes.md](spec-banc-agy-pistes.md) ; journal complet des 63 essais retenus dans [journal.csv](../bancs/resultats/agy-pistes/journal.csv).
+
+## Conditions de mesure
+
+- **Outils** : `agy 1.6.4`, `claude 2.1.357 (Claude Code)`, `uv`, Windows 11 (PC « Dumas » sur secteur).
+- **Exécution** : strictement séquentielle (1 revue à la fois), sans fuite de `bancs/verite-terrain.json` (`read_file` refusé sur les dépôts `agent-cost-kit*` et les dossiers de Claude Code), clones jetables sans remote à la tête du corpus [bancs/corpus.json](../bancs/corpus.json), specs tronquées à `spec_lignes` (aucune section `## Revue`).
+- **Quota Gemini** : partagé avec la session Claude Code → part de quota marquée **`non isolable`** sur tous les essais. Relevés `agy usage --json` :
+  - avant lancement (19 h 50) : 95,3 % hebdo / 98,0 % 5 h ;
+  - après lot 1 Piste 2 (21 h 33) : 92,1 % hebdo / 85,0 % 5 h ;
+  - avant Vague 2 (00 h 36, juste avant remise 5 h) : 92,1 % hebdo / 83,4 % 5 h ;
+  - fin Vague 2 (02 h 03) : **97,9 % hebdo / 99,4 % 5 h**.
+- **Incident matériel consigné** : entre 22 h 09 et 00 h 33, une mise en veille Windows a interrompu `frugal-9-3 | helium:medium | e3` (`réponse vide`, coût 0,102 \$ compté à part). Un bloqueur temporaire (`SetThreadExecutionState`) a été ajouté au script, puis cet essai unique a été rejoué avec succès (0,198 \$, 72,6 s). **0 autre erreur et 0 incident d'isolation ou d'écriture sur les 63 essais retenus.**
+- **Critères de notation** : critère strict 0.33.0 (ligne de constat dédiée ; lecture large indiquée à part quand elle diffère), fiche `f08` exclue, vérification sur le code de tout constat `medium+` hors fiches pour compter les **faux constats medium+**.
+
+---
+
+## Piste 2 — Second avis léger (`Helium` / `Hydrogen` `low` et `medium` vs `Haiku 5.5`)
+
+45 essais (5 cellules × 3 stories × 3 essais), entrées strictement identiques (`diff.patch`, `spec.md` tronquée, même clone en lecture seule, même consigne `second-avis`). Total dépensé : **6,21 \$** en équivalent API (+ 0,10 \$ de l'essai coupé par veille), dont 0,26 \$ Claude Max (`Haiku 5.5`) et 5,95 \$ Gemini.
+
+### Tableau récapitulatif (27 cas de fiches par modèle, `f08` exclue)
+
+| Cellule | Harnais / modèle réel | `usine-6-11` (/9) | `usine-6-12` (/12) | `frugal-9-3` (/6) | **Total (/27)** | **Faux medium+** | **Coût moy.** | **Durée méd. (min–max)** |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **`haiku:medium`** | Claude (`claude-haiku-5-5`) | 0/9 | 1/12 (`f07` 1/3) | 0/6 | **1/27** (3,7 %) | **0** | **0,029 \$** | 208 s (85–1445 s) |
+| **`helium:low`** | `agy` (`gemini-helium-low`) | 1/9 (`f02` 1/3 `low`) | 0/12 | 0/6 | **1/27** (3,7 %) | **0** | **0,096 \$** | 37 s (24–53 s) |
+| **`helium:medium`** | `agy` (`gemini-helium-medium`) | 0/9 | **7/12** (`f04` 3/3, `f07` 3/3, `f06` 1/3) | **3/6** *(4/6 large)* (`f11` 1/3, `f12` 2/3 [3/3 large]) | **10/27** *(11/27 large)* (**37 %**) | **0** | **0,191 \$** | 73 s (58–118 s) |
+| **`hydrogen:low`** | `agy` (`gemini-4-hydrogen-low`) | 0/9 | 0/12 | 0/6 | **0/27** (0 %) | **0** | **0,079 \$** | 36 s (22–948 s) |
+| **`hydrogen:medium`** | `agy` (`gemini-4-hydrogen-medium`) | 0/9 | 5/12 (`f07` 3/3, `f04` 1/3, `f06` 1/3) | 2/6 (`f11` 2/3) | **7/27** (26 %) | **1** | **0,295 \$** | 150 s (120–931 s) |
+
+### Vérifications de détail
+
+- **Faux constat medium+ de `hydrogen:medium` (`usine-6-12` e3)** : signale en `medium` que `httpx.ConnectError` fuite hors de `UsineErreur` en injectant `httpx.MockTransport`. Rejoué sans doublure (`client_http=None`, `url_serveur='http://127.0.0.1:1'`) : `mistralai` instancie en réalité `httpx2.AsyncClient`, capturé par `pydantic_ai` en `ModelAPIError` puis converti en **`UsineErreur`**. Le constat est donc un **faux positif medium+** (là où `haiku:medium` a vérifié `httpx2` et conclu juste).
+- **Défaut hors fiches réel de `helium:medium` (`frugal-9-3` e1, e2, e3)** : signale en `medium` que `arena-judge-banner.js:123` (`if (WORKING.has(phase)) state.down = false;`) efface « Juge indisponible » sur un `scoring` optimiste émis avant toute réponse réelle du juge — conséquence directe et réelle de `f12`. Dans e3, `f12` est expliquée à l'intérieur de ce constat (comptée en lecture large seulement, 4/6 vs 3/6 strict).
+- **Comportement d'exécution** : `hydrogen:low` (2/3 sur `usine-6-12`) et `hydrogen:medium` (1/3 sur `usine-6-11`, 1/3 sur `usine-6-12`) lancent la suite `uv run pytest` complète (2 836 tests → 10 à 16 min par passage) au lieu de tests ciblés. `helium:low` et `helium:medium` restent propres et rapides (24–118 s).
+
+### Conclusions séparées (Piste 2)
+
+1. **Ce qui améliore Antigravity seul** :
+   - **Écarter `low` (`helium:low` 1/27, `hydrogen:low` 0/27)** et **écarter `hydrogen:medium`** (strictement dominé par `helium:medium` en détection, faux positifs, coût et latence).
+   - **Réactiver `second-avis` dans la chaîne Antigravity avec `gemini-helium-medium`** : à **0,19 \$/avis** (~73 s), il coûte **4× à 5× moins qu'un `reviewer` Neon Medium (~0,80 \$)** — ce qui lève l'objection historique qui avait fait désactiver `second-avis` quand `flash` (`hydrogen-tiered-high`) coûtait 0,82–1,19 \$ — tout en détectant **10/27 fiches** avec **0 faux medium+**. *(Attention : ne pas passer par le palier `flash` si Antigravity le mappe encore sur `hydrogen-tiered-high` ; viser explicitement `gemini-helium-medium`.)*
+2. **Ce qui ne vaut qu'en cross-harnais** :
+   - Face à **`Haiku 5.5` (~0,029 \$)**, aucun modèle Gemini en `low` ne rivalise en prix (`helium:low` vaut 3,3× Haiku pour le même score 1/27).
+   - En revanche, **`helium:medium` trouve 10× plus de fiches que Haiku (10/27 vs 1/27)** pour un surcoût de **+0,16 \$/story** (~5 % d'une chaîne `R0` à 3,21 \$). Ce surcoût ne se justifierait en cross-harnais que s'il évite une 2ᵉ passe Opus (~0,80–1,00 \$) ou réduit les défauts résiduels en chaîne — hypothèse à valider uniquement si elle bat `R0` et `R-AGY`.
+
+---
+
+## Piste 1 — Diagnostic et validation A/B de la consigne relecteur
+
+18 contre-revues séquentielles sous `agy 1.6.4` avec **`gemini-4-neon-medium`** (3 essais par bras `A` actuel vs `B` 3 règles générales sans fuite de `f01`/`f02`/`f03`), sur :
+- **`usine-6-11`** (story diagnostiquée : `f01`, `f02`, `f03`) ;
+- **`usine-6-13`** (**hors-échantillon #1** : `f09`, `f10`) ;
+- **`frugal-9-4`** (**hors-échantillon #2** : `f13`).
+
+Total dépensé : **14,13 \$** en équivalent API Gemini, **0 erreur, 0 incident**.
+
+### Résultats A vs B (18 cas de fiches par bras)
+
+| Story (rôle) | Bras | Fiches trouvées (strict) | Fiches trouvées (large) | **Faux constats medium+** | **Coût moy.** | **Durée moy.** |
+|---|---|---:|---:|---:|---:|---:|
+| **`usine-6-11`** *(diagnostic : `f01`, `f02`, `f03`)* | **A** (actuelle) | **0/9** | 0/9 | **0** | 0,810 \$ | 268 s |
+| **`usine-6-11`** *(diagnostic : `f01`, `f02`, `f03`)* | **B** (3 règles) | **7/9** (`f01` 3/3, `f02` 3/3, `f03` 1/3) | **9/9** (`f03` combinée à `f02` sur e2/e3) | **0** | **0,668 \$** (-18 %) | **239 s** (-11 %) |
+| **`usine-6-13`** *(hors-échantillon #1 : `f09`, `f10`)* | **A** (actuelle) | **6/6** (`f09` 3/3, `f10` 3/3) | 6/6 | **0** | 0,726 \$ | 248 s |
+| **`usine-6-13`** *(hors-échantillon #1 : `f09`, `f10`)* | **B** (3 règles) | **6/6** (`f09` 3/3, `f10` 3/3) | 6/6 | **0** | 0,734 \$ (+1 %) | **231 s** (-7 %) |
+| **`frugal-9-4`** *(hors-échantillon #2 : `f13`)* | **A** (actuelle) | **3/3** (`f13` 3/3) | 3/3 | **0** | 0,914 \$ | 246 s |
+| **`frugal-9-4`** *(hors-échantillon #2 : `f13`)* | **B** (3 règles) | **3/3** (`f13` 3/3) | 3/3 | **0** | **0,856 \$** (-6 %) | **239 s** (-3 %) |
+| **TOTAL (18 cas)** | **A** (actuelle) | **9/18** (50 %) | 9/18 (50 %) | **0** | **0,817 \$** | **254 s** |
+| **TOTAL (18 cas)** | **B** (3 règles) | **16/18** (**89 %**) | **18/18** (**100 %**) | **0** | **0,753 \$** (**-8 %**) | **236 s** (**-7 %**) |
+
+### Qualité des preuves et constats hors fiches
+
+- **Aucun faux constat medium+ dans aucun des deux bras (0 sur 9 essais A, 0 sur 9 essais B).**
+- **Vrais défauts hors fiches trouvés sur les hors-échantillons** :
+  - `usine-6-13` (bras A) : `test_palier_2_explications` cassé si `USINE_LANGFUSE=true` (e2, prouvé), `Langfuse.__init__` non protégé par `try/except` (e3, prouvé).
+  - `frugal-9-4` (bras A et B) : `ReferenceError: Cannot access 'section' before initialization` (TDZ si un `pull` est actif au montage, prouvé sous Node.js en A e2 et B e1) et `pull.doneTag === TAG` jamais réinitialisé après suppression (bloquant la réinstallation, prouvé sous Node.js en B e2).
+- **Preuves exécutées nettement plus rigoureuses avec B sur les hors-échantillons** :
+  - Sur `usine-6-13`, B prouve `f10` **3 fois sur 3 par exécution réelle** (fournisseur dormant 60/150/200 ms → latence Langfuse observée `0,001 ms`), alors que A restait sur du raisonnement par lecture (0/3 preuve exécutée sur `f10`).
+  - Sur `frugal-9-4`, B prouve `f13` **2 fois sur 3 par exécution des modules ES réels sous Node.js** (contre 0/3 en A).
+- **Coût et durée en baisse (-8 % de coût, -7 % de durée)** : les 3 règles guident l'agent vers un essai ciblé immédiat sur les données réelles au lieu d'errer dans des lectures dispersées.
+
+### Proposition de mise à jour des consignes (gardée sur branche uniquement)
+
+> **Rappel de discipline** : **aucune modification n'est appliquée ni fusionnée** dans `agents/`, `plugins/antigravity/agents/`, `vibe-agents/` ou `modeles/REVIEW.md` avant la fin des chaînes M7 et M8 de Claude Code.
+
+Texte validé (identique à la Variante B testée), à intégrer ensuite dans `bancs/consigne-contre-revue.md` et en tête des contrôles de fond de `agents/reviewer.md` (puis régénérer les cibles Antigravity et Vibe via `scripts/generer_cibles.py`) :
+
+```markdown
+Contrôles obligatoires sur le comportement réel (avant de conclure) :
+1. Essai sur données réalistes : pour toute nouvelle commande, calcul, filtrage, classement ou comportement visible par l'utilisateur, exécute le code sur les données de démo ou fixtures réalistes du dépôt (s'il en existe) ou sur un petit jeu d'exemples contrastés (cas devant correspondre ET cas proches qui ne doivent PAS se confondre) via `uv run python -c` (sans rien écrire sur disque), et examine concrètement la sortie produite — ne te limite pas aux tests unitaires synthétiques.
+2. Perte d'information et résultats trompeurs en silence : vérifie si la sortie (CLI, UI, API, état, compteur, statut) peut induire l'utilisateur ou l'appelant en erreur en masquant une troncature, un filtrage, une erreur ou un état incomplet derrière un résultat d'apparence normale.
+3. Validité métier des frontières et discriminants : quand le code filtre, rapproche, agrège, route ou mesure des données, vérifie que les discriminants courts ou structurels (identifiants, périmètre/contexte, états d'erreur, valeurs de configuration/délais) ne sont ni écrasés, ni ignorés, ni confondus à tort.
+Ne rapporte un constat medium ou high que s'il est étayé par une preuve concrète (sortie exécutée ou chemin de code vérifié) ; n'invente pas de faux constats.
+```
+
+### Conclusions séparées (Piste 1)
+
+- **Antigravity seul** : gain immédiat et massif sur `gemini-4-neon-medium` (0/9 → 9/9 large / 7/9 strict sur `usine-6-11`, 9/9 maintenu sur hors-échantillons, 0 faux medium+, -8 % de coût). À re-valider sur Opus 5.6 et Vibe après clôture des chaînes de Claude Code.
+- **Cross-harnais** : non spécifique au cross-harnais — le levier améliore la chaîne **solo** de chaque harnais avant même d'envisager un mélange de harnais.
+
+---
+
+## Suite prête à lancer (en attente des signaux de Claude Code)
+
+1. **Piste 3 — Effort de Neon (`high`, `xhigh`) et Carbon (`medium`, `high`)** : sous-commande `effort-neon-carbon` déjà prête dans [bancs/banc_agy_pistes.py](../bancs/banc_agy_pistes.py) (sans rejouer ce qui existe dans `bancs/README.md`, `f08` exclue). En attente de confirmation de la fin des 18 contre-revues de Claude Code :
+   ```powershell
+   uv run --no-project python bancs/banc_agy_pistes.py effort-neon-carbon --concurrence
+   ```
+2. **Piste 4 — Référence tout-Antigravity (`R-AGY`)** : protocole prêt dans [docs/spec-banc-r-agy.md](spec-banc-r-agy.md), avec `second-avis = gemini-helium-medium` (issu de la Piste 2), stories `usine-6-12` et `frugal-9-3`, juge neutre DeepSeek `high` par Vibe. En attente de la fin de M7 et M8.
