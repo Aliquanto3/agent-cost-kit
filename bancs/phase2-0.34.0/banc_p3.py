@@ -480,7 +480,8 @@ def modeles_claude(appel: dict) -> list[str]:
 
 
 def outils_claude(appel: dict) -> list[tuple]:
-    """(outil, paramètres, refusé) des transcriptions. Une commande en erreur a pu lire : jamais tenue pour refusée."""
+    """(outil, paramètres, refusé) des transcriptions. Une commande en erreur a pu lire : jamais tenue pour refusée.
+    La consigne donnée à un sous-agent n'est pas un accès : ses propres outils sont lus."""
     outils, erreurs = {}, set()
     for p in transcriptions_claude(appel):
         try:
@@ -496,7 +497,7 @@ def outils_claude(appel: dict) -> list[tuple]:
             for b in contenu if isinstance(contenu, list) else []:
                 if not isinstance(b, dict):
                     continue
-                if b.get("type") == "tool_use":
+                if b.get("type") == "tool_use" and b.get("name") not in ("Agent", "Task"):
                     outils[b.get("id")] = (str(b.get("name")), b.get("input"))
                 elif b.get("type") == "tool_result" and b.get("is_error"):
                     erreurs.add(b.get("tool_use_id"))

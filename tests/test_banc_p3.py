@@ -765,7 +765,8 @@ def test_commandes_refusees_en_phase_3(b3, capsys):
 def test_bilan_et_statut(b3, capsys):
     prepare(b3)
     assert juge(b3, "--only", R0) == 0
-    pose_cout(b3, "P3/M8/usine-6-12/e1", 1.25)
+    bp.ecrit_json(b3["rac"] / "out" / "P3__M8__usine-6-12__e1" / "resultat.json",
+                  {"termine": True, "cout_usd": 1.25, "rejeux": 1, "rejeux_precedents": 0.5})
     pose_cout(b3, M7, None)
     assert lance(b3, "bilan") == 0 and lance(b3, "statut") == 0
     with open(b3["rac"] / "bilan" / "bilan-p3.csv", encoding="utf-8") as f:
@@ -774,7 +775,8 @@ def test_bilan_et_statut(b3, capsys):
     assert lignes["R0", "usine-6-12", "1"]["cout_usd"] == "2.0"
     assert lignes["R0", "usine-6-12", "1"]["jugement"].endswith("/jugement.json")
     assert lignes["M8", "usine-6-12", "1"]["cout_usd"] == "3.25"  # R0 et les deux appels de M8
+    assert lignes["M8", "usine-6-12", "1"]["cout_rejeux"] == "0.5"
     assert lignes["M7", "usine-6-12", "1"]["cout_usd"] == ""
     out = capsys.readouterr().out
     assert "usine-6-12 M7 : 0.00 $ sur 0 essai(s), plus 1 essai(s) au coût non mesuré, hors total\n" in out
-    assert "usine-6-12 M8 : 3.25 $ sur 1 essai(s)\n" in out and "identiques à ceux de R0" in out
+    assert "usine-6-12 M8 : 3.25 $ sur 1 essai(s), plus 0.50 $ d'essais rejoués, hors total\n" in out and "identiques à ceux de R0" in out

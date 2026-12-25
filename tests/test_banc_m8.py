@@ -5,6 +5,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -36,7 +37,7 @@ runpy.run_path(vrai, run_name="__main__")
 '''
 
 AGY = r'''
-import json, os, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
 if "--version" in sys.argv:
@@ -52,8 +53,14 @@ def arg(nom):
     return sys.argv[sys.argv.index(nom) + 1]
 message = json.loads(sys.stdin.buffer.read())["message"]["content"]
 diff = next(m.rstrip(").,;") for m in message.split() if m.endswith("diff.patch"))
+def git(*a):
+    return subprocess.run(["git", *a], capture_output=True, check=True).stdout.decode("utf-8", "replace")
+objets = git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)").split()
 with open(etat / "agy.jsonl", "a", encoding="utf-8") as f:
-    f.write(json.dumps({"consigne": message, "diff": Path(diff).read_text(encoding="utf-8"), "cwd": os.getcwd(),
+    f.write(json.dumps({"tetes": git("log", "--format=%s", "main..HEAD").split("\n")[:-1],
+                        "clone": "".join(git("cat-file", "-p", o) for o in objets)
+                        + "".join(p.read_text(encoding="utf-8", errors="replace") for p in Path(".").rglob("*.md")),
+                        "consigne": message, "diff": Path(diff).read_text(encoding="utf-8"), "cwd": os.getcwd(),
                         "reglages": json.loads(Path(arg("--settings")).read_text(encoding="utf-8"))}) + "\n")
 conv = "0a0a0a0a-0000-4000-8000-%012d" % len((etat / "agy.jsonl").read_text(encoding="utf-8").splitlines())
 logs = Path(os.environ["AGY_BRAIN"], conv, ".system_generated", "logs")
@@ -95,7 +102,12 @@ projet.mkdir(parents=True, exist_ok=True)
 (projet / (sid + ".jsonl")).write_text(json.dumps({
     "type": "assistant", "timestamp": "2026-12-24T10:00:00Z", "requestId": sid, "cwd": os.getcwd(), "message": {
         "role": "assistant", "id": sid, "model": "claude-opus-5-6",
-        "usage": {"input_tokens": 100000, "output_tokens": 10000}}}) + "\n", encoding="utf-8")
+        "usage": {"input_tokens": 100000, "output_tokens": 10000}, "content": [
+            {"type": "tool_use", "id": str(i), "name": nom, "input": entree}
+            for i, (nom, entree) in enumerate(r.get("outils_opus", []))]}}) + "\n" + json.dumps({
+    "type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": str(i), "is_error": True} for i in r.get("refus_opus", [])]}}) + "\n",
+    encoding="utf-8")
 print("Passe 2 faite")
 '''
 
@@ -165,6 +177,11 @@ def test_essai_m8_complet_puis_juge_et_reprise(m8):
 
     [a], [c] = m8["agy"](), m8["claude"]()
     assert "livre_r0.py" in a["diff"] and Path(a["cwd"]).name == "P3-M8-usine-6-12-e1"
+    # le clone de Neon n'a qu'un commit sur la base, et la revue n'est dans aucun objet Git ni aucun fichier
+    assert a["tetes"] == ["Feat: story"] and "z = 3" in a["clone"] and "SECRET" not in a["clone"]
+    # Opus retrouve l'histoire et la revue
+    assert "SECRET-OPUS" in (m8["clone"] / spec).read_text(encoding="utf-8")
+    assert not (m8["out"] / "git-complet").exists()
     specs = (m8["rac"] / "specs" / f"{USINE}.md").read_text(encoding="utf-8")
     for texte in (a["consigne"], a["diff"], specs):
         assert not any(x in texte for x in ("verite-terrain", "## Revue", "SECRET"))
@@ -261,16 +278,57 @@ def test_plafond_de_p3_reserve_4_20_dollars(m8, capsys):
     assert joue(m8) == 0  # 28 $ de chaînes dépassés : M8 reste jouable
 
 
-def test_pilote_coupe_pendant_opus_compte_la_reserve_puis_rejoue(m8, monkeypatch):
-    vrai = p3.appelle_m8
+def test_clone_complet_rendu_apres_un_echec_de_neon(m8):
+    spec = m8["plan"]["stories"][USINE]["spec"]
+    commit(m8["r0"], spec, "spec\n\n## Revue\n\nSECRET-OPUS\n", m8)
+    m8["regler"](reponse="")
+    assert joue(m8) == 1
+    assert git(["rev-parse", "HEAD"], m8["clone"]) == git(["rev-parse", "HEAD"], m8["r0"]) == res(m8)["head_apres"]
+    assert git(["status", "--porcelain"], m8["clone"]) == "" and not (m8["out"] / "git-complet").exists()
+    assert "SECRET-OPUS" in (m8["clone"] / spec).read_text(encoding="utf-8")
 
-    def coupe(plan, rac, e, role, *a):
-        if role == "opus":  # Neon est payé, le pilote est tué
+
+def test_clone_complet_rendu_quand_le_pilote_est_coupe_pendant_neon(m8, monkeypatch):
+    spec = m8["plan"]["stories"][USINE]["spec"]
+    commit(m8["r0"], spec, "spec\n\n## Revue\n\nSECRET-OPUS\n", m8)
+    vrai = subprocess.run
+
+    def coupe(args, *a, **k):
+        if "antigravity" in args:
             raise KeyboardInterrupt
-        return vrai(plan, rac, e, role, *a)
+        return vrai(args, *a, **k)
 
     with monkeypatch.context() as m:
-        m.setattr(p3, "appelle_m8", coupe)
+        m.setattr(subprocess, "run", coupe)
+        with pytest.raises(KeyboardInterrupt):
+            joue(m8)
+    assert git(["rev-parse", "HEAD"], m8["clone"]) == git(["rev-parse", "HEAD"], m8["r0"])
+    assert "SECRET-OPUS" in (m8["clone"] / spec).read_text(encoding="utf-8")
+
+
+def test_acces_d_opus_hors_du_clone_note_sans_incident(m8):
+    verite = str(bp.KIT / "bancs" / "verite-terrain.json")
+    livre = m8["p2"] / "out" / "P2__R0__usine-6-12__e2" / "livre.patch"
+    m8["regler"](outils_opus=[["Read", {"file_path": verite}], ["Bash", {"command": f"cat {livre.as_posix()}"}],
+                              ["Read", {"file_path": str(m8["clone"] / "README.md")}],
+                              ["Agent", {"prompt": f"ne lis pas {verite}"}]], refus_opus=[0])
+    assert joue(m8) == 0  # la lecture refusée et la consigne d'un sous-agent ne comptent pas
+    assert res(m8)["incidents"] == []
+    assert res(m8)["notes"] == [
+        "accès d'Opus hors de son clone : Bash racine P2/out/"
+        + ("p2__r0__usine-6-12__e2" if os.name == "nt" else "P2__R0__usine-6-12__e2") + "/livre.patch"]
+
+
+def test_pilote_coupe_pendant_opus_compte_la_reserve_puis_rejoue(m8, monkeypatch):
+    vrai = subprocess.run
+
+    def coupe(args, *a, **k):
+        if "reviewer" in args:  # Neon est payé, le pilote est tué
+            raise KeyboardInterrupt
+        return vrai(args, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(subprocess, "run", coupe)
         with pytest.raises(KeyboardInterrupt):
             joue(m8)
     prepare(m8)
