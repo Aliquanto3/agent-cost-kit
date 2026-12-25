@@ -543,6 +543,29 @@ def ids_vibe(wt, sid):
     return [s["id"] for s in lr.sessions("vibe", wt, sid, time.time() - 5)]
 
 
+def test_sessions_vibe_anterieure_intacte_ecartee_reprise_listee(env):
+    assert lr.empreinte_entrees("vibe", env["wt"]) == {}  # racine absente au premier appel
+    session_vibe("precedente", env["wt"])
+    reprise = session_vibe("reprise", env["wt"])
+    avant = lr.empreinte_entrees("vibe", env["wt"])
+    session_vibe("nouvelle", env["wt"])
+    (reprise / "messages.jsonl").write_text("{}\n", encoding="utf-8")
+    bientot = time.time() + 30  # date avancée : ne dépend pas de la résolution de l'horloge du disque
+    os.utime(reprise, (bientot, bientot))
+    liste = lr.sessions("vibe", env["wt"], "sid", time.time() - 5, avant)
+    assert [s["id"] for s in liste] == ["sid", "nouvelle", "reprise"]
+
+
+@pytest.mark.parametrize("harnais", ["claude", "vibe"])
+def test_empreinte_entree_disparue_pendant_le_releve(env, monkeypatch, harnais):
+    """La racine de Vibe est commune à tous les projets : une session supprimée ailleurs n'arrête pas le relevé."""
+    racine = lr.racine_claude(env["wt"]) if harnais == "claude" else lr.racine_vibe()
+    racine.mkdir(parents=True)
+    (racine / "restante").mkdir()
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter([self / "disparue", self / "restante"]))
+    assert list(lr.empreinte_entrees(harnais, env["wt"])) == ["restante"]
+
+
 def test_sessions_vibe_paralleles_chacune_dans_son_worktree(env):
     wt_a, wt_b = env["tmp"] / "wt-a", env["tmp"] / "wt-b"
     session_vibe("a", wt_a)

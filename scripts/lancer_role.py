@@ -320,11 +320,15 @@ def empreinte_entrees(harnais: str, worktree: Path) -> dict[str, tuple[int, int]
     racine = racine_claude(worktree) if harnais == "claude" else racine_vibe()
     empreintes: dict[str, tuple[int, int]] = {}
     try:
-        for e in racine.iterdir():
-            st = e.stat()
-            empreintes[e.name] = (st.st_mtime_ns, st.st_size)
+        entrees = list(racine.iterdir())
     except OSError:
-        pass
+        return empreintes
+    for e in entrees:
+        try:
+            st = e.stat()
+        except OSError:  # supprimée pendant le relevé : les suivantes restent à relever
+            continue
+        empreintes[e.name] = (st.st_mtime_ns, st.st_size)
     return empreintes
 
 
