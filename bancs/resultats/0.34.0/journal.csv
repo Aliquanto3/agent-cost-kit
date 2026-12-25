@@ -81,3 +81,12 @@ date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifes
 2026-12-25 12:27:55,3,M8,second-avis,antigravity,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e1/neon/appel.json
 2026-12-25 12:36:19,3,M8,reviewer,claude,usine-6-12,1,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e1/opus/appel.json
 2026-12-25 12:43:09,3,M8,essai,-,usine-6-12,1,1,,1.7749,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e1/mesure-appels/par-story.csv
+2026-12-25 13:12:09,3,M8,second-avis,antigravity,usine-6-12,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e2/neon/appel.json
+2026-12-25 13:19:58,3,M8,reviewer,claude,usine-6-12,2,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e2/opus/appel.json
+2026-12-25 13:26:44,3,M8,essai,-,usine-6-12,2,1,,1.6591,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e2/mesure-appels/par-story.csv
+2026-12-25 13:33:34,3,M8,second-avis,antigravity,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e3/neon/appel.json
+2026-12-25 13:42:23,3,M8,reviewer,claude,usine-6-12,3,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e3/opus/appel.json
+2026-12-25 13:50:05,3,M8,essai,-,usine-6-12,3,1,,1.7770,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__usine-6-12__e3/mesure-appels/par-story.csv
+2026-12-25 13:56:07,3,M8,second-avis,antigravity,frugal-9-3,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e1/neon/appel.json
+2026-12-25 14:07:10,3,M8,reviewer,claude,frugal-9-3,1,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e1/opus/appel.json
+2026-12-25 14:18:32,3,M8,essai,-,frugal-9-3,1,1,,2.0773,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e1/mesure-appels/par-story.csv
