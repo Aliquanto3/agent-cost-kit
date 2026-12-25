@@ -1,13 +1,13 @@
 ---
 title: "Banc Helium : second avis et développeur"
-status: brouillon
+status: figé
 date: 2026-12-25
 prerequis: fin du banc Neon (P3), docs/spec-banc-neon.md
 ---
 
 # Banc Helium : second avis et développeur
 
-Demandé par Anaël le 2026-12-25. À jouer après P3. Rien n'est lancé avant son accord sur le plafond.
+Demandé par Anaël le 2026-12-25, qui a ensuite demandé de l'enchaîner après P3. Plafond : 30 $ équivalent API, le haut du devis qui lui a été annoncé. Protocole figé le 2026-12-25, avant tout essai et avant le dépouillement de P3.
 
 ## Questions
 
@@ -44,6 +44,16 @@ Hydrogen et le niveau `low` sont donc écartés. Le second avis isolé n'est pas
 - Q compte aussi les constats medium+ laissés sans correctif dans `## Revue`, comme en P3.
 - Niveau `indicatif`. Une combinaison gagnante est ensuite comparée aux chaînes d'un seul harnais avant d'entrer dans la version croisée du kit.
 
+## Décisions d'exécution, figées
+
+- **Phase 4**, plan `P4.json`, graine 344, racine `BANC_P4_RACINE` (défaut `../_hors-depot/banc-0.34.0-p4`). La racine de P2 et celle de P3 ne sont que lues. Plafond total 30 $, juge compris.
+- **M9** : clone au SHA du développeur de R0 (premier SHA de `banc-shas.txt`), sans rien de la suite (objets purgés). Helium donne son avis à l'aveugle, comme Neon en M8. Opus fait ensuite une revue complète du diff avec cette liste, 3 $ au plus par passe.
+- **Passe suivante de M9** : seulement si la passe a commité un correctif hors Markdown **et** annonce au moins un constat Important ; trois passes au plus. Rapport illisible : la passe suivante part, et c'est noté. Helium n'est pas rappelé.
+- **Coût de M9** : part rejouée = avis et toutes les passes d'Opus. Elle est comparée à la même part de R0 (sessions Haiku et relecteur). Coût total de M9 = R0 sans cette part + part rejouée.
+- **M10** : M7 avec Helium, rien d'autre ne change.
+- **Ordre** : un essai M9 seul, contrôlé ; les cinq autres ; M10 sur `usine-6-12` ; juge des livrés. `frugal-9-3` en M10 ne part pas sans l'accord d'Anaël.
+- **Limite connue** : M9 compare une relecture rejouée à une relecture de R0 faite sous l'orchestrateur. Un écart peut venir du hasard d'Opus autant que de Helium.
+
 ## Risques
 
 - **Biais des fiches.** f04, f07, f11 et f12 viennent de ces mêmes stories. Un gain se confirme sur une story hors échantillon (`usine-6-13` ou `frugal-9-4`) avant tout changement de grille.
@@ -51,9 +61,7 @@ Hydrogen et le niveau `low` sont donc écartés. Le second avis isolé n'est pas
 - **Plafond de `f05` et `f06`.** Présentes dans tous les livrés de la phase 2, corrigées par personne. Helium n'a signalé que f06, une fois sur trois.
 - **Quota Gemini** partagé avec les sessions Antigravity : un seul banc à la fois.
 
-## Devis provisoire (équivalent API)
-
-À recalculer avec les coûts réels de P3 avant de demander l'accord.
+## Devis (équivalent API)
 
 | Lot | Calcul | Estimation |
 |---|---|---:|
@@ -66,6 +74,6 @@ Ordre conseillé : M9 puis M10. M9 vise le plus gros poste de la chaîne, la rel
 
 ## À coder
 
-1. `lancer_role.py` : le modèle Helium est déjà accepté par `--modele` ? À vérifier, tarif compris.
+1. `lancer_role.py` : `--modele gemini-helium-medium` (servi par `agy models` le 2026-12-25), tarif compris, à vérifier.
 2. `banc_p3.py` : préparer un clone au SHA livré par le développeur de R0, avis par `agy`, relecture par Opus en trois passes au plus (repris de M8).
 3. Un plan `P4.json`, avec sa racine et son plafond propres.
