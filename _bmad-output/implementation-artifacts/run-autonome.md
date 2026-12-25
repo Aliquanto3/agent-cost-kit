@@ -79,3 +79,5 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 13:12 · 1.8 · décision · Anaël relève le plafond de P3 de 40 à 50 $ ; patch testé, à appliquer dans wt-m8 à l'arrêt de la série en cours · —
 - 2026-12-25 14:19 · 1.8 · clôture · M8 usine-6-12 e2 1,66 $, e3 1,78 $, frugal-9-3 e1 2,08 $, oracles verts, aucun incident (note : Opus a listé ../../*/.venv, sans lire d'autre essai) ; arrêt normal à 40 $ · —
 - 2026-12-25 14:19 · 1.8 · dev · plafond 50 $ appliqué et poussé, M8 frugal-9-3 e2/e3 puis 6 jugements enchaînés (m8-fin.log, juge-m8.log) · 2c5eb72
+- 2026-12-25 15:03 · 1.10 · décision · Anaël demande d'enchaîner Helium après P3 ; protocole figé avant dépouillement (109d6fe), plafond 30 $ (haut du devis annoncé) ; pilote P4 en développement (agent-cost-kit-wt-p4) · 109d6fe
+- 2026-12-25 15:03 · 1.10 · note · Antigravity, piste 3 finie (feat/banc-agy-pistes 046b224, non poussée) ; son R-AGY attend la fin de P3 ET de Helium, quota Gemini partagé · —
