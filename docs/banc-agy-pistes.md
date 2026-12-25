@@ -89,11 +89,11 @@ Total dépensé : **14,13 \$** en équivalent API Gemini, **0 erreur, 0 incident
   - Sur `frugal-9-4`, B prouve `f13` **2 fois sur 3 par exécution des modules ES réels sous Node.js** (contre 0/3 en A).
 - **Coût et durée en baisse (-8 % de coût, -7 % de durée)** : les 3 règles guident l'agent vers un essai ciblé immédiat sur les données réelles au lieu d'errer dans des lectures dispersées.
 
-### Proposition de mise à jour des consignes (gardée sur branche uniquement)
+### Proposition de mise à jour des consignes (**à confirmer**, gardée sur branche uniquement)
 
-> **Rappel de discipline** : **aucune modification n'est appliquée ni fusionnée** dans `agents/`, `plugins/antigravity/agents/`, `vibe-agents/` ou `modeles/REVIEW.md` avant la fin des chaînes M7 et M8 de Claude Code.
+> **Limite méthodologique & discipline** : tout le gain de détection mesuré entre A et B vient de **`usine-6-11`**, la story qui a servi au diagnostic. Sur les deux hors-échantillons (`usine-6-13` 6/6 et `frugal-9-4` 3/3), la consigne **A était déjà au plafond** : ces deux stories valident donc la **non-régression** (0 faux constat medium+, coût -8 %, preuves exécutées plus systématiques), **pas encore** un gain de rappel hors-échantillon. La Consigne B reste donc **à confirmer sur des stories hors-échantillon où la consigne A manque encore des fiches** (par ex. `usine-6-12` ou des stories nouvelles) ; **aucun agent** (`agents/`, `plugins/antigravity/agents/`, `vibe-agents/`, `modeles/REVIEW.md`) n'est modifié d'ici là.
 
-Texte validé (identique à la Variante B testée), à intégrer ensuite dans `bancs/consigne-contre-revue.md` et en tête des contrôles de fond de `agents/reviewer.md` (puis régénérer les cibles Antigravity et Vibe via `scripts/generer_cibles.py`) :
+Texte candidat (identique à la Variante B testée), à évaluer sur des stories où A rate encore des fiches avant toute intégration dans `bancs/consigne-contre-revue.md` et `agents/reviewer.md` :
 
 ```markdown
 Contrôles obligatoires sur le comportement réel (avant de conclure) :
@@ -105,8 +105,8 @@ Ne rapporte un constat medium ou high que s'il est étayé par une preuve concr�
 
 ### Conclusions séparées (Piste 1)
 
-- **Antigravity seul** : gain immédiat et massif sur `gemini-4-neon-medium` (0/9 → 9/9 large / 7/9 strict sur `usine-6-11`, 9/9 maintenu sur hors-échantillons, 0 faux medium+, -8 % de coût). À re-valider sur Opus 5.6 et Vibe après clôture des chaînes de Claude Code.
-- **Cross-harnais** : non spécifique au cross-harnais — le levier améliore la chaîne **solo** de chaque harnais avant même d'envisager un mélange de harnais.
+- **Antigravity seul** : résultat très encourageant sur `gemini-4-neon-medium` (`usine-6-11` : 0/9 → 7/9 strict / 9/9 large ; hors-échantillons : 9/9 maintenu sans faux medium+, preuves exécutées plus solides, -8 % de coût), **à confirmer** sur des stories hors-échantillon où A manque encore des fiches (A étant déjà au plafond sur `usine-6-13` et `frugal-9-4`).
+- **Cross-harnais** : non spécifique au cross-harnais — piste **solo / universelle** à confirmer également sur Opus et Vibe avant toute modification d'agent.
 
 ---
 
@@ -129,28 +129,28 @@ Ne rapporte un constat medium ou high que s'il est étayé par une preuve concr�
 
 ### Observations clés
 
-1. **La consigne écrase la montée en effort.** Sur `usine-6-11`, **aucun** effort supérieur (`neon-high` 1,92 \$, `neon-xhigh` 3,12 \$, `carbon-medium` ~2,02 \$, `carbon-high` 3,08 \$) ne détecte `f01` (**0/12** essais cumulés !), alors que **`neon-medium` + Consigne B** à **0,67 \$** trouve **`f01` 3/3, `f02` 3/3 et `f03` 3/3** (pour **3× à 4,7× moins cher** et **2,4× à 3,4× plus rapide**).
+1. **La piste consigne devance la montée en effort sur `usine-6-11` (à confirmer hors-échantillon).** Sur `usine-6-11`, **aucun** effort supérieur (`neon-high` 1,92 \$, `neon-xhigh` 3,12 \$, `carbon-medium` ~2,02 \$, `carbon-high` 3,08 \$) ne détecte `f01` (**0/12** essais cumulés !), alors que **`neon-medium` + Consigne B** à **0,67 \$** trouve **`f01` 3/3, `f02` 3/3 et `f03` 3/3** (pour **3× à 4,7× moins cher** et **2,4× à 3,4× plus rapide**). Ce gain venant de la story qui a servi au diagnostic, la Consigne B reste à confirmer sur des stories où A manque encore des fiches.
 2. **`neon-xhigh` est strictement dominé par `neon-high`.** Même total strict (**17/27**), moins bon en large (19/27 vs 21/27) et sur `usine-6-11` (2/9 vs 3/9, e1 aveugle), pour **+61 % de coût** (2,98 \$ vs 1,85 \$) et **+56 % de durée** (jusqu'à 27 min sur `frugal-9-3` e3).
 3. **`carbon-medium` vs `neon-high` sur stories à risque.** Détection comparable sur les fiches (17–18/27 strict), mais `carbon-medium` (2,20–3,02 \$) reste supérieur sur les défauts profonds hors fiches : `manifeste()` non vérifié sur `usine-6-11`, et surtout **fuite sécurité/confidentialité sur `usine-6-12` e3** (`url="/"` → `url.rstrip("/") == ""` → `Mistral(server_url="")` route silencieusement un appel `local` vers `https://api.mistral.ai/v1/chat/completions`, prouvé par exécution !). `carbon-high` (3,08 \$) améliore légèrement la régularité sur `usine-6-11` (3/3 vs 2/3) sans justifier +50 % de coût sur `carbon-medium`.
 
 ### Conclusions séparées (Piste 3)
 
 - **Antigravity seul** :
-  - **Défaut `reviewer` : conserver `gemini-4-neon-medium`** (~0,75 \$) et **adopter la Consigne B** dès la clôture des chaînes de Claude Code.
+  - **Défaut `reviewer` : conserver `gemini-4-neon-medium`** (~0,75 \$) ; la **Consigne B** reste candidate **à confirmer** sur des stories hors-échantillon où A manque encore des fiches (aucun agent modifié d'ici là).
   - **Stories à risque** : **`gemini-4-carbon-medium`** reste le bon cran supérieur (ou `gemini-4-neon-high` à 1,85 \$ comme compromis intermédiaire). **Écarter `neon-xhigh` et `carbon-high`.**
-- **Cross-harnais** : les mêmes conclusions s'appliquent si Antigravity sert de relecteur dans une chaîne hybride (`M8` ou `M4`) : rester en **`neon-medium`** (+ Consigne B) ou **`carbon-medium`** sur stories à risque, jamais `neon-xhigh`.
+- **Cross-harnais** : les mêmes conclusions s'appliquent si Antigravity sert de relecteur dans une chaîne hybride (`M8` ou `M4`) : rester en **`neon-medium`** ou **`carbon-medium`** sur stories à risque, jamais `neon-xhigh`.
 
 ---
 
-## Synthèse globale — Grille recommandée pour Antigravity seul (`R-AGY`)
+## Synthèse globale — Grille candidate pour Antigravity seul (`R-AGY`)
 
-| Rôle dans Antigravity seul | Réglage recommandé | Base mesurée (93 essais, 0 faux medium+) |
+| Rôle dans Antigravity seul | Réglage candidat | Base mesurée (93 essais, 0 faux medium+) |
 |---|---|---|
 | **Orchestrateur** | Python (`story_chain.py`, 0 token LLM) | Élimine les ~0,53–0,70 \$/story d'orchestrateur LLM |
 | **`second-avis`** | **`gemini-helium-medium`** | **10/27** fiches, 0 faux medium+, **0,19 \$/avis** (~73 s) — réactive le rôle |
-| **`reviewer` standard** | **`gemini-4-neon-medium`** + **Consigne B** *(après M7/M8)* | **0,67–0,75 \$/revue**, brise l'aveuglement `usine-6-11` (`0/9 → 7/9 strict / 9/9 large`), 0 faux medium+ |
+| **`reviewer` standard** | **`gemini-4-neon-medium`** *(Consigne B à confirmer hors-échantillon)* | **0,79 \$/revue** sur `u612` (7/12 strict, 9/12 large) ; Consigne B à confirmer sur des stories où A rate des fiches avant toute retouche d'agent |
 | **`reviewer` à risque** | **`gemini-4-carbon-medium`** *(ou `neon-high`)* | Meilleure profondeur hors fiches (`manifeste()`, fuite `url="/"` → cloud) ; `xhigh` et `carbon-high` écartés |
 
-## Suite prête à lancer (en attente de la fin de M7 et M8 de Claude Code)
+## Suite en attente
 
-- **Piste 4 — Référence tout-Antigravity (`R-AGY`)** : protocole prêt dans [docs/spec-banc-r-agy.md](spec-banc-r-agy.md), avec `second-avis = gemini-helium-medium` et `reviewer = gemini-4-neon-medium`, stories `usine-6-12` et `frugal-9-3`, juge neutre DeepSeek `high` par Vibe. En attente du feu vert après la fin de **M7 et M8**.
+- **Piste 4 — Référence tout-Antigravity (`R-AGY`)** : protocole prêt dans [docs/spec-banc-r-agy.md](spec-banc-r-agy.md), avec `second-avis = gemini-helium-medium` et `reviewer = gemini-4-neon-medium`, stories `usine-6-12` et `frugal-9-3`, juge neutre DeepSeek `high` par Vibe. **En pause** en attente de la fin de **M8** et du **banc Helium** côté Claude Code.
