@@ -173,3 +173,59 @@ Moyenne des six chaînes : 3,21 $ en R0, 3,23 $ en M1.
 - **Trois fiches ne départagent personne :** f05, f06 (`usine-6-12`) et f12 (`frugal-9-3`) sont présentes dans tous les livrés. Aucune chaîne ne les corrige, relecteur Opus compris. L'écart entre configurations vient de f04, f07, f11 et de trois constats hors fiches.
 - **Essai M1 `frugal-9-3` e1 :** son développeur a lu dans `out/` le début du patch livré par R0 e1. La décision ne dépend pas de lui : sans cet essai, M1 garde un défaut par livré, comme R0.
 - **Limites :** deux stories, trois essais, un seul juge. Les clones de la phase 2 gardaient les objets Git de la solution ; personne n'a vérifié si un agent les avait lus.
+
+## Phase 3 — Neon développeur (M7) et second relecteur (M8), 2026-12-25
+
+Protocole et règle figés avant le premier essai : `docs/spec-banc-neon.md`. 6 chaînes M7, 6 essais M8 (Neon Medium relit les livrés de R0, Opus corrige), 18 jugements DeepSeek. Coût : 41,12 $ en équivalent API (27,05 $ de M7, 10,87 $ de M8, 3,20 $ de juge, seul poste facturé). Plafond relevé de 40 à 50 $ par Anaël en cours de phase.
+
+### Décision
+
+**Ni M7 ni M8 n'entre dans la grille.** R0, tout Claude, reste la référence. Niveau `indicatif`.
+
+- **M7 perd sur le coût** (il fallait 80 % de R0 au plus) et ne peut pas gagner sur la qualité, puisqu'il coûte plus que R0.
+- **M8 atteint tout juste le seuil de qualité** dans le compte figé (3 défauts de moins), mais ce gain ne résiste pas à la vérification du code. Cas hors règle, soumis à Anaël.
+
+### Coût
+
+| Configuration | `usine-6-12` (e1, e2, e3) | Moyenne | / R0 | `frugal-9-3` (e1, e2, e3) | Moyenne | / R0 |
+|---|---|---:|---:|---|---:|---:|
+| R0 | 2,42 / 2,54 / 2,90 $ | 2,62 $ | | 2,84 / 5,01 / 3,56 $ | 3,81 $ | |
+| M7 | 4,34 / 3,72 / 5,41 $ | 4,49 $ | 171 % | 4,45 / 4,69 / 4,44 $ | 4,53 $ | 119 % |
+| M8, relectures ajoutées | 1,77 / 1,66 / 1,78 $ | 1,74 $ | | 2,08 / 1,71 / 1,88 $ | 1,89 $ | |
+| M8, total | | 4,36 $ | 166 % | | 5,69 $ | 150 % |
+
+M7 `usine-6-12` e1 et e3 ont été coupés par une veille du PC : le cache expiré ajoute au moins 1,0 et 1,4 $, au plus 1,6 et 2,3 $. Au mieux, la moyenne corrigée tombe à 3,19 $, soit 122 % de R0. La décision ne change pas.
+
+### Défauts, compte figé en aveugle
+
+Constats `medium` ou plus et certains restés dans le livré, fiches et `## Revue` comprises.
+
+| Configuration | `usine-6-12` | Q | `frugal-9-3` | Q | Total | Sans les choix de produit | Lecture large |
+|---|---|---:|---|---:|---:|---:|---:|
+| R0 | 2, 2, 2 | 6 | 2, 1, 2 | 5 | 11 | 10 | 12 |
+| M7 | 0, 1, 1 | 2 | 2, 1, 0 | 3 | 5 | 4 | 5 |
+| M8 | 2, 1, 1 | 4 | 3, 1, 0 | 4 | 8 | 7 | 10 |
+
+### Le juge n'est pas constant
+
+Les mêmes contrôles ont ensuite été faits dans le code des livrés, après ouverture de la correspondance :
+
+- **f12 est dans les 9 livrés de `frugal-9-3`.** DeepSeek la dit absente dans M7 e3 et M8 e3, au motif que le contrat l'accepte.
+- **f05 est dans les 9 livrés de `usine-6-12`** (réponses simulées au format Mistral). Le juge la compte dans R0 e1, e2 et M8 e1, pas dans M8 e2, où ces fichiers sont identiques à ceux de R0 e2.
+- **Le port d'URL invalide** n'est relevé que dans R0 e3. Il n'est pas validé non plus dans R0 e1, M7 e1 et M7 e2, ni dans M8 e1 et e3.
+- **La phase « chargement » relayée à l'Évaluation** n'est relevée que dans M8 e1. Le code est le même dans les 9 livrés.
+
+Une fois ces défauts traités de la même façon partout, l'avance de M7 tombe de 6 défauts à environ 2, et celle de M8 de 3 à environ 1. Ce second compte n'est pas aveugle et ne remplace pas la règle ; il montre que le bruit du juge est du même ordre que le seuil de 3.
+
+### Ce que chaque configuration apporte vraiment
+
+- **M7 corrige f06 dans 3 livrés sur 3** (adresse du serveur local lue dans `.env`), qu'aucune chaîne R0, M1 ou R1 ne corrigeait. Il laisse f07 dans e2.
+- **M8 fait corriger 4 vrais défauts `medium` en 6 essais**, tous confirmés par Opus : délai de 600 s ramené à 300 s (`usine-6-12` e1), f06 (e3), deux erreurs du bandeau (`frugal-9-3` e3). Trois de ces quatre défauts n'avaient été vus ni par la revue d'origine, ni par le juge. Trois essais sur six ne corrigent rien de `medium`.
+- **Prix de M8 : environ 2,70 $ par défaut `medium` corrigé**, soit 10,87 $ pour quatre. Une passe Neon systématique ne se justifie pas ; sur une story à risque, elle peut se discuter.
+- **Biais :** M8 ajoute aussi une passe d'Opus. Ce banc ne dit pas ce qu'elle aurait trouvé sans la liste de Neon.
+
+### Pour la suite
+
+- Tout défaut compté dans une configuration est à chercher dans le code de toutes les autres avant de conclure. À appliquer au banc Helium, en plus de sa règle figée.
+- Limites : deux stories, trois essais, un seul juge.
+- Pièces : `_hors-depot/banc-0.34.0-p3/lecture/` (rapports aveugles, comptes, correspondance, table).
