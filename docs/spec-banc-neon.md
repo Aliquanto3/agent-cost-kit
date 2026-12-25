@@ -127,6 +127,23 @@ Choix faits là où la spec laissait la place :
 
 Limites : les deux dépôts sont publics, donc un appel qui a le réseau peut y relire la vraie livraison ; les adresses ne sont pas contrôlées. Un commit de Claude ajouté après celui de Neon ne se distingue pas d'une correction de revue. Un chemin construit par le code de Neon ou du juge échappe au contrôle après coup, comme en P2.
 
+## Rapport de développement N.2c (2026-12-25)
+
+M8 est écrit (`banc_p3.py`, commande `m8 plans/P3.json`, tests `tests/test_banc_m8.py`), sans aucun appel réel de modèle. `run` ne le joue jamais ; `prep` doit avoir été lancé.
+
+Choix faits là où la spec laissait la place :
+
+- Sont cachés du diff de Neon le fichier de spec et tout Markdown livré portant un titre « Revue » : en `usine-6-12` R0 e1, la revue d'Opus est dans `spec-6-12-bonus-mode-llm-local.md`, pas dans la spec du plan. Vérifié en lecture seule sur les 6 livrés R0 : après ce retrait, ni revue, ni fiche, ni `verite-terrain` dans les diffs.
+- Avant l'appel, le pilote refuse une consigne, un diff ou une spec qui cite une fiche, `verite-terrain` ou une revue (incident `M8 : `, aucun appel).
+- Le diff est donné par `out/<essai>/entree/diff.patch`, autorisé avec `specs/`.
+- Un défaut de Neon (réponse vide, accès interdit) arrête l'essai avant Opus.
+- Opus : `--modele opus --effort medium` (les réglages de `agents/reviewer.md`, donc de R0), `--max-price 6` contre un emballement. Son rapport est repris de la sortie standard.
+- Réserve par essai portée de 3 à 4 $ (Neon 0,8 $, Opus 1,4 à 2,3 $ et parfois plus). `plans/P3.json` ne change que sur ces 6 valeurs.
+
+À soumettre à Anaël : avec 28 $ de chaînes M7, il reste 12 $ pour M8 et le juge, alors que 6 essais M8 sont attendus entre 13 et 19 $. M8 peut s'arrêter au plafond de 40 $ avant la fin.
+
+Limites : Opus n'est pas isolé (R0 ne l'était pas) et ses accès ne sont pas relus. Une lecture de revue par Neon n'est notée que si un paramètre d'outil cite le fichier (pas par `git log -p`). Pas de vérification Linux (aucune distribution WSL) : la CI la fera.
+
 ## Revue N.2a et N.2b
 
 ### Passe 1 (2026-12-24, SHA revu 5b920b3, CI absente)

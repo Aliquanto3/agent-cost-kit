@@ -675,7 +675,7 @@ def test_juge_liste_et_saute_les_absents(b3, capsys):
     assert juge(b3) == 0
     out = capsys.readouterr().out
     assert len(b3["appels"]()) == 2
-    assert out.count("livré absent (M8 : lot N.2c)") == 6 and out.count("SAUTÉ P3/M7/") == 6
+    assert out.count("livré absent (M8 : commande `m8`)") == 6 and out.count("SAUTÉ P3/M7/") == 6
     assert out.count("SAUTÉ P2/R0/") == 4
 
 
@@ -756,7 +756,7 @@ def test_commandes_refusees_en_phase_3(b3, capsys):
     assert juge(b3, "--modele", "gemini-4-neon-medium") == 64
     assert juge(b3, "--only", "P3/M7/usine-6-12") == 64
     assert lance(b3, "run", "--only", "P3/M8/usine-6-12/e1") == 64
-    assert "pas encore jouable (lot N.2c" in capsys.readouterr().out
+    assert "`run` ne joue que M7" in capsys.readouterr().out
     with cr.verrou(b3["rac"]) as seul:
         assert seul and juge(b3, "--only", R0) == 3
     assert b3["appels"]() == []

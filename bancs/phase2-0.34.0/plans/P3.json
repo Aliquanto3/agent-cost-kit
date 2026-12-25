@@ -139,7 +139,7 @@
    "essai": 1,
    "source": "P2/R0/usine-6-12/e1",
    "clone": "P3-M8-usine-6-12-e1",
-   "reserve": 3.0
+   "reserve": 4.0
   },
   {
    "id": "P3/M8/usine-6-12/e2",
@@ -148,7 +148,7 @@
    "essai": 2,
    "source": "P2/R0/usine-6-12/e2",
    "clone": "P3-M8-usine-6-12-e2",
-   "reserve": 3.0
+   "reserve": 4.0
   },
   {
    "id": "P3/M8/usine-6-12/e3",
@@ -157,7 +157,7 @@
    "essai": 3,
    "source": "P2/R0/usine-6-12/e3",
    "clone": "P3-M8-usine-6-12-e3",
-   "reserve": 3.0
+   "reserve": 4.0
   },
   {
    "id": "P3/M8/frugal-9-3/e1",
@@ -166,7 +166,7 @@
    "essai": 1,
    "source": "P2/R0/frugal-9-3/e1",
    "clone": "P3-M8-frugal-9-3-e1",
-   "reserve": 3.0
+   "reserve": 4.0
   },
   {
    "id": "P3/M8/frugal-9-3/e2",
@@ -175,7 +175,7 @@
    "essai": 2,
    "source": "P2/R0/frugal-9-3/e2",
    "clone": "P3-M8-frugal-9-3-e2",
-   "reserve": 3.0
+   "reserve": 4.0
   },
   {
    "id": "P3/M8/frugal-9-3/e3",
@@ -184,7 +184,7 @@
    "essai": 3,
    "source": "P2/R0/frugal-9-3/e3",
    "clone": "P3-M8-frugal-9-3-e3",
-   "reserve": 3.0
+   "reserve": 4.0
   }
  ],
  "contre_revues": [

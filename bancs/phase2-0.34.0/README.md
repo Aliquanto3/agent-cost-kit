@@ -16,7 +16,7 @@ Ce qui est joué (issue de la phase 1, `docs/banc-multi-harnais.md` sur la branc
 |---|---|
 | `banc_p2.py` | pilote (stdlib) : `verifier-poste`, `plan`, `prep`, `run`, `statut`, `antigravity`, `contre-revues`, `bilan` |
 | `contre_revue_agy.py` | contre-revues par `agy` (commande `contre-revues`) |
-| `banc_p3.py`, `plans/P3.json` | phase 3 : chaînes M7 (Neon développeur), juge DeepSeek, place de M8 (voir « Phase 3 ») |
+| `banc_p3.py`, `plans/P3.json` | phase 3 : chaînes M7 (Neon développeur), essais M8 (Neon relit, Opus corrige), juge DeepSeek (voir « Phase 3 ») |
 | `plans/P2.json` | plan figé : 12 chaînes dans l'ordre tiré, 6 livrés R1, ordre des 18 contre-revues. `banc_p2.py plan` le régénère à l'identique (`tests/test_banc_p2.py` le vérifie) |
 | `r1/*.patch`, `r1/r1.json` | livrés R1 de la 0.33.0 (`git diff --binary base..livré`) ; SHA, coût et oracles d'origine |
 
@@ -105,17 +105,19 @@ Les résultats et les écarts du jour vont dans `docs/banc-multi-harnais.md` (se
 
 ## Phase 3 : Neon développeur (M7) et second relecteur (M8)
 
-Protocole et règle de lecture : `docs/spec-banc-neon.md`. Mêmes commandes, avec `plans/P3.json` (graine 343, `plan --phase 3`). Racine à part : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3` ; celle de P2 n'est que lue. M8 n'est pas encore jouable (lot N.2c) : ses livrés sont listés et sautés.
+Protocole et règle de lecture : `docs/spec-banc-neon.md`. Mêmes commandes, avec `plans/P3.json` (graine 343, `plan --phase 3`). Racine à part : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3` ; celle de P2 n'est que lue. M8 a sa commande, `m8` : `run` ne le joue jamais.
 
 ```
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34.0/plans/P3.json
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py contre-revues bancs/phase2-0.34.0/plans/P3.json --only P2/R0/usine-6-12/e1,P2/R0/usine-6-12/e2,P2/R0/usine-6-12/e3,P2/R0/frugal-9-3/e1,P2/R0/frugal-9-3/e2,P2/R0/frugal-9-3/e3
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py run bancs/phase2-0.34.0/plans/P3.json --workers 2
+uv run --no-project python bancs/phase2-0.34.0/banc_p2.py m8 bancs/phase2-0.34.0/plans/P3.json
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py contre-revues bancs/phase2-0.34.0/plans/P3.json
 uv run --no-project python bancs/phase2-0.34.0/banc_p2.py bilan bancs/phase2-0.34.0/plans/P3.json
 ```
 
 - **M7** : `run` demande `lancer_role.py --harnais antigravity` (story N.1). Il s'arrête (code 3) si `lancer_role.py` ne l'a pas, si les agents du plugin installé ne sont plus ceux de R0 (0.40.1), si le quota Gemini est à 10 % de reste ou illisible, ou à 28 $ de chaînes. Ne pas mettre le plugin à jour avant la fin de la phase. Le flux de Neon est relu : un accès abouti hors de son clone est un incident de protocole, jamais rejoué seul. Un modèle Claude que R0 n'a pas utilisé est noté dans `ecarts`.
+- **M8** : `m8` joue les 6 essais un à un, après `prep` (options `--only`, `--rejouer`, `--delai`, `--sans-sync`, `--sans-oracles`, `--sans-quota`). Chaque essai clone le livré R0 (`clones-m8`, clone R0 jamais modifié), fait relire à Neon le diff sans les fichiers qui portent une revue, puis donne sa liste à Opus (`reviewer`), qui corrige et commite. Un essai réussi n'est pas rejoué ; un échec technique l'est une fois, en relançant la commande ; un incident `M8 : ` seulement avec `--rejouer`. Il s'arrête (code 3) aux mêmes garde-fous que M7, à 40 $ engagés (4 $ réservés par essai) ou après 3 échecs de suite. Une coupure compte la réserve. `cout_usd` ne porte que les deux appels ; `bilan` y ajoute celui de R0. Comme pendant `run`, ne rien modifier dans le worktree du kit.
 - **Juge** : DeepSeek high par Vibe, avec la consigne et les fiches des contre-revues de P2. Il ne demande ni `agy` ni M7 joué. Chaque livré est cloné sous un nom neutre (`J-<story>-<rang>`, correspondance dans `juge/correspondance.json`), puis le clone est supprimé. Résultat : `juge/J-…/out/jugement.json`. Un accès hors du clone, ou une session illisible, écarte le jugement : relancer la commande le rejoue une fois, ensuite `--rejouer`. Un livré dont le HEAD a changé est rejugé.
 - **Pendant `run`** : ne rien commiter, tirer ni modifier dans le worktree du kit qui lance le pilote (hors `bancs/resultats/`), ni dans la configuration de Vibe. Leur empreinte est comparée avant et après chaque chaîne : un changement donne « ÉCRITURE HORS CLONE » aux chaînes en vol, incident de protocole jamais rejoué seul.
 - **Plafond** : 40 $ (`plafonds` du plan), M7, M8 et juge compris. Une seule commande de la phase 3 à la fois par racine.
