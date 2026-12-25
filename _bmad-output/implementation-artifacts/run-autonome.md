@@ -50,3 +50,5 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 00:50 · 1.3 · dev · premier jugement valide (deepseek-v4-1-flash-1017, 0,1568 $, isolement faux, 625 s) ; 5 autres lancés · —
 - 2026-12-25 00:50 · 1.1 · dev · P2/R1/frugal-9-3/e1 faite (0,83 $), 2 restantes en cours ; pool 2,76 Go · —
 - 2026-12-25 00:51 · 1.2 · clôture · passe 3 finie, 1 Important corrigé ; CI de ce SHA à lire avant M7 · 8977513
+- 2026-12-25 01:00 · 1.1 · clôture · 18 contre-revues sur 18, 14,40 $ · —
+- 2026-12-25 01:00 · 1.4 · clôture · Q R0 7+3, M1 8+3, R1 12+6 ; M1 ne gagne pas · d384352
