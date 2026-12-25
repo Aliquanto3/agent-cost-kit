@@ -71,8 +71,8 @@ RESERVE_CONTRE_REVUES = 12.0  # 18 à 0,66 $ (essai réel du 2026-12-22)
 PLAFOND_CHAINES = PLAFOND_TOTAL - RESERVE_CONTRE_REVUES  # 42 $
 ALERTE_CHAINES = round(0.8 * PLAFOND_TOTAL - RESERVE_CONTRE_REVUES, 2)  # alerte à 80 % du total : 31,2 $
 SEUIL_QUOTA_PCT = 90
-# Spec 0.34.0 (« Calendrier ») : 3 Go. Le relèvement à 5 Go ne valait que pour la tour (écart 2 de la phase 1).
-SEUIL_POOL_GO = float(os.environ.get("BANC_P2_SEUIL_POOL_GO") or 3.0)
+# 5 Go, décision d'Anaël du 2026-12-25 (la spec 0.34.0, « Calendrier », disait 3 Go).
+SEUIL_POOL_GO = float(os.environ.get("BANC_P2_SEUIL_POOL_GO") or 5.0)
 SEUIL_DISQUE_GO = 25.0
 VERSION_KIT_MIN = (0, 40, 0)
 OUTILS = ("claude", "vibe", "uv", "gh", "git")
