@@ -88,3 +88,4 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 16:39 · 1.10 · incident · CI Linux de la PR 152 : coût des passes faux dans 3 tests simulés ; correctif à part (fix/p4-linux), le banc réel n'est pas touché à première vue · —
 - 2026-12-25 22:33 · P4 · dev · 6 M9 joués et jugés sans incident (9,28 $ + 0,89 $ de juge) ; part rejouée à 93 % et 97 % de R0 : pas de gain de coût ; juge des M9 passé avant M10 (PC sur batterie) · —
 - 2026-12-25 22:33 · run · décision · Anaël porte le seuil du pool à 5 Go pour ce soir (BANC_P2_SEUIL_POOL_GO=5, pool à 3,04 Go) ; M10 usine-6-12 e1 lancé · —
+- 2026-12-25 22:34 · run · décision · Anaël rend permanent le seuil du pool à 5 Go : défaut changé dans banc_p2.py (PR 154) ; variable d'environnement jusqu'à son intégration · —
