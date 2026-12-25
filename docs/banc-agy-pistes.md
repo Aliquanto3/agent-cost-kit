@@ -1,5 +1,5 @@
 ---
-title: "Résultats des pistes libres Antigravity (Piste 1 consigne relecteur, Piste 2 second avis léger)"
+title: "Résultats des pistes libres Antigravity (Pistes 1, 2 et 3 : consigne relecteur, second avis léger, effort Neon et Carbon)"
 status: review
 date: 2026-12-25
 branche: feat/banc-agy-pistes
@@ -7,18 +7,20 @@ branche: feat/banc-agy-pistes
 
 # Banc pistes libres Antigravity — Résultats (2026-12-24 / 2026-12-25)
 
-Travail isolé sur la branche `feat/banc-agy-pistes` (worktree `agent-cost-kit-wt-agy`, racine hors dépôt `_hors-depot/banc-agy-pistes`), strictement disjoint de la session Claude Code (`feat/banc-neon`). Protocole figé dans [spec-banc-agy-pistes.md](spec-banc-agy-pistes.md) ; journal complet des 63 essais retenus dans [journal.csv](../bancs/resultats/agy-pistes/journal.csv).
+Travail isolé sur la branche `feat/banc-agy-pistes` (worktree `agent-cost-kit-wt-agy`, racine hors dépôt `_hors-depot/banc-agy-pistes`), strictement disjoint de la session Claude Code (`feat/banc-neon`). Protocole figé dans [spec-banc-agy-pistes.md](spec-banc-agy-pistes.md) ; journal complet des **93 essais retenus** (91,14 \$ eq. API + 0,10 \$ veille) dans [journal.csv](../bancs/resultats/agy-pistes/journal.csv).
 
 ## Conditions de mesure
 
 - **Outils** : `agy 1.6.4`, `claude 2.1.357 (Claude Code)`, `uv`, Windows 11 (PC « Dumas » sur secteur).
 - **Exécution** : strictement séquentielle (1 revue à la fois), sans fuite de `bancs/verite-terrain.json` (`read_file` refusé sur les dépôts `agent-cost-kit*` et les dossiers de Claude Code), clones jetables sans remote à la tête du corpus [bancs/corpus.json](../bancs/corpus.json), specs tronquées à `spec_lignes` (aucune section `## Revue`).
 - **Quota Gemini** : partagé avec la session Claude Code → part de quota marquée **`non isolable`** sur tous les essais. Relevés `agy usage --json` :
-  - avant lancement (19 h 50) : 95,3 % hebdo / 98,0 % 5 h ;
-  - après lot 1 Piste 2 (21 h 33) : 92,1 % hebdo / 85,0 % 5 h ;
-  - avant Vague 2 (00 h 36, juste avant remise 5 h) : 92,1 % hebdo / 83,4 % 5 h ;
-  - fin Vague 2 (02 h 03) : **97,9 % hebdo / 99,4 % 5 h**.
-- **Incident matériel consigné** : entre 22 h 09 et 00 h 33, une mise en veille Windows a interrompu `frugal-9-3 | helium:medium | e3` (`réponse vide`, coût 0,102 \$ compté à part). Un bloqueur temporaire (`SetThreadExecutionState`) a été ajouté au script, puis cet essai unique a été rejoué avec succès (0,198 \$, 72,6 s). **0 autre erreur et 0 incident d'isolation ou d'écriture sur les 63 essais retenus.**
+  - avant lancement (24/12, 19 h 50) : 95,3 % hebdo / 98,0 % 5 h ;
+  - fin Piste 2 + Piste 1 (25/12, 02 h 03) : 97,9 % hebdo / 99,4 % 5 h ;
+  - début Piste 3 (25/12, 09 h 35) : 97,7 % hebdo / 98,3 % 5 h ;
+  - fin Lot A1 (`neon-medium` + `neon-high`, 11 h 10) : 91,1 % hebdo / 75,2 % 5 h ;
+  - fin Lot A2 (`neon-xhigh`, 13 h 13) : 84,4 % hebdo / 47,2 % 5 h ;
+  - fin Lot B (`carbon`, 14 h 59) : **69,8 % hebdo / 72,5 % 5 h**.
+- **Incident matériel consigné** : entre 22 h 09 et 00 h 33 (24/12), une mise en veille Windows a interrompu `frugal-9-3 | helium:medium | e3` (`réponse vide`, coût 0,102 \$ compté à part). Un bloqueur temporaire (`SetThreadExecutionState`) a été ajouté au script, puis cet essai unique a été rejoué avec succès (0,198 \$, 72,6 s). **0 autre erreur et 0 incident d'isolation ou d'écriture sur les 93 essais retenus.**
 - **Critères de notation** : critère strict 0.33.0 (ligne de constat dédiée ; lecture large indiquée à part quand elle diffère), fiche `f08` exclue, vérification sur le code de tout constat `medium+` hors fiches pour compter les **faux constats medium+**.
 
 ---
@@ -108,10 +110,47 @@ Ne rapporte un constat medium ou high que s'il est étayé par une preuve concr�
 
 ---
 
-## Suite prête à lancer (en attente des signaux de Claude Code)
+---
 
-1. **Piste 3 — Effort de Neon (`high`, `xhigh`) et Carbon (`medium`, `high`)** : sous-commande `effort-neon-carbon` déjà prête dans [bancs/banc_agy_pistes.py](../bancs/banc_agy_pistes.py) (sans rejouer ce qui existe dans `bancs/README.md`, `f08` exclue). En attente de confirmation de la fin des 18 contre-revues de Claude Code :
-   ```powershell
-   uv run --no-project python bancs/banc_agy_pistes.py effort-neon-carbon --concurrence
-   ```
-2. **Piste 4 — Référence tout-Antigravity (`R-AGY`)** : protocole prêt dans [docs/spec-banc-r-agy.md](spec-banc-r-agy.md), avec `second-avis = gemini-helium-medium` (issu de la Piste 2), stories `usine-6-12` et `frugal-9-3`, juge neutre DeepSeek `high` par Vibe. En attente de la fin de M7 et M8.
+## Piste 3 — Effet de l'effort de Neon (`medium`, `high`, `xhigh`) et Carbon (`medium`, `high`)
+
+30 nouvelles contre-revues séquentielles sous `agy 1.6.4` (consigne A actuelle, têtes publiques du corpus, `f08` exclue), sans rejouer `Neon Medium` sur `usine-6-11` (0/9) et `frugal-9-3` (6/6) ni `Carbon Medium` sur `usine-6-11` (2/3 essais sur `f02`+`f03`), repris du tableau de référence de [bancs/README.md](../bancs/README.md) pour la comparaison. Total dépensé : **70,80 \$** en équivalent API Gemini, **0 erreur, 0 incident, 0 faux constat medium+**.
+
+### Tableau récapitulatif (27 cas de fiches par modèle, `f08` exclue)
+
+| Cellule | `usine-6-11` (/9) | `usine-6-12` (/12) | `frugal-9-3` (/6) | **Total (/27)** | **Faux medium+** | **Coût moy.** | **Durée moy.** |
+|---|---|---|---|---:|---:|---:|---:|
+| **`neon-medium`** *(A)* | 0/9 *(ref README)* | **7/12** *(9/12 large)* | 6/6 *(ref README)* | **13/27** *(15/27 large)* | **0** | **~0,70–0,80 \$** *(0,79 \$ u612)* | ~272 s |
+| **`neon-high`** *(A)* | **3/9** *(6/9 large ; `f01` 0/3)* | **8/12** *(9/12 large)* | **6/6** | **17/27** *(21/27 large)* | **0** | **1,85 \$** (**×2,3**) | 517 s (8,6 min) |
+| **`neon-xhigh`** *(A)* | 2/9 *(4/9 large ; `f01` 0/3)* | **9/12** *(9/12 large)* | **6/6** | **17/27** *(19/27 large)* | **0** | **2,98 \$** (**×3,8**) | 809 s (13,5 min ; pic 27 min) |
+| **`carbon-medium`** *(A)* | 2/3 essais `f02`+`f03`, `f01` 0/3 *(ref README)* | **8/12** *(8/12 large)* | **6/6** *(confirme le 16/12)* | **~18/27** | **0** | **2,44 \$** *(3,02 \$ u612, 2,20 \$ f93)* | 647 s (10,8 min) |
+| **`carbon-high`** *(A)* | **3/9** *(6/9 large ; `f02`+`f03` 3/3, `f01` 0/3)* | *(non joué)* | *(non joué)* | — | **0** | **3,08 \$** | 803 s (13,4 min) |
+| **Repère Piste 1 : `neon-medium` + Consigne B** | **7/9** *(9/9 large ; `f01` 3/3 !)* | *(non joué)* | *(hors-échantillons 9/9)* | — | **0** | **0,67 \$** *(u611)* / **0,75 \$** *(moy.)* | **236 s** (3,9 min) |
+
+### Observations clés
+
+1. **La consigne écrase la montée en effort.** Sur `usine-6-11`, **aucun** effort supérieur (`neon-high` 1,92 \$, `neon-xhigh` 3,12 \$, `carbon-medium` ~2,02 \$, `carbon-high` 3,08 \$) ne détecte `f01` (**0/12** essais cumulés !), alors que **`neon-medium` + Consigne B** à **0,67 \$** trouve **`f01` 3/3, `f02` 3/3 et `f03` 3/3** (pour **3× à 4,7× moins cher** et **2,4× à 3,4× plus rapide**).
+2. **`neon-xhigh` est strictement dominé par `neon-high`.** Même total strict (**17/27**), moins bon en large (19/27 vs 21/27) et sur `usine-6-11` (2/9 vs 3/9, e1 aveugle), pour **+61 % de coût** (2,98 \$ vs 1,85 \$) et **+56 % de durée** (jusqu'à 27 min sur `frugal-9-3` e3).
+3. **`carbon-medium` vs `neon-high` sur stories à risque.** Détection comparable sur les fiches (17–18/27 strict), mais `carbon-medium` (2,20–3,02 \$) reste supérieur sur les défauts profonds hors fiches : `manifeste()` non vérifié sur `usine-6-11`, et surtout **fuite sécurité/confidentialité sur `usine-6-12` e3** (`url="/"` → `url.rstrip("/") == ""` → `Mistral(server_url="")` route silencieusement un appel `local` vers `https://api.mistral.ai/v1/chat/completions`, prouvé par exécution !). `carbon-high` (3,08 \$) améliore légèrement la régularité sur `usine-6-11` (3/3 vs 2/3) sans justifier +50 % de coût sur `carbon-medium`.
+
+### Conclusions séparées (Piste 3)
+
+- **Antigravity seul** :
+  - **Défaut `reviewer` : conserver `gemini-4-neon-medium`** (~0,75 \$) et **adopter la Consigne B** dès la clôture des chaînes de Claude Code.
+  - **Stories à risque** : **`gemini-4-carbon-medium`** reste le bon cran supérieur (ou `gemini-4-neon-high` à 1,85 \$ comme compromis intermédiaire). **Écarter `neon-xhigh` et `carbon-high`.**
+- **Cross-harnais** : les mêmes conclusions s'appliquent si Antigravity sert de relecteur dans une chaîne hybride (`M8` ou `M4`) : rester en **`neon-medium`** (+ Consigne B) ou **`carbon-medium`** sur stories à risque, jamais `neon-xhigh`.
+
+---
+
+## Synthèse globale — Grille recommandée pour Antigravity seul (`R-AGY`)
+
+| Rôle dans Antigravity seul | Réglage recommandé | Base mesurée (93 essais, 0 faux medium+) |
+|---|---|---|
+| **Orchestrateur** | Python (`story_chain.py`, 0 token LLM) | Élimine les ~0,53–0,70 \$/story d'orchestrateur LLM |
+| **`second-avis`** | **`gemini-helium-medium`** | **10/27** fiches, 0 faux medium+, **0,19 \$/avis** (~73 s) — réactive le rôle |
+| **`reviewer` standard** | **`gemini-4-neon-medium`** + **Consigne B** *(après M7/M8)* | **0,67–0,75 \$/revue**, brise l'aveuglement `usine-6-11` (`0/9 → 7/9 strict / 9/9 large`), 0 faux medium+ |
+| **`reviewer` à risque** | **`gemini-4-carbon-medium`** *(ou `neon-high`)* | Meilleure profondeur hors fiches (`manifeste()`, fuite `url="/"` → cloud) ; `xhigh` et `carbon-high` écartés |
+
+## Suite prête à lancer (en attente de la fin de M7 et M8 de Claude Code)
+
+- **Piste 4 — Référence tout-Antigravity (`R-AGY`)** : protocole prêt dans [docs/spec-banc-r-agy.md](spec-banc-r-agy.md), avec `second-avis = gemini-helium-medium` et `reviewer = gemini-4-neon-medium`, stories `usine-6-12` et `frugal-9-3`, juge neutre DeepSeek `high` par Vibe. En attente du feu vert après la fin de **M7 et M8**.
