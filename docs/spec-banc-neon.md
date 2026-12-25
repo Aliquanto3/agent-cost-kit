@@ -162,6 +162,21 @@ Branche à jour de `feat/banc-p3`. Passe coupée par un redémarrage du poste (c
 - Reporté, à regarder au premier essai M8 réel avant de lancer les autres : Neon ouvre bien `diff.patch` et la spec hors du clone, coût non nul des deux appels, `notes` vide ou expliquée.
 - Complexité : aucun constat.
 
+### Passe 2 (2026-12-25, SHA revu f38a228, CI verte)
+
+Limitée aux correctifs de la passe 1 (`ac9afcc..f38a228`). Pas de rebase : `feat/banc-p3` n'a qu'un commit de journal en plus (1e33f8f). Aucun constat Important, code du banc inchangé.
+
+- Vérifié sans constat, clone aveugle, par des essais jetables sous Windows avec le vrai `lancer_role.py` et de faux `agy` et `claude` :
+  - pilote coupé pendant Neon sans remise du `.git` : l'essai est compté 4,2 $, puis rejoué sur un clone neuf de R0 ; le commit d'Opus a bien le HEAD de R0 pour parent ;
+  - fichier de `.git` tenu ouvert à la remise : 5 tentatives (10 s), incident, Opus non appelé, livré refusé au juge, rejeu correct ;
+  - fichier tenu ouvert à la mise de côté : incident avant tout appel, coût nul, rejeu correct.
+- Vérifié sans constat, à la lecture : le clone R0 n'est jamais écrit et le clone M8 jamais repris d'un essai à l'autre. Si l'histoire rendue n'était pas celle de R0, le contrôle « HEAD de R0 non ancêtre » écarterait l'essai.
+- Vérifié sans constat, ce que Neon peut lire : ni journal Git, ni objet hors de l'histoire aveugle. `git-complet` et les sorties d'un essai rejoué sont dans les refus de lecture, et le contrôle après coup couvre toute la racine.
+- Vérifié sans constat, coûts : 4,2 $ réservés, plus le coût de l'essai remplacé, avant chaque rejeu. `cout_rejeux` est la dernière colonne de `bilan-p3.csv` ; `bilan.csv` de P2 ne change pas et aucun script ne lit ces fichiers.
+- Nit, low, relecture : la mise de côté du `.git` n'a pas de nouvelle tentative, contrairement à sa remise. Un verrou passager (antivirus) consomme le seul rejeu automatique, sans coût ; ensuite, `--rejouer`. Non corrigé.
+- Nit, low, orchestrateur : job Windows de la CI à 27 min 50 pour un délai de 30. Corrigé : 40 min.
+- Complexité : aucun constat.
+
 ## Revue N.2a et N.2b
 
 ### Passe 1 (2026-12-24, SHA revu 5b920b3, CI absente)
