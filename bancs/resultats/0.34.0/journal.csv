@@ -117,3 +117,6 @@ date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifes
 2026-12-25 20:36:15,4,M9,juge,vibe,frugal-9-3,3,0,,0.1703,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/juge/J-frugal-9-3-09/out/jugement.json
 2026-12-25 20:46:00,4,M9,juge,vibe,frugal-9-3,2,0,,0.1670,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/juge/J-frugal-9-3-10/out/jugement.json
 2026-12-25 20:55:47,4,M9,juge,vibe,usine-6-12,1,0,,0.1287,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/juge/J-usine-6-12-11/out/jugement.json
+2026-12-25 22:55:18,4,M10,orchestrateur,claude,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e1/orchestrateur/appel.json
+2026-12-25 22:55:18,4,M10,dev-story,antigravity,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e1/dev/appel.json
+2026-12-25 23:02:05,4,M10,essai,-,usine-6-12,1,0,,3.1120,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e1/mesure-appels/par-story.csv
