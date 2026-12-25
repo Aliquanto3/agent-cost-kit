@@ -55,3 +55,8 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 01:40 · 1.3 · clôture · 6 jugements R0, 1,03 $, sans incident ; premier compte Q(R0) = 6 (usine-6-12) + 4 (frugal-9-3), avant ajout des reports de ## Revue ; seuil de 3 atteint, M8 autorisé · 71bc69f
 - 2026-12-25 01:40 · 1.5 · dev · 6 chaînes M7 lancées, 2 à la fois (_hors-depot/run-neon/m7.log), pool 2,89 Go, Gemini 91 % (5 h) · 71bc69f
 - 2026-12-25 01:40 · 1.6 · dev · lancé (dev-story Sonnet, agent-cost-kit-wt-m8, feat/banc-m8) · 71bc69f
+- 2026-12-25 09:08 · 1.6 · dev · fini, 77 tests ciblés verts, PR 151 · ac9afcc
+- 2026-12-25 09:08 · 1.6 · second-avis · 2 high, 2 medium, 3 low · ac9afcc
+- 2026-12-25 09:08 · 1.6 · CI · verte sur ac9afcc ; reviewer Opus lancé (passe 1) · ac9afcc
+- 2026-12-25 09:08 · run · blocked · PC en veille moderne malgré la demande de rester éveillé : dernier signe d'activité 02:02, réveil au bouton 09:06 ; environ 7 h perdues, M7 usine-6-12 e1 et e3 reprises en vol, durées de ces deux essais inutilisables ; pool 3,04 Go · —
+- 2026-12-25 09:08 · run · décision · seuil du pool à 5 Go accordé « pour cette nuit » : prolongation demandée à Anaël · —
