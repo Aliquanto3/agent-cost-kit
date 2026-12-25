@@ -78,3 +78,9 @@ date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifes
 2026-12-25 01:15:52,3,R0,juge,vibe,frugal-9-3,1,0,,0.1935,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-frugal-9-3-06/out/jugement.json
 2026-12-25 01:28:05,3,R0,juge,vibe,frugal-9-3,3,0,,0.2151,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-frugal-9-3-11/out/jugement.json
 2026-12-25 01:39:24,3,R0,juge,vibe,frugal-9-3,2,0,,0.1677,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-frugal-9-3-17/out/jugement.json
+2026-12-25 09:13:29,3,M7,orchestrateur,claude,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M7__usine-6-12__e3/orchestrateur/appel.json
+2026-12-25 09:13:29,3,M7,dev-story,antigravity,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M7__usine-6-12__e3/dev/appel.json
+2026-12-25 09:20:08,3,M7,essai,-,usine-6-12,3,0,,5.4132,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M7__usine-6-12__e3/mesure-appels/par-story.csv
+2026-12-25 09:22:39,3,M7,orchestrateur,claude,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M7__usine-6-12__e1/orchestrateur/appel.json
+2026-12-25 09:22:39,3,M7,dev-story,antigravity,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M7__usine-6-12__e1/dev/appel.json
+2026-12-25 09:28:25,3,M7,essai,-,usine-6-12,1,0,,4.3385,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M7__usine-6-12__e1/mesure-appels/par-story.csv
