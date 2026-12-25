@@ -509,6 +509,25 @@ def test_sessions_supplementaires_par_balayage(env, monkeypatch):
     assert code == 0 and ids[1:] == [sid_fixe] and "ancienne" not in ids
 
 
+def test_session_d_un_appel_precedent_tout_juste_fini_non_listee(env, monkeypatch):
+    """Passes enchaînées : la transcription de la passe précédente a moins d'une seconde au lancement (ici datée
+    dans le futur, pour ne pas dépendre de la vitesse du poste). Intacte, elle n'est pas à cet appel."""
+    racine = lr.racine_claude(env["wt"])
+    (racine / "avec-agents" / "subagents").mkdir(parents=True)
+    (racine / "avec-agents" / "subagents" / "agent-a.jsonl").write_text("{}\n", encoding="utf-8")
+    (racine / "precedente.jsonl").write_text("{}\n", encoding="utf-8")
+    (racine / "reprise.jsonl").write_text("{}\n", encoding="utf-8")
+    bientot = time.time() + 30
+    for nom in ("precedente.jsonl", "reprise.jsonl", "avec-agents"):
+        os.utime(racine / nom, (bientot, bientot))
+    monkeypatch.setenv("FAUX_ACTIONS", "rapport,commit")
+    monkeypatch.setenv("FAUX_RACINE_SESSION", str(racine))
+    monkeypatch.setenv("FAUX_SESSION_EN_PLUS", "reprise")  # réécrite pendant l'appel : elle reste listée
+    code, appel = lancer(env)
+    assert code == 0
+    assert [s["id"] for s in appel["sessions"]][1:] == ["reprise"]
+
+
 def session_vibe(ident, cwd=None, meta=None, **liens):
     """Dossier de session Vibe ; `meta` : contenu brut de meta.json à la place du JSON construit."""
     dossier = lr.racine_vibe() / ident
