@@ -36,7 +36,7 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 
 ## Brief
 
-- **Intention courante** : pause pour redémarrage ; à la reprise, voir la dernière ligne « décision » du journal, puis M7 (4 essais), revue de M8, jugement M7, M8.
+- **Intention courante** : V2 reprise après redémarrage, M7 en vol et revue de M8 ; ne rien écrire dans wt-p3 tant que run tourne.
 - **Commandes** : B=bancs/phase2-0.34.0 ; `uv run --no-project python $B/banc_p2.py contre-revues|run $B/plans/P2.json|P3.json`, `PYTHONIOENCODING=utf-8`.
 - **Pièges** : `agy` sans permission rend code 0 et une réponse vide ; `python` nu bloque.
 
@@ -63,3 +63,6 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 09:10 · run · décision · Anaël veut redémarrer le PC pour libérer la mémoire : pause propre. Les 2 chaînes M7 en vol finissent, les 4 autres ne partent pas (45 dossiers vides `_hors-depot/_pause-run-p3-*` déclenchent la garde « commande trop longue », code 3). À LA REPRISE : supprimer ces dossiers vides, pool relevé, seuil normal de 3 Go, relancer la même commande `run` (elle reprend les 4 essais restants) · —
 - 2026-12-25 09:13 · 1.6 · review · passe 1 en pause, 4 constats corrigés, reste : tests à ajouter et suites entières, essai à blanc sur R0 réels, spec et README, CI (liste dans le message du commit) ; ne pas lancer m8 avant · 2f77c5f
 - 2026-12-25 09:28 · 1.5 · dev · e1 4,34 $ et e3 5,41 $ (usine-6-12) finis sans incident ; coupés par 7 h de veille, coût peut-être gonflé par le cache expiré, à vérifier ; 4 essais restants. Dossiers _pause-run-p3-* supprimés. Aucun processus du banc actif, pool 3,07 Go : prêt pour le redémarrage. Reprise : pool relevé, seuil normal 3 Go, même commande run · 1e33f8f
+- 2026-12-25 09:35 · run · décision · PC redémarré à 09:33, pool 0,65 Go, seuil normal de 3 Go rétabli ; Gemini 98 % (5 h), Claude 2 % de la semaine · —
+- 2026-12-25 09:35 · 1.5 · dev · 4 essais M7 restants lancés, 2 à la fois (m7-suite.log) · —
+- 2026-12-25 09:35 · 1.6 · review · passe 1 reprise · 2f77c5f
