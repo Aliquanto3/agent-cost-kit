@@ -68,3 +68,4 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 09:35 · 1.6 · review · passe 1 reprise · 2f77c5f
 - 2026-12-25 09:39 · run · décision · veille : à la demande d'Anaël, `_hors-depot/run-neon/eveil.py` garde le PC et l'écran éveillés (36 h au plus, arrêt par `eveil.stop`), et la veille sur secteur est à « Jamais ». À LA FIN DU RUN : créer eveil.stop, puis `powercfg /change standby-timeout-ac 10` · —
 - 2026-12-25 09:39 · run · décision · banc Helium demandé pour après P3 ; fiche `docs/spec-banc-helium.md` (feat/banc-neon), devis provisoire 21 à 30 $, à recalculer puis à faire valider · —
+- 2026-12-25 10:17 · 1.6 · review · passe 1 finie, 2 high et 2 medium corrigés, CI verte ; passe 2 lancée sur les seuls correctifs · f38a228
