@@ -90,3 +90,15 @@ date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifes
 2026-12-25 13:56:07,3,M8,second-avis,antigravity,frugal-9-3,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e1/neon/appel.json
 2026-12-25 14:07:10,3,M8,reviewer,claude,frugal-9-3,1,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e1/opus/appel.json
 2026-12-25 14:18:32,3,M8,essai,-,frugal-9-3,1,1,,2.0773,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e1/mesure-appels/par-story.csv
+2026-12-25 14:24:18,3,M8,second-avis,antigravity,frugal-9-3,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e2/neon/appel.json
+2026-12-25 14:33:14,3,M8,reviewer,claude,frugal-9-3,2,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e2/opus/appel.json
+2026-12-25 14:44:35,3,M8,essai,-,frugal-9-3,2,1,,1.7054,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e2/mesure-appels/par-story.csv
+2026-12-25 14:49:17,3,M8,second-avis,antigravity,frugal-9-3,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e3/neon/appel.json
+2026-12-25 15:08:51,3,M8,reviewer,claude,frugal-9-3,3,1,rapport_vide,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e3/opus/appel.json
+2026-12-25 15:21:46,3,M8,essai,-,frugal-9-3,3,1,,1.8795,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/out/P3__M8__frugal-9-3__e3/mesure-appels/par-story.csv
+2026-12-25 15:27:22,3,M8,juge,vibe,usine-6-12,1,0,,0.1498,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-usine-6-12-02/out/jugement.json
+2026-12-25 15:41:06,3,M8,juge,vibe,usine-6-12,3,0,,0.1985,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-usine-6-12-07/out/jugement.json
+2026-12-25 15:48:37,3,M8,juge,vibe,frugal-9-3,3,0,,0.1863,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-frugal-9-3-10/out/jugement.json
+2026-12-25 15:59:43,3,M8,juge,vibe,frugal-9-3,1,0,,0.1468,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-frugal-9-3-13/out/jugement.json
+2026-12-25 16:10:59,3,M8,juge,vibe,usine-6-12,2,0,,0.1574,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-usine-6-12-16/out/jugement.json
+2026-12-25 16:23:00,3,M8,juge,vibe,frugal-9-3,2,0,,0.1647,~/Documents/GitHub/_hors-depot/banc-0.34.0-p3/juge/J-frugal-9-3-18/out/jugement.json
