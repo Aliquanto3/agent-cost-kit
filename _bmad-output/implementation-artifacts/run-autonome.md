@@ -83,3 +83,4 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 15:03 · 1.10 · note · Antigravity, piste 3 finie (feat/banc-agy-pistes 046b224, non poussée) ; son R-AGY attend la fin de P3 ET de Helium, quota Gemini partagé · —
 - 2026-12-25 16:16 · 1.8 · clôture · 6 M8 joués, 10,87 $, aucun incident ; jugements en cours · —
 - 2026-12-25 16:16 · 1.10 · clôture · pilote P4 : second avis, 2 passes de revue (2 Important corrigés, puis 0), PR 152 brouillon ; prep puis M9 usine-6-12/e1 seul (p4-prep.log, m9-premier.log) · 791dcef
+- 2026-12-25 16:25 · 1.9 · clôture · P3 dépouillée en aveugle : M7 perd sur le coût, M8 au seuil mais non confirmé par le code ; 41,12 $ sur 50 ; PR de résultats en brouillon · 1c91c98
