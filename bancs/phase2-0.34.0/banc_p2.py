@@ -8,7 +8,7 @@ remote, `main` locale à la base, journal des SHA (`.git/banc-shas.txt`), oracle
 
 Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>`) :
   verifier-poste                  outils, plugin, modèles Vibe, disque, pool non paginé ; liste ce qui manque
-  plan [--phase 3] [--sortie <fichier>]
+  plan [--phase 3|4] [--sortie <fichier>]
                                   régénère plans/P2.json (déterministe, graine 342) ou P3.json (graine 343)
   prep [plans/P2.json] [--sans-sync]
                                   clone les dépôts publics depuis GitHub, vérifie les SHA, prépare les
@@ -26,6 +26,7 @@ Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>
 Racine de travail : `BANC_P2_RACINE`, défaut `../_hors-depot/banc-0.34.0-p2` relatif au dépôt.
 Journal : `BANC_JOURNAL`, défaut `bancs/resultats/0.34.0/journal.csv` (chemins personnels masqués en `~`).
 Avec un plan de la phase 3 (`plans/P3.json`), prep, run, statut, contre-revues et bilan passent par banc_p3.py.
+De même avec `plans/P4.json` (phase 4, commande `m9` au lieu de `m8`).
 Bibliothèque standard seulement, Python 3.10.
 """
 
@@ -83,7 +84,7 @@ BASH_MS = "4200000"  # 70 min : le dev-story Vibe de M1 dépasse la limite de 10
 SCHEMA_PRET = "banc-pret"
 VERROU = threading.Lock()
 # Incidents de protocole (disqualifiants de la règle de décision) : jamais rejoués sans --rejouer.
-PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "M7 : ", "M8 : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
+PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "M7 : ", "M8 : ", "M9 : ", "M10 : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
 REJEUX_AUTO = 1  # spec : un essai coupé (quota, harnais) est rejoué une fois
 
 
@@ -270,6 +271,13 @@ def module_p3():
     module_agy()
     import banc_p3
     return banc_p3
+
+
+def module_p4():
+    """banc_p4 (configurations M9 et M10)."""
+    module_p3()
+    import banc_p4
+    return banc_p4
 
 
 def phase_plan(chemin) -> int:
@@ -494,8 +502,8 @@ def consigne_chaine(e: dict, plan: dict, rac: Path) -> str:
     clone = chemin_posix(rac / "clones" / e["clone"])
     spec = chemin_posix(rac / "specs" / f"{e['story']}.md")
     rapport = chemin_posix(rac / "out" / e["id"].replace("/", "__") / "orchestrateur" / "rapport.md")
-    if e["config"] in ("M1", "M7"):
-        m7 = e["config"] == "M7"
+    if e["config"] in ("M1", "M7", "M10"):
+        m7 = e["config"] != "M1"  # M7 et M10 : dev par Antigravity
         cmd = ligne_commande(module_p3().commande_dev(e, plan, rac) if m7 else commande_dev_vibe(e, plan, rac))
         etape1 = (
             f"1. Développement par {'Antigravity' if m7 else 'Vibe'} (pas de sous-agent Claude pour cette étape) : lance exactement, avec l'outil "
@@ -673,12 +681,12 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
     res = {"id": eid, "config": cfg, "story": sid, "essai": k, "incidents": [], "notes": [], "debut": maintenant()}
     ancien = archive_rejeu(e, out, res, report)
     out.mkdir(parents=True, exist_ok=True)
-    if phase == 3:  # rien d'engagé encore, mais le report du rejeu archivé ne doit pas se perdre
+    if phase >= 3:  # rien d'engagé encore, mais le report du rejeu archivé ne doit pas se perdre
         module_p3().note_lancement(out, res, 0.0)
     if ancien:  # après la trace : la suppression est longue, le coût archivé manquerait au cumul
         rmtree_force(clone)
     if not clone_pret(clone):
-        if phase == 3:
+        if phase >= 3:
             ok, msg = module_p3().cree_clone_chaine(e, plan, rac, sync=not sans_oracles)
         else:
             ok, msg = cree_clone(rac, s["depot"], s["base"], clone, sync=not sans_oracles)
@@ -693,14 +701,14 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
     (prompts / (eid.replace("/", "__") + ".txt")).write_text(consigne_chaine(e, plan, rac), encoding="utf-8")
     if cfg == "M1":
         (prompts / (eid.replace("/", "__") + "__dev.txt")).write_text(consigne_dev(e, plan, rac), encoding="utf-8")
-    elif cfg == "M7":
+    elif cfg in ("M7", "M10"):
         (prompts / (eid.replace("/", "__") + "__dev.txt")).write_text(module_p3().consigne_dev(e, plan, rac),
                                                                       encoding="utf-8")
     emp_avant = empreinte(rac)
 
     # 1. orchestrateur Opus par lancer_role.py ; BASH_MAX_TIMEOUT_MS pour l'appel Vibe de M1 (plus de 10 min)
     env = {"BASH_DEFAULT_TIMEOUT_MS": "600000", "BASH_MAX_TIMEOUT_MS": BASH_MS}
-    if phase == 3:
+    if phase >= 3:
         env.update(module_p3().env_chaine())
         module_p3().note_lancement(out, res, None)
     rc, _, err = run_cmd(commande_orchestrateur(e, plan, rac), cwd=KIT, env=env,
@@ -783,7 +791,7 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
     res["cout_usd"] = cout_appels(out)
     if res["cout_usd"] is None:  # compté au max_price de la chaîne dans le cumul (cout_compte)
         res["incidents"].append("coût non mesuré (mesurer_couts --appels en échec)")
-    if phase == 3:
+    if phase >= 3:
         module_p3().controle_chaine(e, plan, rac, res)
     journal_append(cfg, "essai", "-", sid, k, code, "; ".join(res["incidents"])[:300], res["cout_usd"],
                    str(out / "mesure-appels" / "par-story.csv"), phase)
@@ -827,7 +835,8 @@ def cout_compte(e: dict, r: dict) -> float:
     if not r:
         return 0.0
     c = r.get("cout_usd")
-    return float(c) if c is not None else reserve_essai(e)
+    # M9 : passes d'Opus déjà lancées, au plus cher, quand la mesure manque (la réserve n'en compte qu'une)
+    return float(c) if c is not None else float(r.get("cout_reserve_usd") or reserve_essai(e))
 
 
 def cout_cumule(rac: Path, plan: dict) -> float:
@@ -861,7 +870,7 @@ def garde_fou(rac: Path, plan: dict, reserve: float = 0.0, sans_quota: bool = Fa
     pool = pool_non_pagine_go()
     if pool is not None and pool >= SEUIL_POOL_GO:
         return f"pool non paginé à {pool:.2f} Go (seuil {SEUIL_POOL_GO:g} Go)"
-    if plan.get("phase") == 3:
+    if plan.get("phase", 2) >= 3:
         return module_p3().garde_chaine(rac, plan, reserve)
     return None
 
@@ -877,7 +886,10 @@ def essai_en_echec(e: dict, rac: Path, ex: BaseException, report: dict | None = 
         r["rejeux_precedents"] = round((ancien.get("rejeux_precedents") or 0) + cout_compte(e, ancien), 4)
         r["rejeux"] = (ancien.get("rejeux") or 0) + 1
         r["incidents_precedents"] = (ancien.get("incidents_precedents") or []) + (ancien.get("incidents") or [])
-    elif report:  # exception après l'archivage du rejeu : report du résultat archivé
+    lance = lit_json(out / "lance.json")
+    if not ancien and lance.get("cout_reserve_usd"):
+        r["cout_reserve_usd"] = lance["cout_reserve_usd"]
+    if not ancien and report:  # exception après l'archivage du rejeu : report du résultat archivé
         r.update(report)
     ecrit_json(out / "resultat.json", r)
     return r
@@ -1084,7 +1096,7 @@ def _main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else ""
     pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
-    if cmd in ("prep", "run", "m8", "statut", "antigravity", "contre-revues", "bilan") and phase_plan(pos) == 3:
+    if cmd in ("prep", "run", "m8", "m9", "statut", "antigravity", "contre-revues", "bilan") and phase_plan(pos) >= 3:
         return module_p3().commande(cmd, pos, a)
     if cmd == "verifier-poste":
         manque = verifier_poste(racine())
@@ -1098,11 +1110,12 @@ def _main(argv=None) -> int:
         return 0
     if cmd == "plan":
         phase = _entier(a, "--phase", 2)
-        if phase not in (2, 3):
-            raise UsageInvalide(f"--phase : 2 ou 3 attendu, pas {phase}")
-        sortie = Path(_option(a, "--sortie", PLAN_DEFAUT if phase == 2 else module_p3().PLAN_DEFAUT))
+        if phase not in (2, 3, 4):
+            raise UsageInvalide(f"--phase : 2, 3 ou 4 attendu, pas {phase}")
+        mod = None if phase == 2 else module_p3() if phase == 3 else module_p4()
+        sortie = Path(_option(a, "--sortie", PLAN_DEFAUT if mod is None else mod.PLAN_DEFAUT))
         sortie.parent.mkdir(parents=True, exist_ok=True)
-        contenu = generer_plan() if phase == 2 else module_p3().generer_plan()
+        contenu = generer_plan() if mod is None else mod.generer_plan()
         sortie.write_text(json.dumps(contenu, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print("plan :", masquer(sortie))
         return 0
