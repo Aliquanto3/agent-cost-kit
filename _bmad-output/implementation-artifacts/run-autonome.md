@@ -36,7 +36,7 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 
 ## Brief
 
-- **Intention courante** : V2, chaînes M7 en vol et code de M8 ; ne rien écrire dans wt-p3 tant que run tourne.
+- **Intention courante** : pause pour redémarrage ; à la reprise, voir la dernière ligne « décision » du journal, puis M7 (4 essais), revue de M8, jugement M7, M8.
 - **Commandes** : B=bancs/phase2-0.34.0 ; `uv run --no-project python $B/banc_p2.py contre-revues|run $B/plans/P2.json|P3.json`, `PYTHONIOENCODING=utf-8`.
 - **Pièges** : `agy` sans permission rend code 0 et une réponse vide ; `python` nu bloque.
 
@@ -60,3 +60,4 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 09:08 · 1.6 · CI · verte sur ac9afcc ; reviewer Opus lancé (passe 1) · ac9afcc
 - 2026-12-25 09:08 · run · blocked · PC en veille moderne malgré la demande de rester éveillé : dernier signe d'activité 02:02, réveil au bouton 09:06 ; environ 7 h perdues, M7 usine-6-12 e1 et e3 reprises en vol, durées de ces deux essais inutilisables ; pool 3,04 Go · —
 - 2026-12-25 09:08 · run · décision · seuil du pool à 5 Go accordé « pour cette nuit » : prolongation demandée à Anaël · —
+- 2026-12-25 09:10 · run · décision · Anaël veut redémarrer le PC pour libérer la mémoire : pause propre. Les 2 chaînes M7 en vol finissent, les 4 autres ne partent pas (45 dossiers vides `_hors-depot/_pause-run-p3-*` déclenchent la garde « commande trop longue », code 3). À LA REPRISE : supprimer ces dossiers vides, pool relevé, seuil normal de 3 Go, relancer la même commande `run` (elle reprend les 4 essais restants) · —
