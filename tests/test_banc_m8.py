@@ -224,7 +224,6 @@ def test_lecture_de_la_verite_terrain_incident_de_protocole(m8):
     assert joue(m8) == 1
     r = res(m8)
     assert r["incidents"] == ["M8 : accès interdit de Neon : view_file verite-terrain"] and m8["claude"]() == []
-    assert f"Neon a cité dans un outil un fichier qui lui était caché : {spec}" in r["notes"]
     assert bp.a_jouer(m8["rac"], {"id": M8}) is False
 
 
@@ -254,11 +253,11 @@ def test_quota_gemini_et_agents_arretent_avant_tout_appel(m8, capsys):
     assert m8["agy"]() == [] and m8["claude"]() == [] and not m8["out"].exists()
 
 
-def test_plafond_de_p3_reserve_4_dollars(m8, capsys):
-    pose_cout(m8, "P3/M7/frugal-9-3/e1", 36.01)
+def test_plafond_de_p3_reserve_4_20_dollars(m8, capsys):
+    pose_cout(m8, "P3/M7/frugal-9-3/e1", 35.81)
     assert joue(m8) == 3
     assert "ARRÊT : plafond : 40.01 $ avec cet essai M8" in capsys.readouterr().out and m8["agy"]() == []
-    pose_cout(m8, "P3/M7/frugal-9-3/e1", 36.0)
+    pose_cout(m8, "P3/M7/frugal-9-3/e1", 35.8)
     assert joue(m8) == 0  # 28 $ de chaînes dépassés : M8 reste jouable
 
 
@@ -276,10 +275,10 @@ def test_pilote_coupe_pendant_opus_compte_la_reserve_puis_rejoue(m8, monkeypatch
             joue(m8)
     prepare(m8)
     assert res(m8)["incidents"] == ["essai interrompu (pilote coupé)"]
-    assert p3.engage(m8["rac"], m8["plan"]) == 4.0
+    assert p3.engage(m8["rac"], m8["plan"]) == 4.2
     assert joue(m8) == 0
     r = res(m8)
-    assert r["rejeux_precedents"] == 4.0 and p3.engage(m8["rac"], m8["plan"]) == pytest.approx(4.0 + r["cout_usd"])
+    assert r["rejeux_precedents"] == 4.2 and p3.engage(m8["rac"], m8["plan"]) == pytest.approx(4.2 + r["cout_usd"])
 
 
 def test_m8_seulement_par_sa_commande(m8, capsys):
