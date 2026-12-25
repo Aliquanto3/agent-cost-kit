@@ -168,6 +168,12 @@ def test_plan_p4_contenu():
     assert plan["plafonds"]["total"] == 30.0 and "neon" not in plan
 
 
+def test_points_du_dev_de_chaque_essai_r0():
+    assert set(p4.POINTS_DEV) == {(m["story"], m["essai"]) for m in p4.generer_plan()["m9"]}
+    for texte in p4.POINTS_DEV.values():  # rien qui dise d'où vient l'avis
+        assert texte and not any(x in texte.lower() for x in ("second avis", "haiku", "c:/", "p2-r0"))
+
+
 def test_helium_accepte_et_tarife():
     import sys
     sys.path.insert(0, str(bp.KIT / "scripts"))
@@ -200,6 +206,7 @@ def test_essai_m9_repart_du_dev_de_r0_sans_rien_de_la_suite(m9):
         assert f"read_file({d.as_posix()[len(d.drive):]})" in refus
     assert c["consigne"].startswith("Revue de la story usine-6-12 dans le clone ")
     assert "CONSTAT-X" in c["consigne"] and "Important : N" in c["consigne"]
+    assert f"commit du dev {m9['dev']}" in c["consigne"] and "`MISTRAL_SA_TOKEN_PATH` non testé" in c["consigne"]
     assert not any(x in c["consigne"] for x in ("Helium", "Haiku", "antigravity", "gemini", m9["tete"]))
     argv = c["argv"]
     assert argv[argv.index("--model") + 1] == "opus" and argv[argv.index("--max-budget-usd") + 1] == "3.0"
@@ -241,6 +248,8 @@ def test_regle_des_passes(m9, passes, attendues):
 @pytest.mark.parametrize("rapport, attendu", [
     ("x\nImportant : 0\n", 0), ("**Important** : 2\n", 2), ("Important : 1\ntexte\nImportant : 0", 0),
     ("aucun Important : 3 ici", None), ("", None),
+    ("```\nImportant : 1\n```\n", 1), ("Important : 2\nVerdict : rien à corriger", None),  # pas en dernière ligne
+    ("Important : 2 corrigés, 1 reporté", None),
 ])
 def test_ligne_important(rapport, attendu):
     assert p4.important(rapport) == attendu
@@ -312,8 +321,10 @@ def test_passe_non_mesuree_comptee_au_plus_cher(m9):
     finally:
         bp.MESURER = mesurer
     r = res(m9)
-    assert r["cout_usd"] is None and r["cout_reserve_usd"] == 6.6 and r["couts"]["opus"][0] is None
-    assert p3.engage(m9["rac"], m9["plan"]) == 6.6
+    assert r["cout_usd"] is None and r["couts"]["opus"][0] is None
+    attendu = 0.24 + 3.0 + r["couts"]["opus"][1]  # Helium et passe 2 mesurés, passe 1 à son plafond
+    assert r["cout_reserve_usd"] == pytest.approx(attendu, abs=1e-3)
+    assert p3.engage(m9["rac"], m9["plan"]) == r["cout_reserve_usd"]
 
 
 def test_pilote_coupe_pendant_la_passe_2_compte_les_passes_lancees(m9, monkeypatch):
@@ -333,7 +344,28 @@ def test_pilote_coupe_pendant_la_passe_2_compte_les_passes_lancees(m9, monkeypat
             joue(m9)
     prepare(m9)
     assert res(m9)["incidents"] == ["essai interrompu (pilote coupé)"]
-    assert p3.engage(m9["rac"], m9["plan"]) == 6.6
+    opus_1 = bp.cout_appels(m9["out"] / "opus-1")
+    assert opus_1 > 0 and p3.engage(m9["rac"], m9["plan"]) == pytest.approx(0.24 + opus_1 + 3.0, abs=1e-3)
+
+
+def test_spec_du_dev_sous_un_autre_nom_cachee_a_helium_et_donnee_a_opus(m9):
+    """`usine-6-12` e1 de R0 : sans cela, Opus croirait le clone sans spec et en créerait une seconde."""
+    spec = Path(m9["plan"]["stories"][USINE]["spec"]).with_name("spec-du-dev.md").as_posix()
+    git(["checkout", "-q", "--detach", m9["dev"]], m9["r0"])
+    (m9["r0"] / spec).parent.mkdir(parents=True, exist_ok=True)
+    (m9["r0"] / spec).write_text("# Story\nSPEC-DU-DEV\n", encoding="utf-8")
+    git(["add", "-f", spec], m9["r0"])
+    git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
+         "-m", "docs: spec"], m9["r0"])
+    dev = git(["rev-parse", "HEAD"], m9["r0"])
+    out = m9["p2"] / "out" / R0.replace("/", "__")
+    (out / "banc-shas.txt").write_text(dev + "\n", encoding="utf-8")
+    bp.ecrit_json(out / "resultat.json", {**bp.lit_json(out / "resultat.json"), "head_apres": dev})
+    assert joue(m9) == 0
+    [a], [c] = m9["agy"](), m9["claude"]()
+    assert "SPEC-DU-DEV" not in a["diff"] + a["clone"]
+    assert f"({spec})" in c["consigne"] and "n'a pas de spec de story" not in c["consigne"]
+    assert (m9["clone"] / spec).is_file()
 
 
 def test_commandes_m8_et_m9_selon_le_plan(m9):

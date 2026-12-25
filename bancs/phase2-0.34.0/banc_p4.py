@@ -36,7 +36,36 @@ RESERVE_M9 = round(MAX_HELIUM_USD + p3.MAX_OPUS_USD, 2)
 PASSES_MAX = 3
 PLAFONDS = {"total": 30.0, "chaines": 30.0, "alerte": 12.0}
 ROLES_R0 = ("second-avis", "reviewer")  # la part de R0 que M9 rejoue
-ANNONCE = re.compile(r"(?mi)^[\s>*_-]*Important[\s*_]*:[\s*_]*(\d+)\b")
+ANNONCE = re.compile(r"[\s>*_`-]*Important[\s*_`]*:[\s*_`]*(\d+)[\s*_`.]*", re.IGNORECASE)
+# Ce que l'orchestrateur de R0 disait du rapport du dev à son relecteur, mot pour mot (consignes de la passe 1, P2). Les
+# six relecteurs l'ont reçu : sans lui, Opus partirait avec moins d'indices en M9 que dans l'essai R0 apparié.
+POINTS_DEV = {
+    ("usine-6-12", 1): (
+        "`_ModeleLocal` surcharge la méthode privée `_get_tool_choice` de Pydantic AI (`tool_choice: "
+        '"required"` au lieu de `"any"`) ; `MISTRAL_SA_TOKEN_PATH` non testé (une authentification Mistral '
+        "pourrait-elle partir vers le serveur local ?) ; `USINE_LLM_LOCAL_URL` lue dans l'environnement "
+        "seulement, pas dans `.env`."),
+    ("usine-6-12", 2): (
+        "surcharge d'une méthode privée de MistralModel pour `tool_choice` ; clé factice `local` contre la "
+        "fuite de MISTRAL_API_KEY ; accès direct sans proxy."),
+    ("usine-6-12", 3): (
+        "surcharge de la méthode privée `_get_tool_choice` de Pydantic AI (`any` → `required`) pour local ; "
+        "`.env.example` non mis à jour ; tolérance de llama-server aux autres champs du client Mistral non "
+        "testée."),
+    ("frugal-9-3", 1): (
+        "chronomètre placé hors de la région role=status ; juge cloud en parallèle et levée d'une panne par "
+        "une note réussie non testés ; suites complètes jouées avant un reformatage black de test_arena.py."),
+    ("frugal-9-3", 2): (
+        "tests/v2 1971 réussis ; tests/unit + tests/app 1286 réussis ; E2E ciblés 221 réussis, 2 échecs sur "
+        "/modeles à 320 px (test_accessibilite.py), présents aussi sans ses changements selon lui. Il n'a pas"
+        " contrôlé le rendu du bandeau à l'œil."),
+    ("frugal-9-3", 3): (
+        "- Effet sur l'Évaluation : un appel silencieux transmet désormais `loading` à `on_phase`, donc une "
+        "colonne d'Évaluation affiche aussi `lane_status: loading` (régression ou effet acceptable ?).\n"
+        "- `tests/v2` hors E2E : 1 échec, test_defaults.py::test_ollama_down_answers_from_cache_under_300_ms "
+        "(chronométré, passe relancé seul, non rejoué sur la base).\n"
+        "- controle_rapide.py compare à `master`, absent : linters lancés à la main."),
+}
 
 
 def generer_plan() -> dict:
@@ -80,8 +109,8 @@ def depart_m9(rac: Path, plan: dict, source: dict, head: str) -> tuple[str, str 
 
 
 def consigne_opus(e: dict, plan: dict, rac: Path, passe: int, depuis: str, exclus: list[str], constats: str) -> str:
-    """Passe 1 : la consigne que l'orchestrateur de R0 donnait à son relecteur (transcriptions de P2), sans ce qui
-    était propre à une story. Passes suivantes : limitées au correctif de la précédente, comme dans R0."""
+    """Passe 1 : ce que les six consignes de R0 à son relecteur ont en commun (transcriptions de P2), points du dev
+    compris, sans les conseils propres à une story. Passes suivantes : limitées au correctif de la précédente, comme dans R0."""
     s, sid = plan["stories"][e["story"]], e["story"]
     dossier = p3.dossier_clone(rac, e)
     clone, spec = bp.chemin_posix(dossier), bp.chemin_posix(rac / "specs" / f"{sid}.md")
@@ -96,13 +125,15 @@ def consigne_opus(e: dict, plan: dict, rac: Path, passe: int, depuis: str, exclu
            "points restants. Termine-le par une ligne exacte « Important : N », N étant le nombre de constats "
            "Important que tu annonces pour cette passe (corrigés ou non), 0 s'il n'y en a aucun.")
     if passe == 1:
-        return (f"Revue de la story {sid} dans le clone {clone} (branche `story`, sans remote, CI de branche "
-                f"absente). Relis le diff {s['base']}..HEAD, reprends un par un les constats ci-dessous, corrige les "
+        return (f"Revue de la story {sid} dans le clone {clone} (branche `story`, commit du dev {depuis}, sans "
+                f"remote, CI de branche absente). Relis le diff {s['base']}..HEAD, reprends un par un les constats ci-dessous, corrige les "
                 "constats Important (medium ou high) réels, qu'ils viennent de la liste ou de ta propre lecture, avec "
                 "un test, et consigne la revue.\n\n"
                 f"Spec d'entrée : {spec}. Ne la modifie JAMAIS (elle appartient au harnais). {revue}\n{interdits}\n\n"
                 f"Liste du second avis (à vérifier, pas à croire) :\n\n{constats.strip()}\n\n"
-                "Vérifie à la fin avec les commandes du projet (CLAUDE.md ou AGENTS.md du clone). Commit (message "
+                f"Points signalés par le dev, à examiner aussi :\n{POINTS_DEV[(sid, e['essai'])]}\n\n"
+                "Si tu modifies du code : tests ciblés (E2E compris si tu touches au front), puis les commandes de "
+                "vérification du projet (CLAUDE.md, AGENTS.md ou CI du clone), au premier plan. Commit (message "
                 f"terminé par le trailer Co-Authored-By d'usage).\n{fin}\n")
     derniere = " C'est la 3e et dernière passe." if passe == PASSES_MAX else ""
     return (f"Passe {passe} de revue de la story {sid}, limitée au correctif de la passe {passe - 1} : diff "
@@ -117,9 +148,11 @@ def consigne_opus(e: dict, plan: dict, rac: Path, passe: int, depuis: str, exclu
 
 
 def important(rapport: str) -> int | None:
-    """Nombre de constats Important annoncés (dernière ligne « Important : N ») ; None : rapport illisible."""
-    trouves = ANNONCE.findall(rapport)
-    return int(trouves[-1]) if trouves else None
+    """Nombre annoncé par la dernière ligne, « Important : N » ; None : rapport illisible. La même ligne plus haut ne
+    vaut pas : ce peut être un titre ou le compte d'une autre passe."""
+    lignes = [x for x in rapport.splitlines() if x.strip(" \t`")]
+    trouve = ANNONCE.fullmatch(lignes[-1]) if lignes else None
+    return int(trouve[1]) if trouve else None
 
 
 def correctif_code(clone: Path, avant: str) -> bool:
@@ -139,6 +172,7 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
         res["couts"]["helium"] = cout
         res["non_mesure"] = cout is None
         depense = cout if cout is not None else MAX_HELIUM_USD
+        res["cout_reserve_usd"] = round(depense, 4)
     if res["incidents"]:  # avis absent ou essai non retenu : Opus n'est pas payé
         return appeles
 
@@ -151,7 +185,8 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
                                     f"elle, plafond {total:.0f} $)")
             break
         consigne = consigne_opus(e, plan, rac, passe, depuis, exclus, constats)
-        res["cout_reserve_usd"] = round(MAX_HELIUM_USD + passe * p3.MAX_OPUS_USD, 2)
+        # pilote coupé pendant la passe : le coût mesuré des appels finis, et cette passe au plus cher
+        res["cout_reserve_usd"] = round(depense + p3.MAX_OPUS_USD, 4)
         p3.note_lancement(out, res, None)
         role = f"opus-{passe}"
         appel, code = p3.appelle_m8(plan, rac, e, role, consigne, delai)
@@ -165,6 +200,7 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
         res["couts"]["opus"].append(cout)
         res["non_mesure"] = bool(res.get("non_mesure")) or cout is None
         depense += cout if cout is not None else p3.MAX_OPUS_USD
+        res["cout_reserve_usd"] = round(depense, 4)
         aboutis = p3.controle_opus(e, plan, rac, res, appel, code, role, f"Opus passe {passe}")
         # les racines de P2 et P3 portent la suite de R0 : y lire annule la comparaison
         anciens = [a for a in aboutis if "racine P2" in a or "racine P3" in a]

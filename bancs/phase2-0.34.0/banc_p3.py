@@ -601,6 +601,14 @@ def fichiers_revue(clone: Path, base: str, spec: str) -> list[str]:
     return sorted(revus | {spec})
 
 
+def specs_dev(clone: Path, base: str, spec: str) -> list[str]:
+    """Specs de story ajoutées par le dev dans le dossier de `spec`, même sous un autre nom (`usine-6-12` e1) : au SHA
+    du dev, elles n'ont pas encore la revue qui les ferait reconnaître."""
+    noms = bp.git(["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", f"{base}..HEAD"], clone)[1]
+    dossier = spec.rpartition("/")[0]
+    return [n for n in noms.split("\0") if n.lower().endswith(".md") and n.rpartition("/")[0] == dossier]
+
+
 def diff_neon(clone: Path, base: str, exclus: list[str]) -> str:
     return bp.git(["diff", "--no-renames", f"{base}..HEAD", "--", ".",
                    *(f":(exclude,literal){n}" for n in exclus)], clone)[1]
@@ -781,6 +789,8 @@ def avis_agy(e: dict, plan: dict, rac: Path, res: dict, delai: int) -> tuple[lis
     s, cfg, nom = plan["stories"][e["story"]], e["config"], agy(plan)["nom"]
     out, clone = rac / "out" / e["id"].replace("/", "__"), dossier_clone(rac, e)
     exclus = fichiers_revue(clone, s["base"], s["spec"])
+    if cfg == "M9":
+        exclus = sorted({*exclus, *specs_dev(clone, s["base"], s["spec"])})
     diff = diff_neon(clone, s["base"], exclus)
     if not diff.strip():
         res["incidents"].append("diff vide")
@@ -928,7 +938,7 @@ def exec_m8(e: dict, plan: dict, rac: Path, head: str, delai: int, sync: bool = 
     for h in appeles:
         if res["cout_usd"] is None or not cout_harnais(out, h):
             res["cout_usd"] = None
-            res["incidents"].append(f"coût non mesuré ({h}), essai compté {bp.reserve_essai(e):.2f} $")
+            res["incidents"].append(f"coût non mesuré ({h}), essai compté {bp.cout_compte(e, res):.2f} $")
             break
     if res.pop("non_mesure", False):  # M9 : une passe au moins sans coût lu, la somme serait trop basse
         res["cout_usd"] = None
