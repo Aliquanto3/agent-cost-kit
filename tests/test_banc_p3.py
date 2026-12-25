@@ -316,7 +316,7 @@ def test_plan_p3_contenu():
         assert n[:-3] == "J-" + i.split("/")[2]
     assert plan["juge"] == {"harnais": "vibe", "modele": "deepseek-v4-1-flash-1017", "effort": "high",
                             "time_limit": 1800, "max_price": 1.0}
-    assert plan["plafonds"] == {"total": 40.0, "chaines": 28.0, "alerte": 20.0}
+    assert plan["plafonds"] == {"total": 50.0, "chaines": 28.0, "alerte": 20.0}
 
 
 def test_empreintes_de_reference_sont_celles_de_0_40_1():
@@ -625,14 +625,14 @@ def test_plafonds_du_plan(b3, capsys):
     assert bp.garde_fou(b3["rac"], b3["plan"], reserve=8.0).startswith("plafond : 35.99 $ de chaînes")
     pose_cout(b3, "P3/M7/frugal-9-3/e1", 28.0)
     assert lance(b3, "run", "--only", M7, "--sans-oracles") == 3
-    assert "plafond 28 $ = 40 $" in capsys.readouterr().out
-    assert juge(b3, "--only", R0) == 0  # le juge reste jouable jusqu'à 40 $
-    pose_cout(b3, "P3/M8/usine-6-12/e1", 11.5)
+    assert "plafond 28 $ = 50 $" in capsys.readouterr().out
+    assert juge(b3, "--only", R0) == 0  # le juge reste jouable jusqu'à 50 $
+    pose_cout(b3, "P3/M8/usine-6-12/e1", 21.5)
     assert juge(b3, "--only", R0, "--rejouer") == 3
-    assert "ARRÊT : plafond 40 $" in capsys.readouterr().out
+    assert "ARRÊT : plafond 50 $" in capsys.readouterr().out
     # chaînes sous 28 $, mais M8 et juge ne laissent plus la réserve d'une chaîne
     pose_cout(b3, "P3/M7/frugal-9-3/e1", 21.0)
-    assert bp.garde_fou(b3["rac"], b3["plan"]).startswith("plafond : 40.5")
+    assert bp.garde_fou(b3["rac"], b3["plan"]).startswith("plafond : 50.5")
 
 
 # ---------------------------------------------------------------- juge
@@ -675,7 +675,7 @@ def test_juge_liste_et_saute_les_absents(b3, capsys):
     assert juge(b3) == 0
     out = capsys.readouterr().out
     assert len(b3["appels"]()) == 2
-    assert out.count("livré absent (M8 : lot N.2c)") == 6 and out.count("SAUTÉ P3/M7/") == 6
+    assert out.count("livré absent (M8 : commande `m8`)") == 6 and out.count("SAUTÉ P3/M7/") == 6
     assert out.count("SAUTÉ P2/R0/") == 4
 
 
@@ -756,7 +756,7 @@ def test_commandes_refusees_en_phase_3(b3, capsys):
     assert juge(b3, "--modele", "gemini-4-neon-medium") == 64
     assert juge(b3, "--only", "P3/M7/usine-6-12") == 64
     assert lance(b3, "run", "--only", "P3/M8/usine-6-12/e1") == 64
-    assert "pas encore jouable (lot N.2c" in capsys.readouterr().out
+    assert "`run` ne joue que M7" in capsys.readouterr().out
     with cr.verrou(b3["rac"]) as seul:
         assert seul and juge(b3, "--only", R0) == 3
     assert b3["appels"]() == []
@@ -765,7 +765,8 @@ def test_commandes_refusees_en_phase_3(b3, capsys):
 def test_bilan_et_statut(b3, capsys):
     prepare(b3)
     assert juge(b3, "--only", R0) == 0
-    pose_cout(b3, "P3/M8/usine-6-12/e1", 1.25)
+    bp.ecrit_json(b3["rac"] / "out" / "P3__M8__usine-6-12__e1" / "resultat.json",
+                  {"termine": True, "cout_usd": 1.25, "rejeux": 1, "rejeux_precedents": 0.5})
     pose_cout(b3, M7, None)
     assert lance(b3, "bilan") == 0 and lance(b3, "statut") == 0
     with open(b3["rac"] / "bilan" / "bilan-p3.csv", encoding="utf-8") as f:
@@ -774,7 +775,8 @@ def test_bilan_et_statut(b3, capsys):
     assert lignes["R0", "usine-6-12", "1"]["cout_usd"] == "2.0"
     assert lignes["R0", "usine-6-12", "1"]["jugement"].endswith("/jugement.json")
     assert lignes["M8", "usine-6-12", "1"]["cout_usd"] == "3.25"  # R0 et les deux appels de M8
+    assert lignes["M8", "usine-6-12", "1"]["cout_rejeux"] == "0.5"
     assert lignes["M7", "usine-6-12", "1"]["cout_usd"] == ""
     out = capsys.readouterr().out
     assert "usine-6-12 M7 : 0.00 $ sur 0 essai(s), plus 1 essai(s) au coût non mesuré, hors total\n" in out
-    assert "usine-6-12 M8 : 3.25 $ sur 1 essai(s)\n" in out and "identiques à ceux de R0" in out
+    assert "usine-6-12 M8 : 3.25 $ sur 1 essai(s), plus 0.50 $ d'essais rejoués, hors total\n" in out and "identiques à ceux de R0" in out

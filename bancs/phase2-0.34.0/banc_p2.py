@@ -649,13 +649,8 @@ def cout_appels(dossier: Path) -> float | None:
 
 # ---------------------------------------------------------------- essai
 
-def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict | None = None) -> dict:
-    eid, sid, k, cfg = e["id"], e["story"], e["essai"], e["config"]
-    s = plan["stories"][sid]
-    phase = plan.get("phase", 2)
-    out = rac / "out" / eid.replace("/", "__")
-    clone = rac / "clones" / e["clone"]
-    res = {"id": eid, "config": cfg, "story": sid, "essai": k, "incidents": [], "notes": [], "debut": maintenant()}
+def archive_rejeu(e: dict, out: Path, res: dict, report: dict | None = None) -> dict:
+    """Essai déjà joué : son coût et ses incidents sont reportés dans `res`, ses sorties archivées. Rend l'ancien."""
     ancien = lit_json(out / "resultat.json")
     if ancien:
         res["rejeux_precedents"] = round((ancien.get("rejeux_precedents") or 0) + cout_compte(e, ancien), 4)
@@ -666,6 +661,17 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict 
         archive = out.with_name(out.name + "__rejeu-" + datetime.now().strftime("%H%M%S"))
         shutil.move(str(out), str(archive))  # un rejeu ne relit pas les manifestes précédents
         res["notes"].append(f"essai rejoué ; sorties précédentes dans {archive.name}")
+    return ancien
+
+
+def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles=False, report: dict | None = None) -> dict:
+    eid, sid, k, cfg = e["id"], e["story"], e["essai"], e["config"]
+    s = plan["stories"][sid]
+    phase = plan.get("phase", 2)
+    out = rac / "out" / eid.replace("/", "__")
+    clone = rac / "clones" / e["clone"]
+    res = {"id": eid, "config": cfg, "story": sid, "essai": k, "incidents": [], "notes": [], "debut": maintenant()}
+    ancien = archive_rejeu(e, out, res, report)
     out.mkdir(parents=True, exist_ok=True)
     if phase == 3:  # rien d'engagé encore, mais le report du rejeu archivé ne doit pas se perdre
         module_p3().note_lancement(out, res, 0.0)
@@ -1078,7 +1084,7 @@ def _main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else ""
     pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
-    if cmd in ("prep", "run", "statut", "antigravity", "contre-revues", "bilan") and phase_plan(pos) == 3:
+    if cmd in ("prep", "run", "m8", "statut", "antigravity", "contre-revues", "bilan") and phase_plan(pos) == 3:
         return module_p3().commande(cmd, pos, a)
     if cmd == "verifier-poste":
         manque = verifier_poste(racine())
