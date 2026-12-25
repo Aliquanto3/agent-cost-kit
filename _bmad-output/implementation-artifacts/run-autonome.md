@@ -70,3 +70,5 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 09:39 · run · décision · banc Helium demandé pour après P3 ; fiche `docs/spec-banc-helium.md` (feat/banc-neon), devis provisoire 21 à 30 $, à recalculer puis à faire valider · —
 - 2026-12-25 10:17 · 1.6 · review · passe 1 finie, 2 high et 2 medium corrigés, CI verte ; passe 2 lancée sur les seuls correctifs · f38a228
 - 2026-12-25 10:23 · 1.6 · clôture · passe 2 propre (0 Important), M8 prêt à jouer après M7 · 1199780
+- 2026-12-25 11:05 · 1.5 · clôture · 6 chaînes M7, 27,05 $, sans incident ; moyenne usine-6-12 4,49 $ (brut), frugal-9-3 4,53 $, contre 2,62 et 3,81 $ en R0 · —
+- 2026-12-25 11:05 · 1.7 · dev · jugement de M7 lancé (juge-m7.log) ; budget : 28,08 $ engagés sur 40, M8 ne tiendra pas en entier · —
