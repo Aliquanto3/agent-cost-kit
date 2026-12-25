@@ -36,7 +36,7 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 
 ## Brief
 
-- **Intention courante** : V0.
+- **Intention courante** : V2, chaînes M7 en vol et code de M8 ; ne rien écrire dans wt-p3 tant que run tourne.
 - **Commandes** : B=bancs/phase2-0.34.0 ; `uv run --no-project python $B/banc_p2.py contre-revues|run $B/plans/P2.json|P3.json`, `PYTHONIOENCODING=utf-8`.
 - **Pièges** : `agy` sans permission rend code 0 et une réponse vide ; `python` nu bloque.
 
@@ -52,3 +52,6 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 00:51 · 1.2 · clôture · passe 3 finie, 1 Important corrigé ; CI de ce SHA à lire avant M7 · 8977513
 - 2026-12-25 01:00 · 1.1 · clôture · 18 contre-revues sur 18, 14,40 $ · —
 - 2026-12-25 01:00 · 1.4 · clôture · Q R0 7+3, M1 8+3, R1 12+6 ; M1 ne gagne pas · d384352
+- 2026-12-25 01:40 · 1.3 · clôture · 6 jugements R0, 1,03 $, sans incident ; premier compte Q(R0) = 6 (usine-6-12) + 4 (frugal-9-3), avant ajout des reports de ## Revue ; seuil de 3 atteint, M8 autorisé · 71bc69f
+- 2026-12-25 01:40 · 1.5 · dev · 6 chaînes M7 lancées, 2 à la fois (_hors-depot/run-neon/m7.log), pool 2,89 Go, Gemini 91 % (5 h) · 71bc69f
+- 2026-12-25 01:40 · 1.6 · dev · lancé (dev-story Sonnet, agent-cost-kit-wt-m8, feat/banc-m8) · 71bc69f
