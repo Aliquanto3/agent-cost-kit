@@ -42,7 +42,7 @@ RESERVE_M8 = 4.2  # ce maximum et une revue de Neon (0,6 à 1,1 $ observés, san
 EFFORT_OPUS = "medium"  # celui de agents/reviewer.md, donc de R0
 TITRE_REVUE = re.compile(r"(?m)^#{1,6}[ \t]*Revue\b")
 LIGNE_REVUE = re.compile(r"(?m)^[ +-]?#{1,6}[ \t]*Revue\b")
-PLAFONDS = {"total": 40.0, "chaines": 28.0, "alerte": 20.0}  # 12 $ réservés à M8 et au juge
+PLAFONDS = {"total": 50.0, "chaines": 28.0, "alerte": 20.0}  # 40 $ au départ, relevé par Anaël le 2026-12-25
 DELAI_NEON_S = 3600
 JUGE = {"harnais": "vibe", "modele": bp.VIBE_JUGE[0], "effort": bp.VIBE_JUGE[1], "time_limit": 1800,
         "max_price": 1.0}

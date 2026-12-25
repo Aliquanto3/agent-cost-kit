@@ -141,7 +141,7 @@ Choix faits là où la spec laissait la place :
 - Opus : `--modele opus --effort medium` (les réglages de `agents/reviewer.md`, donc de R0), `--max-price 3` (une revue de R0 a coûté 1,4 à 2,3 $, toutes passes comprises). Son rapport est repris de la sortie standard.
 - Réserve par essai portée de 3 à 4,2 $ : les 3 $ d'Opus et 1,2 $ pour Neon (0,6 à 1,1 $ observés, sans plafond de prix). `plans/P3.json` ne change que sur ces 6 valeurs.
 
-À soumettre à Anaël : avec 28 $ de chaînes M7, il reste 12 $ pour M8 et le juge, alors que 6 essais M8 sont attendus entre 13 et 19 $. M8 peut s'arrêter au plafond de 40 $ avant la fin.
+À soumettre à Anaël : avec 28 $ de chaînes M7, il reste 12 $ pour M8 et le juge, alors que 6 essais M8 sont attendus entre 13 et 19 $. M8 peut s'arrêter au plafond de 40 $ avant la fin. Tranché le 2026-12-25 : Anaël relève le plafond total à 50 $, sans changer les 28 $ de chaînes ni la règle de lecture.
 
 Limites : Opus n'est pas isolé (R0 ne l'était pas) ; ses accès sont seulement relus et notés. `--max-budget-usd` de Claude n'est pas un plafond garanti et Neon n'en a aucun : le dernier essai peut dépasser sa réserve de peu. Pas de vérification Linux (aucune distribution WSL) : la CI la fera.
 

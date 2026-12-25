@@ -316,7 +316,7 @@ def test_plan_p3_contenu():
         assert n[:-3] == "J-" + i.split("/")[2]
     assert plan["juge"] == {"harnais": "vibe", "modele": "deepseek-v4-1-flash-1017", "effort": "high",
                             "time_limit": 1800, "max_price": 1.0}
-    assert plan["plafonds"] == {"total": 40.0, "chaines": 28.0, "alerte": 20.0}
+    assert plan["plafonds"] == {"total": 50.0, "chaines": 28.0, "alerte": 20.0}
 
 
 def test_empreintes_de_reference_sont_celles_de_0_40_1():
@@ -625,14 +625,14 @@ def test_plafonds_du_plan(b3, capsys):
     assert bp.garde_fou(b3["rac"], b3["plan"], reserve=8.0).startswith("plafond : 35.99 $ de chaînes")
     pose_cout(b3, "P3/M7/frugal-9-3/e1", 28.0)
     assert lance(b3, "run", "--only", M7, "--sans-oracles") == 3
-    assert "plafond 28 $ = 40 $" in capsys.readouterr().out
-    assert juge(b3, "--only", R0) == 0  # le juge reste jouable jusqu'à 40 $
-    pose_cout(b3, "P3/M8/usine-6-12/e1", 11.5)
+    assert "plafond 28 $ = 50 $" in capsys.readouterr().out
+    assert juge(b3, "--only", R0) == 0  # le juge reste jouable jusqu'à 50 $
+    pose_cout(b3, "P3/M8/usine-6-12/e1", 21.5)
     assert juge(b3, "--only", R0, "--rejouer") == 3
-    assert "ARRÊT : plafond 40 $" in capsys.readouterr().out
+    assert "ARRÊT : plafond 50 $" in capsys.readouterr().out
     # chaînes sous 28 $, mais M8 et juge ne laissent plus la réserve d'une chaîne
     pose_cout(b3, "P3/M7/frugal-9-3/e1", 21.0)
-    assert bp.garde_fou(b3["rac"], b3["plan"]).startswith("plafond : 40.5")
+    assert bp.garde_fou(b3["rac"], b3["plan"]).startswith("plafond : 50.5")
 
 
 # ---------------------------------------------------------------- juge

@@ -271,10 +271,10 @@ def test_quota_gemini_et_agents_arretent_avant_tout_appel(m8, capsys):
 
 
 def test_plafond_de_p3_reserve_4_20_dollars(m8, capsys):
-    pose_cout(m8, "P3/M7/frugal-9-3/e1", 35.81)
+    pose_cout(m8, "P3/M7/frugal-9-3/e1", 45.81)
     assert joue(m8) == 3
-    assert "ARRÊT : plafond : 40.01 $ avec cet essai M8" in capsys.readouterr().out and m8["agy"]() == []
-    pose_cout(m8, "P3/M7/frugal-9-3/e1", 35.8)
+    assert "ARRÊT : plafond : 50.01 $ avec cet essai M8" in capsys.readouterr().out and m8["agy"]() == []
+    pose_cout(m8, "P3/M7/frugal-9-3/e1", 45.8)
     assert joue(m8) == 0  # 28 $ de chaînes dépassés : M8 reste jouable
 
 
