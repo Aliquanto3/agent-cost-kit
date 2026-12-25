@@ -61,3 +61,16 @@ Limites à garder pour la lecture :
 - Haiku recevait dans R0 des pistes propres à la story (proxy, clés, reconnexion du flux) ; Helium n'en reçoit pas, protocole figé (« à l'aveugle, comme Neon en M8 »).
 - R0 n'a fait une deuxième passe que dans trois essais sur six. Les trois autres se sont arrêtés après une passe qui avait commité un correctif : la règle figée de M9 peut donc y payer une passe de plus.
 - Le relecteur de R0 était un sous-agent, celui de M9 est une session à part : le contexte de départ, donc une partie du coût, peut différer.
+
+### Passe 2 (2026-12-25, SHA revu 1a80290, CI absente)
+
+Limitée à `bf3cbe2..1a80290`. Branche à jour de `origin/master`, toujours sans PR. Complexité : 0 constat. Aucun Important, aucun code modifié.
+
+- **Nit** | low | relecteur | `banc_p4.py`, `important()` : « Important : 0 » recopié avec ses guillemets, en titre (`##`), en liste numérotée, ou suivi d'une ligne `---` ou `~~~`, est jugé illisible. La passe suivante part alors, à 3 $ au plus, et c'est noté dans `notes`. **Reporté** : règle figée respectée, dépense bornée ; à regarder dans `notes` après le premier essai M9.
+
+Vérifié sans défaut :
+
+- `POINTS_DEV` : les six textes sont mot pour mot dans la première consigne du relecteur de R0. Le fond vient du rapport du dev ; seules les deux questions entre parenthèses (`usine-6-12` e1, `frugal-9-3` e3) sont de l'orchestrateur, sans reprise de l'avis de Haiku ni de la revue. Aucun SHA. Les fichiers et symboles cités du code existent au SHA du dev.
+- « Important : N » : gras, puce, citation, code en ligne, bloc de code à accents graves, espaces insécables et fins de ligne Windows sont lus.
+- Essai coupé : coûts mesurés, plus la passe en vol à 3 $ ; un appel non mesuré est compté à son plafond.
+- Spec du dev : au SHA du dev, chacun des six R0 ajoute un seul Markdown, sa spec. Celle d'`usine-6-12` e1 est donc cachée à Helium et citée à Opus.
