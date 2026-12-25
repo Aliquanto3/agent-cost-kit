@@ -73,3 +73,5 @@ Accords d'Anaël : « Tu peux tout lancer » (2026-12-24), plafond de la phase 2
 - 2026-12-25 11:05 · 1.5 · clôture · 6 chaînes M7, 27,05 $, sans incident ; moyenne usine-6-12 4,49 $ (brut), frugal-9-3 4,53 $, contre 2,62 et 3,81 $ en R0 · —
 - 2026-12-25 11:05 · 1.7 · dev · jugement de M7 lancé (juge-m7.log) ; budget : 28,08 $ engagés sur 40, M8 ne tiendra pas en entier · —
 - 2026-12-25 12:14 · 1.7 · incident · jugement M7 frugal-9-3/e1 invalidé (le juge a listé clones-juge, qui ne contenait que son clone, sans fuite) ; rejoué, puis M8 usine-6-12/e1 enchaîné (juge-m7-rejoue.log, m8-premier.log) · —
+- 2026-12-25 12:43 · 1.8 · clôture · M8 usine-6-12/e1 : 1,77 $ (Neon 0,96, Opus 0,82), 1 medium et 3 low de Neon, tous confirmés et corrigés par Opus, oracles verts ; code 1 = rapport d'Opus court, sans effet · a1543b3 (clone)
+- 2026-12-25 12:43 · 1.8 · dev · M8 suivants lancés sous 40 $ (m8-suite.log) ; environ 31 $ engagés · —
