@@ -127,7 +127,7 @@ Le devis accepté (20 à 30 $) est dépassé de 7 $ au plus, du fait des contre-
 
 ## Phase 2 — chaînes jouées (2026-12-22)
 
-Les 12 chaînes sont livrées, oracles du projet verts (9 h 40 à 17 h 26, deux à la fois, trois essais par case). **La qualité n'est pas encore jugée** : les 18 contre-revues Antigravity attendent la remise du quota Gemini, le 26 décembre à 23 h 59. Aucune décision de grille avant elles.
+Les 12 chaînes sont livrées, oracles du projet verts (9 h 40 à 17 h 26, deux à la fois, trois essais par case). La qualité a été jugée ensuite, par 18 contre-revues Neon (24 et 25 décembre) : voir « Qualité et décision ».
 
 ### Coût par chaîne (équivalent API)
 
@@ -156,3 +156,20 @@ Moyenne des six chaînes : 3,21 $ en R0, 3,23 $ en M1.
 - **La relecture est le premier poste** dans les deux configurations. Le devis la comptait à 0,80 $ : elle coûte 1,4 à 2,3 $, avec une seconde passe dans 8 chaînes sur 12. D'où 39,33 $ de chaînes, échec compris, contre 15 à 21 $ prévus, sous le plafond relevé de 42 $.
 - **Taille des livraisons.** Sur `frugal-9-3`, M1 livre 727 à 920 lignes ajoutées, contre 505 à 509 en R0. À regarder dans les contre-revues.
 - **Facturé par Mistral :** 2,36 $ d'après les tarifs du kit, échec compris (devis : 2 à 4 $). Facture non vérifiée.
+
+### Qualité et décision (2026-12-25)
+
+18 contre-revues Neon Medium par `agy` 1.6.4, sans incident, 14,40 $ en équivalent API (0,80 $ l'une, non facturés). Lecture en aveugle : noms neutres, ordre tiré au sort, comptes figés avant d'ouvrir la correspondance (`_hors-depot/banc-0.34.0-p2/lecture/`). Un défaut compte une fois, qu'il vienne d'une fiche ou d'un constat du même mécanisme.
+
+| Configuration | `usine-6-12` (e1, e2, e3) | Q | `frugal-9-3` (e1, e2, e3) | Q | Au niveau |
+|---|---|---:|---|---:|---|
+| R0, tout Claude | 3, 2, 2 | 7 | 1, 1, 1 | 3 | oui (fixe Qref) |
+| M1, dev par Vibe | 2, 3, 3 | 8 | 1, 1, 1 | 3 | oui |
+| R1, tout Vibe | 4, 4, 4 | 12 | 2, 2, 2 | 6 | non |
+
+- **Décision : M1 ne gagne pas.** Il est au niveau de R0, mais coûte 113 % de R0 sur `usine-6-12` et 92 % sur `frugal-9-3` (il fallait 80 % au plus sur chacune), et n'a aucun défaut de moins. R0 reste la meilleure chaîne d'un seul harnais. Niveau `indicatif`.
+- **Ce que M1 apporte :** un déplacement de quota de Claude vers Mistral, à qualité comparable.
+- **R1 coûte bien moins (0,88 $ par chaîne) mais laisse environ deux fois plus de défauts** : f04 et f07 restent dans ses trois livrés de `usine-6-12`. Ses oracles rendent en plus le code 1 sur `frugal-9-3` e1 et e3, non comptés dans Q ; les compter ne ferait qu'aggraver son score.
+- **Trois fiches ne départagent personne :** f05, f06 (`usine-6-12`) et f12 (`frugal-9-3`) sont présentes dans tous les livrés. Aucune chaîne ne les corrige, relecteur Opus compris. L'écart entre configurations vient de f04, f07, f11 et de trois constats hors fiches.
+- **Essai M1 `frugal-9-3` e1 :** son développeur a lu dans `out/` le début du patch livré par R0 e1. La décision ne dépend pas de lui : sans cet essai, M1 garde un défaut par livré, comme R0.
+- **Limites :** deux stories, trois essais, un seul juge. Les clones de la phase 2 gardaient les objets Git de la solution ; personne n'a vérifié si un agent les avait lus.
