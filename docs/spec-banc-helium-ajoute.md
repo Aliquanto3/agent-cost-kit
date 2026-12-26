@@ -81,3 +81,14 @@ Niveau `indicatif`. Rien n'entre dans la `GRILLE` sur ce seul banc.
 - Mêmes deux stories qu'avant ; certains défauts sont connus de nous, pas des modèles.
 - La passe d'Opus de M12 peut relire la section Revue du livré, comme celle de M11 et de M8.
 - Le banc mesure un avis placé **après** la chaîne. Placé avant la première relecture, à côté de Haiku, il coûterait moins cher, mais son effet n'est pas mesuré ici.
+
+## Rapport de développement
+
+2026-12-26. Pilote écrit : `bancs/phase2-0.34.0/banc_p5.py`, `plans/P5.json`, aiguillage dans `banc_p2.py` et `banc_p3.py`, tests `tests/test_banc_p5.py`. Aucun modèle réel appelé ; aucun essai joué. Les règles de lecture ci-dessus sont inchangées.
+
+Précisions d'implémentation :
+
+- Les clones de M11 et M12 sont mêlés dans `clones-p5`, sous des noms sans configuration (`P5-<story>-<rang>`).
+- Comme en M8, un accès d'Opus hors de son clone est écrit dans `notes`, sans incident, y compris vers une racine antérieure (où se trouvent les livrés de M8) : à relire avant de compter.
+- `lecture` refuse aussi un essai à rejouer (M8 compris) ou un essai dont le départ diffère des autres bras. Elle masque par `[masqué]` les chemins de racine et de clone, `M8`, `M11`, `M12`, `helium`, `neon` et `antigravity`, même dans du code (un chemin SVG « M12 » serait masqué aussi).
+- Tests de P3 : seule la phase refusée par `plan --phase` passe de 5 à 6.

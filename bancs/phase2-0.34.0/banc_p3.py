@@ -11,7 +11,8 @@ Protocole : docs/spec-banc-neon.md, story N.2. Appelé par `banc_p2.py` quand le
   statut | bilan plans/P3.json
 
 Racine : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3`. Celle de P2 (`BANC_P2_RACINE`) n'est que lue.
-Transcriptions d'agy : `AGY_BRAIN`, comme `lancer_role.py`. La phase 4 (M9, M10 ; docs/spec-banc-helium.md) réutilise ce module : ce qui lui est propre est dans banc_p4.py.
+Transcriptions d'agy : `AGY_BRAIN`, comme `lancer_role.py`. La phase 4 (M9, M10 ; docs/spec-banc-helium.md) réutilise ce module : ce qui lui est propre est dans banc_p4.py. De même la phase 5
+(M11, M12 ; docs/spec-banc-helium-ajoute.md) avec banc_p5.py.
 Bibliothèque standard seulement, Python 3.10.
 """
 
@@ -62,7 +63,8 @@ REFERENCE = {
 # cmd.exe s'arrête à 8191 caractères ; CreateProcess, donc Git Bash et l'outil Bash de Claude Code, à 32767.
 LIMITE_COMMANDE = 8000
 CLONES_M8, CLONES_JUGE = "clones-m8", "clones-juge"
-CLONES_RELUS = {"M8": CLONES_M8, "M9": "clones-m9"}  # essais qui repartent d'un R0 : M8 (P3), M9 (P4, banc_p4.py)
+# essais qui repartent d'un R0 : M8 (P3), M9 (P4, banc_p4.py), M11 et M12 (P5, banc_p5.py, mêlés dans un même dossier)
+CLONES_RELUS = {"M8": CLONES_M8, "M9": "clones-m9", "M11": "clones-p5", "M12": "clones-p5"}
 GIT_COMPLET = "git-complet"  # .git du livré R0, mis de côté dans out/<essai> pendant l'appel à Neon
 DOSSIERS = ("sources", "specs", "clones", CLONES_M8, CLONES_JUGE, "prompts", "out", "juge", cr.ENTREES, "bilan")
 REJEUX_ISOLEMENT = 1  # un jugement écarté pour isolement est rejoué une fois ; au-delà, --rejouer
@@ -101,8 +103,8 @@ def generer_plan() -> dict:
 
 
 def relus(plan: dict) -> list[dict]:
-    """Essais qui repartent d'un R0 : M8 (phase 3) ou M9 (phase 4)."""
-    return plan.get("m9") or plan.get("m8") or []
+    """Essais qui repartent d'un R0 : M8 (phase 3), M9 (phase 4), M11 et M12 (phase 5)."""
+    return plan.get("relus") or plan.get("m9") or plan.get("m8") or []
 
 
 def agy(plan: dict) -> dict:
@@ -111,7 +113,8 @@ def agy(plan: dict) -> dict:
 
 
 def dossiers(plan: dict) -> tuple[str, ...]:
-    return tuple(CLONES_RELUS["M9"] if d == CLONES_M8 and "m9" in plan else d for d in DOSSIERS)
+    propre = CLONES_RELUS[relus(plan)[0]["config"]]
+    return tuple(propre if d == CLONES_M8 else d for d in DOSSIERS)
 
 
 def dossier_clone(rac: Path, x: dict) -> Path:
@@ -234,9 +237,9 @@ def racine_vibe() -> Path:
 
 
 def zones_interdites(plan: dict, rac: Path) -> list[tuple[str, Path]]:
-    """Racines de P3 et de P2, dépôts du kit et clones de travail des deux projets."""
+    """Racines des bancs antérieurs, dépôts du kit et clones de travail des deux projets."""
     zones = cr.zones_interdites(plan, rac) + [("racine P2", bp.racine(2))]
-    return zones + [("racine P3", bp.racine(3))] if plan["phase"] == 4 else zones
+    return zones + [(f"racine P{n}", bp.racine(n)) for n in range(3, plan["phase"])]
 
 
 def zones_controle(plan: dict, rac: Path) -> list[tuple[str, Path]]:
@@ -425,7 +428,8 @@ def livre_pret(rac: Path, x: dict, demande: bool) -> tuple[str, str | None]:
     r, clone = resultat(rac, x), dossier_clone(rac, x)
     if not r.get("termine") or not (clone / ".git").exists():
         cfg = x["config"]
-        return "", "livré absent" + (f" ({cfg} : commande `{cfg.lower()}`)" if cfg in CLONES_RELUS else "")
+        commande = "relus" if cfg in ("M11", "M12") else cfg.lower()
+        return "", "livré absent" + (f" ({cfg} : commande `{commande}`)" if cfg in CLONES_RELUS else "")
     # R0 est pris tel quel : frugal-9-3 e2 est gardé malgré `a_rejouer` (écart 25)
     if x["config"] != "R0" and r.get("a_rejouer") and not demande:
         return "", "essai à rejouer ou non retenu (le juger quand même : --only)"
@@ -690,11 +694,17 @@ def consigne_neon(e: dict, plan: dict, rac: Path, diff: Path) -> str:
             "(sévérité, fichier:ligne, preuve).\n")
 
 
-def consigne_opus(e: dict, plan: dict, rac: Path, exclus: list[str], constats: str) -> str:
+def consigne_opus(e: dict, plan: dict, rac: Path, exclus: list[str], constats: str | None) -> str:
+    """`constats` None (M12) : la même consigne, sans la liste ni la phrase qui demande de la reprendre."""
     s = plan["stories"][e["story"]]
     clone = bp.chemin_posix(dossier_clone(rac, e))
     spec = bp.chemin_posix(rac / "specs" / f"{e['story']}.md")
     dans_clone = [n for n in exclus if (dossier_clone(rac, e) / n).is_file()]
+    reprise, liste = "Vérifie, corrige", "\n"
+    if constats is not None:
+        reprise = ("Reprends un par un les constats de la liste ci-dessous, même sur du code inchangé depuis la passe "
+                   "précédente : vérifie chacun, corrige")
+        liste = f"\n\nListe des constats :\n\n{constats.strip()}\n"
     return (f"Tu relis la story {e['story']} dans le clone jetable {clone} (dépôt {s['depot']}, base {s['base']} ; "
             "sans remote ; la branche locale « main » est calée sur la base ; pas de CI de branche : état "
             "« absente »). N'écris rien hors du clone ; pas de push, aucune fusion, aucun rebase.\n\n"
@@ -702,10 +712,9 @@ def consigne_opus(e: dict, plan: dict, rac: Path, exclus: list[str], constats: s
             f"modifier. Relis le diff {s['base']}..HEAD. C'est la passe suivante de la section « ## Revue » de la "
             f"spec de story du clone ({', '.join(dans_clone) or s['spec']} ; si le clone n'en a pas, copie d'abord "
             f"{spec} au chemin {s['spec']}).\n\n"
-            "Reprends un par un les constats de la liste ci-dessous, même sur du code inchangé depuis la passe "
-            "précédente : vérifie chacun, corrige les constats Important réels, consigne la passe et commite. Aucun "
+            f"{reprise} les constats Important réels, consigne la passe et commite. Aucun "
             "correctif à faire est un résultat possible. Rapport final court, en réponse, sans fichier de rapport."
-            f"\n\nListe des constats :\n\n{constats.strip()}\n")
+            f"{liste}")
 
 
 def appelle_m8(plan: dict, rac: Path, e: dict, role: str, consigne: str, delai: int) -> tuple[dict, int]:
@@ -850,12 +859,12 @@ def controle_opus(e: dict, plan: dict, rac: Path, res: dict, appel: dict, code: 
 
 
 def controle_livre(e: dict, plan: dict, rac: Path, res: dict, depart: str, sans_oracles: bool) -> None:
-    """Contrôles Git, oracles et artefacts du livré d'un essai M8 ou M9."""
+    """Contrôles Git, oracles et artefacts du livré d'un essai parti de R0."""
     s = plan["stories"][e["story"]]
     out, clone = rac / "out" / e["id"].replace("/", "__"), dossier_clone(rac, e)
     if bp.git(["merge-base", "--is-ancestor", depart, "HEAD"], clone)[0] != 0:
-        res["incidents"].append("M8 : HEAD de R0 non ancêtre du livré" if e["config"] == "M8"
-                                else f"{e['config']} : SHA du dev de R0 non ancêtre du livré")
+        quoi = "SHA du dev" if e["config"] == "M9" else "HEAD"
+        res["incidents"].append(f"{e['config']} : {quoi} de R0 non ancêtre du livré")
     if bp.git(["log", "--merges", "--oneline", f"{s['base']}..HEAD"], clone)[1].strip():
         res["incidents"].append("merge présent dans l'historique")
     if bp.git(["status", "--porcelain"], clone)[1].strip():
@@ -954,7 +963,7 @@ def exec_m8(e: dict, plan: dict, rac: Path, head: str, delai: int, sync: bool = 
 
 
 def garde_m8(plan: dict, rac: Path, e: dict, sans_quota: bool) -> str | None:
-    """Garde-fous avant chaque essai M8, donc avant chaque appel Neon."""
+    """Garde-fous avant chaque essai parti de R0, donc avant son premier appel."""
     total, prevu = plan["plafonds"]["total"], engage(rac, plan) + bp.reserve_essai(e)
     if prevu > total:
         return f"plafond : {prevu:.2f} $ avec cet essai {e['config']} (plafond {total:.0f} $). Prévenir Anaël."
@@ -964,6 +973,8 @@ def garde_m8(plan: dict, rac: Path, e: dict, sans_quota: bool) -> str | None:
     pool = bp.pool_non_pagine_go()
     if pool is not None and pool >= bp.SEUIL_POOL_GO:
         return f"pool non paginé à {pool:.2f} Go (seuil {bp.SEUIL_POOL_GO:g} Go)"
+    if e["config"] == "M12":  # aucun appel Antigravity : ni agy ni quota Gemini à demander
+        return None
     exe = cr.exe_agy()
     if exe is None:
         return "agy introuvable (PATH et %LOCALAPPDATA%/agy/bin)"
@@ -972,12 +983,12 @@ def garde_m8(plan: dict, rac: Path, e: dict, sans_quota: bool) -> str | None:
 
 def jouer_m8(plan: dict, rac: Path, only=None, rejouer=False, delai=None, sync=True, sans_oracles=False,
              sans_quota=False, joue=None, depart=None) -> int:
-    """Essais M8, ou M9 avec `joue` et `depart` (banc_p4.py), un à la fois."""
+    """Essais M8, ou ceux d'un autre plan avec `joue` et `depart` (banc_p4.py, banc_p5.py), un à la fois."""
     essais, phase = relus(plan), plan["phase"]
-    cfg = essais[0]["config"]
+    cfg = "/".join(sorted({e["config"] for e in essais}))
     inconnus = sorted(set(only or []) - {e["id"] for e in essais})
     if inconnus:
-        print(f"--only : identifiants {cfg} inconnus (id complet attendu, ex. P{phase}/{cfg}/usine-6-12/e1) :",
+        print(f"--only : identifiants {cfg} inconnus (id complet attendu, ex. P{phase}/{essais[0]['config']}/usine-6-12/e1) :",
               ", ".join(inconnus))
         return 64
     if not role_sait_lancer_agy():
@@ -1023,7 +1034,7 @@ def jouer_m8(plan: dict, rac: Path, only=None, rejouer=False, delai=None, sync=T
             return 3
         de_suite = de_suite + 1 if r["incidents"] else 0
         if de_suite >= cr.ECHECS_DE_SUITE:
-            print(f"ARRÊT : {cr.ECHECS_DE_SUITE} essais en échec de suite. Lire out/P{phase}__{cfg}__*/resultat.json.")
+            print(f"ARRÊT : {cr.ECHECS_DE_SUITE} essais en échec de suite. Lire out/P{phase}__{e['config']}__*/resultat.json.")
             return 3
     if echecs:
         print(f"{echecs} essai(s) {cfg} en échec ou sauté(s) : la même commande rejoue une fois un échec technique.")
@@ -1268,8 +1279,10 @@ def statut(plan: dict, rac: Path) -> None:
         jugement = "non jugé" if not j else ("jugé" if j.get("head") == r.get("head_apres") else "jugement périmé")
         print(f"{x['id']:28s} {etat:10s} coût={r.get('cout_usd')} incidents={len(r.get('incidents', []))} {jugement}")
     p = plan["plafonds"]
-    print(f"engagé : {engage(rac, plan):.2f} $ sur {p['total']:.0f} $, dont {bp.cout_cumule(rac, plan):.2f} $ de "
-          f"chaînes {plan['essais'][0]['config']} (plafond {p['chaines']:.0f} $) et {cout_juge(rac, plan):.2f} $ de juge")
+    part = (f"{bp.cout_cumule(rac, plan):.2f} $ de chaînes {plan['essais'][0]['config']} (plafond "
+            f"{p['chaines']:.0f} $)" if plan["essais"]
+            else f"{bp.cout_cumule(rac, {'essais': relus(plan)}):.2f} $ d'essais")
+    print(f"engagé : {engage(rac, plan):.2f} $ sur {p['total']:.0f} $, dont {part} et {cout_juge(rac, plan):.2f} $ de juge")
     print("agents installés :", agents_differents(plan) or "identiques à ceux de R0")
 
 
@@ -1323,10 +1336,17 @@ def bilan(plan: dict, rac: Path) -> Path:
 # ---------------------------------------------------------------- commandes
 
 def commande(cmd: str, chemin, a: list[str]) -> int:
-    """Commandes de banc_p2.py sur un plan de la phase 3 ou 4."""
+    """Commandes de banc_p2.py sur un plan de la phase 3, 4 ou 5."""
     plan, _ = bp.charge_plan(chemin)
     phase = plan["phase"]
-    rac, chaine, relue = bp.racine(phase), plan["essais"][0]["config"], relus(plan)[0]["config"]
+    if phase == 5 and cmd in ("run", "m8", "m9"):
+        print(f"usage : ce plan se joue par `relus`, pas `{cmd}`")
+        return 64
+    if phase != 5 and cmd in ("relus", "lecture"):
+        print(f"usage : `{cmd}` ne vaut que pour un plan de la phase 5")
+        return 64
+    rac, relue = bp.racine(phase), relus(plan)[0]["config"]
+    chaine = plan["essais"][0]["config"] if plan["essais"] else None  # phase 5 : aucune chaîne
     if cmd == "antigravity" or "--modele" in a:
         raise bp.UsageInvalide(f"phase {phase} : le juge est celui du plan (Vibe) ; {agy(plan)['nom']} ne juge pas un "
                                "code qu'il a écrit ou relu")
@@ -1334,17 +1354,20 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
         print(f"usage : ce plan se joue par `{relue.lower()}`, pas `{cmd}`")
         return 64
     if racine_mal_placee(plan, rac):
-        anciennes = "de P2" if phase == 3 else "de P2, de P3"
+        anciennes = ", ".join(f"de P{n}" for n in range(2, phase))
         print(f"ARRÊT : BANC_P{phase}_RACINE est dans la racine {anciennes} ou dans un dépôt interdit, ou les "
               "contient ; la placer ailleurs.")
         return 64
-    if phase == 4:
+    if phase >= 4:
         import banc_p4
+    if phase == 5:
+        import banc_p5
     if cmd == "statut":
         statut(plan, rac)
         return 0
     if cmd == "bilan":
-        (banc_p4.bilan if phase == 4 else bilan)(plan, rac)
+        ecrit = banc_p5.bilan if phase == 5 else banc_p4.bilan if phase == 4 else bilan
+        ecrit(plan, rac)
         return 0
     only = bp._option(a, "--only")
     only = only.split(",") if only else None
@@ -1359,8 +1382,11 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
             return prep(plan, rac, sync="--sans-sync" not in a)
         if cmd == "contre-revues":
             return juger(plan, rac, only, "--rejouer" in a, delai, sync="--sans-sync" not in a)
-        if cmd in ("m8", "m9"):
-            return (banc_p4.jouer_m9 if cmd == "m9" else jouer_m8)(
+        if cmd == "lecture":
+            return banc_p5.lecture(plan, rac, "--rejouer" in a)
+        if cmd in ("m8", "m9", "relus"):
+            joueur = banc_p5.jouer if cmd == "relus" else banc_p4.jouer_m9 if cmd == "m9" else jouer_m8
+            return joueur(
                 plan, rac, only, "--rejouer" in a, bp._entier(a, "--delai", agy(plan)["time_limit"]),
                 sync="--sans-sync" not in a, sans_oracles="--sans-oracles" in a, sans_quota="--sans-quota" in a)
         if only and set(only) & {x["id"] for x in relus(plan)}:
