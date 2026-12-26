@@ -17,6 +17,7 @@ Ce qui est joué (issue de la phase 1, `docs/banc-multi-harnais.md` sur la branc
 | `banc_p2.py` | pilote (stdlib) : `verifier-poste`, `plan`, `prep`, `run`, `statut`, `antigravity`, `contre-revues`, `bilan` |
 | `contre_revue_agy.py` | contre-revues par `agy` (commande `contre-revues`) |
 | `banc_p3.py`, `plans/P3.json` | phase 3 : chaînes M7 (Neon développeur), essais M8 (Neon relit, Opus corrige), juge DeepSeek (voir « Phase 3 ») |
+| `banc_p4.py`, `plans/P4.json` | phase 4 : M10 (Helium développeur) et M9 (Helium second avis sur le code du dev de R0, voir « Phase 4 ») |
 | `plans/P2.json` | plan figé : 12 chaînes dans l'ordre tiré, 6 livrés R1, ordre des 18 contre-revues. `banc_p2.py plan` le régénère à l'identique (`tests/test_banc_p2.py` le vérifie) |
 | `r1/*.patch`, `r1/r1.json` | livrés R1 de la 0.33.0 (`git diff --binary base..livré`) ; SHA, coût et oracles d'origine |
 
@@ -98,7 +99,7 @@ Les résultats et les écarts du jour vont dans `docs/banc-multi-harnais.md` (se
 
 - **Plafond 54 $** en équivalent API pour la phase 2 (devis de 37 $, relevé par Anaël le 2026-12-22), dont 12 $ réservés aux 18 contre-revues Neon. `contre-revues` n'en lance plus quand les chaînes, les contre-revues déjà payées (échecs compris) et 1 $ de réserve dépassent 54 $ ; un coût non mesuré compte 1 $. Le pilote n'ouvre plus de chaîne quand les chaînes cumulées, plus le `max_price` des chaînes en vol (6 $, 8 $ en M1 avec le dev Vibe), atteignent 42 $ : la chaîne suivante attend la fin de celles en vol. Un coût non mesuré est un incident, compté à ce `max_price`. Alerte dès 31,20 $ (80 % du plafond total, réserve déduite).
 - **Quota** : avant chaque chaîne, le pilote lit `~/.claude/cost-kit/quota.json` (mod `suivi-run`) et s'arrête si une fenêtre atteint 90 % et que sa `remise` n'est pas passée (un relevé d'avant la remise ne bloque plus). Fichier absent ou illisible : arrêt (code 3, « quota inconnu »). Option explicite `--sans-quota` : le pilote ne lit plus le quota, et la session le relève (`/usage`) avant chaque série et à chaque réveil, et coupe le run à 90 %.
-- **Pool non paginé** : arrêt à 3 Go (seuil de la spec ; `BANC_P2_SEUIL_POOL_GO` pour le changer, à consigner en écart).
+- **Pool non paginé** : arrêt à 5 Go (décision d'Anaël du 2026-12-25 ; la spec disait 3 Go ; `BANC_P2_SEUIL_POOL_GO` pour le changer, à consigner en écart).
 - **Pas de `--bare`** : `lancer_role.py` ne l'emploie jamais, hooks, plugins et `CLAUDE.md` restent chargés.
 - **Aucune fusion, aucun push** depuis les chaînes (`--disallowedTools` de `lancer_role.py`, clones sans remote). La session du portable ne fusionne aucune PR.
 - Arrêt du run, ou alerte : prévenir Anaël (notification) et ne rien relancer avant sa réponse.
@@ -140,3 +141,17 @@ Tu pilotes ce soir la phase 2 du banc 0.34.0, seul, jusqu'au matin. Lis d'abord 
 
 Rends-moi au matin, en 15 lignes au plus : essais faits et à rejouer, coût cumulé, quota avant et après, incidents, ce qui m'attend.
 ```
+
+## Phase 4 (Helium)
+
+Protocole : `docs/spec-banc-helium.md`. Racine `BANC_P4_RACINE` (défaut `../_hors-depot/banc-0.34.0-p4`) ; P2 et P3 ne sont que lues. Plafond : 30 $, juge compris.
+
+```
+uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34.0/plans/P4.json
+... m9 bancs/phase2-0.34.0/plans/P4.json --only P4/M9/usine-6-12/e1    # un essai seul, à contrôler
+... m9 bancs/phase2-0.34.0/plans/P4.json                               # les cinq autres
+... run bancs/phase2-0.34.0/plans/P4.json                              # M10 : usine-6-12 seulement sans --only
+... contre-revues bancs/phase2-0.34.0/plans/P4.json                    # puis statut, bilan
+```
+
+M9 : un dossier de sortie par appel (`out/<essai>/helium`, `opus-1` à `opus-3`) ; passes, coûts et ligne « Important : N » de chaque passe dans `resultat.json`. `frugal-9-3` en M10 attend l'accord d'Anaël.

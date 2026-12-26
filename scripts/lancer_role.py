@@ -315,7 +315,27 @@ def session_agy(conversation: str) -> list[dict]:
     return [{"id": conversation, "chemin": str(dossier) if connu else None}]
 
 
-def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
+def empreinte_entrees(harnais: str, worktree: Path) -> dict[str, tuple[int, int]]:
+    """(mtime_ns, taille) des sessions déjà sous la racine du harnais avant le lancement."""
+    racine = racine_claude(worktree) if harnais == "claude" else racine_vibe()
+    empreintes: dict[str, tuple[int, int]] = {}
+    try:
+        entrees = list(racine.iterdir())
+    except OSError:
+        return empreintes
+    for e in entrees:
+        try:
+            st = e.stat()
+        except OSError:  # supprimée pendant le relevé : les suivantes restent à relever
+            continue
+        empreintes[e.name] = (st.st_mtime_ns, st.st_size)
+    return empreintes
+
+
+def sessions(harnais: str, worktree: Path, sid: str, t0: float,
+             avant: dict[str, tuple[int, int]] | None = None) -> list[dict]:
+    """`sid`, puis les sessions modifiées depuis `t0`. `avant` (empreinte_entrees) écarte celles restées telles
+    quelles : un appel précédent fini moins d'une seconde avant `t0` passe sinon la marge de date."""
     if harnais == "claude":
         racine = racine_claude(worktree)
         attendu = racine / f"{sid}.jsonl"
@@ -330,10 +350,11 @@ def sessions(harnais: str, worktree: Path, sid: str, t0: float) -> list[dict]:
         return liste
     for e in entrees:
         try:
-            recent = e.stat().st_mtime >= t0 - 1
+            st = e.stat()
         except OSError:
             continue
-        if not recent:
+        inchangee = (avant or {}).get(e.name) == (st.st_mtime_ns, st.st_size)
+        if inchangee or st.st_mtime < t0 - 1:
             continue
         if harnais == "claude" and e.is_file() and e.suffix == ".jsonl":
             ident = e.stem
@@ -733,6 +754,7 @@ def main(argv: list[str] | None = None) -> int:
     env = dict(os.environ, COST_KIT_STORY=a.story, COST_KIT_ROLE=a.role)
     delai_s = a.time_limit + (MARGE_VIBE_S if a.harnais == "vibe" else 0)
     stdin = {"claude": consigne, "antigravity": entree}.get(a.harnais)
+    sessions_avant = {} if agy else empreinte_entrees(a.harnais, worktree)
     t0 = time.time()
     try:
         rc, delai = lancer([exe, *args], worktree, env, stdin, out, err, delai_s)
@@ -791,7 +813,7 @@ def main(argv: list[str] | None = None) -> int:
             incidents.append("commits_absents")
     if a.role in ROLES_LECTURE and (head_apres != head_avant or statut(top, exclus) != avant):
         incidents.append("ecriture_inattendue")
-    m["sessions"] = session_agy(conversation) if agy else sessions(a.harnais, worktree, sid, t0)
+    m["sessions"] = session_agy(conversation) if agy else sessions(a.harnais, worktree, sid, t0, sessions_avant)
     return fin(incidents)
 
 
