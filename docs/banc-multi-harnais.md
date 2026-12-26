@@ -229,3 +229,52 @@ Une fois ces défauts traités de la même façon partout, l'avance de M7 tombe 
 - Tout défaut compté dans une configuration est à chercher dans le code de toutes les autres avant de conclure. À appliquer au banc Helium, en plus de sa règle figée.
 - Limites : deux stories, trois essais, un seul juge.
 - Pièces : `_hors-depot/banc-0.34.0-p3/lecture/` (rapports aveugles, comptes, correspondance, table).
+
+## Phase 4 — Helium second avis (M9) et développeur (M10), 2026-12-26
+
+Protocole et règle figés avant le premier essai : `docs/spec-banc-helium.md`. 6 essais M9 (`gemini-helium-medium` à la place de Haiku, sur le code de Sonnet de R0), 3 chaînes M10 sur `usine-6-12`, 9 jugements DeepSeek. Coût : 18,35 $ en équivalent API (M9 9,28 $, M10 7,75 $, juge 1,31 $), sur 30 $. Aucun incident.
+
+### Décision
+
+**Ni M9 ni M10 n'entre dans la grille.** R0 reste la référence. Niveau `indicatif`.
+
+- **M9 perd sur les deux critères** : part rejouée à 93 % et 97 % de R0 (80 % au plus demandés), et 13 défauts contre 11, dont 9 contre 6 sur `usine-6-12` (Q(R0) + 1 dépassé).
+- **M10 est au niveau** sur `usine-6-12` (7 contre 6), mais coûte 99 % de R0. Moyenne au-dessus de 2,10 $ : `frugal-9-3` n'est pas joué.
+
+### Coût
+
+| Configuration | `usine-6-12` (e1, e2, e3) | / R0 | `frugal-9-3` (e1, e2, e3) | / R0 |
+|---|---|---:|---|---:|
+| R0, avis et relecture | 1,18 / 1,29 / 1,74 $ | | 1,26 / 2,62 / 1,65 $ | |
+| M9, avis et relecture | 1,69 / 1,12 / 1,10 $ | 93 % | 2,16 / 1,35 / 1,86 $ | 97 % |
+| R0, chaîne entière | 2,42 / 2,54 / 2,90 $ | | non comparé | |
+| M10, chaîne entière | 3,11 / 2,35 / 2,29 $ | 99 % | non joué | |
+
+Dans M10, Helium ne coûte que 0,27 à 0,31 $ ; la session Claude (orchestration, second avis, relecture) coûte 1,98 à 2,84 $. Helium coûte 0,22 $ par second avis dans M9.
+
+### Défauts, compte figé en aveugle
+
+Même comptage qu'en phase 3 : une fiche dite présente compte, même jugée mineure.
+
+| Configuration | `usine-6-12` | Q | `frugal-9-3` | Q | Total |
+|---|---|---:|---|---:|---:|
+| R0 | 2, 2, 2 | 6 | 2, 1, 2 | 5 | 11 |
+| M9 | 3, 4, 2 | 9 | 1, 2, 1 | 4 | 13 |
+| M10 | 2, 3, 2 | 7 | | | |
+
+### Vérification dans le code (après ouverture de la correspondance)
+
+- **f07 (`/v1` doublé) reste dans les 3 livrés M9 de `usine-6-12`**, alors que R0 le corrige 3 fois sur 3 à partir du même code de Sonnet. C'est l'écart le plus net.
+- **f04 (`tool_choice: "any"`) reste dans M10 e3**, corrigé partout ailleurs. Le refus par un vrai serveur est probable, non observé ; le compte figé l'inclut parce que la fiche est dite présente.
+- **Le proxy système n'est pas neutralisé** dans M9 e3 et M10 e2 (aucun `trust_env`) ; il l'est dans les trois R0. Le juge ne le relève que dans M10 e2.
+- **f06 est corrigé dans M10 e3 seulement.** f05 est dans les 9 livrés de `usine-6-12`.
+- Le jeton CSS absent, compté en phase 3 dans R0 `frugal-9-3` e3, est jugé mineur ici dans M9 e3 : l'avance d'un défaut de M9 sur cette story ne tient pas.
+
+### Limites
+
+- Dans R0, Haiku recevait des pistes propres à la story ; Helium n'en avait pas. L'écart sur f07 peut venir en partie de là.
+- M9 mesure un **remplacement** de Haiku. Un avis de Helium **ajouté** à celui de Haiku n'est pas mesuré.
+- Antigravity seul (orchestration, développement et relecture) n'est pas mesuré.
+- Le juge des M9 est passé avant les M10 (PC sur batterie) ; seuil du pool à 5 Go pour les M10.
+- Deux stories, trois essais, un seul juge.
+- Pièces : `_hors-depot/banc-0.34.0-p4/lecture/`.
