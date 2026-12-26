@@ -705,8 +705,10 @@ def consigne_opus(e: dict, plan: dict, rac: Path, exclus: list[str], constats: s
                "chacun, corrige")
     liste = "\n"
     if constats is not None:
-        reprise = ("Reprends un par un les constats de la liste ci-dessous, même sur du code inchangé depuis la passe "
-                   "précédente : vérifie chacun, corrige")
+        # M11 : la relecture complète de M12, plus la liste ; M8 et M9 : la liste seule, consigne inchangée
+        reprise = ("Reprends un par un les constats de la liste ci-dessous"
+                   + (" et relève aussi les tiens sur tout ce diff" if plan["phase"] == 5 else "")
+                   + ", même sur du code inchangé depuis la passe précédente : vérifie chacun, corrige")
         liste = f"\n\nListe des constats :\n\n{constats.strip()}\n"
     # phase 5 : les clones des deux bras sont voisins ; phases 3 et 4 : consigne inchangée
     isole = (" Ne lis aucun fichier et n'explore aucun dossier hors du clone, sauf la spec ci-dessous, même par une "

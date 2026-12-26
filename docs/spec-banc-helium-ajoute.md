@@ -21,7 +21,7 @@ Les deux repartent du même livré R0 (HEAD final de P2, six essais), clone neuf
 - **M12, témoin** : la même passe d'Opus, sans avis et sans liste. Aucun appel à Antigravity.
 - **M8** (phase 3) : troisième bras déjà payé, non rejoué.
 
-Une seule passe d'Opus par essai, 3 $ au plus, effort medium. La consigne de M12 est celle de M11 sans la liste ; la phrase qui demande de la reprendre y devient « Relève tes constats sur tout ce diff, même sur du code inchangé depuis la passe précédente ». Elle ne dit pas qu'un avis manque.
+Une seule passe d'Opus par essai, 3 $ au plus, effort medium. Les deux consignes demandent la même relecture complète. M12 : « Relève tes constats sur tout ce diff, même sur du code inchangé depuis la passe précédente ». M11 : la même demande, précédée de « Reprends un par un les constats de la liste ci-dessous ». Celle de M12 ne dit pas qu'un avis manque. M8 ne demandait que de reprendre la liste : sa comparaison avec M12 est donc plus fragile (décision du 2026-12-26, avant tout essai).
 
 ## Devis
 

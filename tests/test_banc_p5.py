@@ -22,8 +22,8 @@ import banc_p5 as p5  # noqa: E402
 M11 = "P5/M11/usine-6-12/e1"
 M12 = "P5/M12/usine-6-12/e1"
 AUTRE = "P5/M11/frugal-9-3/e1"
-REPRISE = ("Reprends un par un les constats de la liste ci-dessous, même sur du code inchangé depuis la passe "
-           "précédente : vérifie chacun, corrige")
+REPRISE = ("Reprends un par un les constats de la liste ci-dessous et relève aussi les tiens sur tout ce diff, même "
+           "sur du code inchangé depuis la passe précédente : vérifie chacun, corrige")
 RELEVE = ("Relève tes constats sur tout ce diff, même sur du code inchangé depuis la passe précédente : vérifie chacun, "
           "corrige")
 ISOLE = ("Ne lis aucun fichier et n'explore aucun dossier hors du clone, sauf la spec ci-dessous, même par une "
