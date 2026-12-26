@@ -244,21 +244,58 @@ def test_plan_commite_regenere_a_l_identique(tmp_path):
 
 def test_plan_structure_ordre_et_plafonds():
     plan = br.generer_plan()
+    texte = json.dumps(plan)
     assert (plan["phase"], plan["graine"]) == ("r-agy", 345)
     assert plan["plafonds"] == {"etape1": 20.0, "etape2": 30.0}
     assert len(plan["etape1"]) == 6
-    assert len(plan["etape2"]) == 24
-    # Ordre strict : 12 A2/A3 d'abord, puis 6 A1, puis 6 A4
+    assert len(plan["etape2"]) == 21  # 12 A2/A3 + 6 A1 + 3 A4 (usine-6-12)
+    # Ordre strict : 12 A2/A3 d'abord, puis 6 A1, puis 3 A4 sur usine-6-12 seulement
     cfgs = [e["config"] for e in plan["etape2"]]
     assert set(cfgs[:12]) == {"A2", "A3"}
     assert cfgs[12:18] == ["A1"] * 6
-    assert cfgs[18:24] == ["A4"] * 6
-    assert set(plan["clones_juge_e1"]) == {e["id"] for e in plan["etape1"]}
-    assert set(plan["clones_juge_e2"]) == {e["id"] for e in plan["etape2"]}
-    assert len(plan["noms_a2_a3"]) == 12
+    assert cfgs[18:21] == ["A4"] * 3
+    assert {e["story"] for e in plan["etape2"] if e["config"] == "A4"} == {"usine-6-12"}
+    # Aucun nom neutre ni ordre aveugle déductible du plan commité
+    for interdit in ("J1-", "J2-", "P-usine", "P-frugal", "clones_juge", "contre_revues", "noms_a2_a3"):
+        assert interdit not in texte
     assert plan["modeles"]["dev"] == "gemini-helium-medium"
     assert plan["modeles"]["second_avis"] == "gemini-helium-medium"
     assert plan["modeles"]["reviewer_agy"] == "gemini-4-neon-medium"
+
+
+def test_correspondances_aveugles_systemrandom_hors_depot_et_stables(env_ragy, monkeypatch):
+    # Déjà créées au moment de prep, hors dépôt
+    f_juge = env_ragy["rac"] / "juge" / "correspondance.json"
+    f_a23 = env_ragy["rac"] / "bilan" / "aveugle-a2-a3" / "correspondance-a2-a3.json"
+    assert f_juge.is_file() and f_a23.is_file()
+    corr_j1 = json.loads(f_juge.read_text(encoding="utf-8"))
+    corr_p1 = json.loads(f_a23.read_text(encoding="utf-8"))
+    assert len([k for k in corr_j1 if k.startswith("J1-")]) == 6
+    assert len([k for k in corr_j1 if k.startswith("J2-")]) == 21
+    assert len([k for k in corr_p1 if k.startswith("P-")]) == 12
+
+    # Une relance de prep ou aveugle-a2-a3 ne change ni l'ordre ni les noms
+    assert br.main(["prep", str(env_ragy["plan_path"]), "--sans-sync"]) == 0
+    assert lance(env_ragy, "aveugle-a2-a3") == 0
+    assert json.loads(f_juge.read_text(encoding="utf-8")) == corr_j1
+    assert json.loads(f_a23.read_text(encoding="utf-8")) == corr_p1
+    assert list(json.loads(f_juge.read_text(encoding="utf-8")).items()) == list(corr_j1.items())
+    assert list(json.loads(f_a23.read_text(encoding="utf-8")).items()) == list(corr_p1.items())
+
+    # Vérifie que la création passe bien par random.SystemRandom (pas par Random(345))
+    appels = []
+    vrai_sr = br.random.SystemRandom
+
+    class TraceSR(vrai_sr):
+        def shuffle(self, x):
+            appels.append(len(x))
+            x.reverse()
+
+    monkeypatch.setattr(br.random, "SystemRandom", TraceSR)
+    autre_rac = env_ragy["tmp"] / "rac_autre"
+    br.correspondance_juge(env_ragy["plan"], autre_rac, creer=True)
+    br.correspondance_a2_a3(env_ragy["plan"], autre_rac, creer=True)
+    assert appels == [6, 21, 12]
 
 
 # ---------------------------------------------------------------- Étape 1 : R-AGY
@@ -372,12 +409,38 @@ def test_etape2_a2_a3_et_aveugle(env_ragy):
     assert lance(env_ragy, "aveugle-a2-a3") == 0
     d_av = env_ragy["rac"] / "bilan" / "aveugle-a2-a3"
     corr = json.loads((d_av / "correspondance-a2-a3.json").read_text(encoding="utf-8"))
-    assert len(corr) == 2
-    noms_par_cfg = {v["config"]: k for k, v in corr.items()}
-    patch_a2 = (d_av / f"{noms_par_cfg['A2']}.patch").read_text(encoding="utf-8")
-    patch_a3 = (d_av / f"{noms_par_cfg['A3']}.patch").read_text(encoding="utf-8")
+    assert len(corr) == 12  # tous les A2/A3 figés dès prep
+    noms_par_id = {v["id"]: k for k, v in corr.items()}
+    patch_a2 = (d_av / f"{noms_par_id[A2_U1]}.patch").read_text(encoding="utf-8")
+    patch_a3 = (d_av / f"{noms_par_id[A3_U1]}.patch").read_text(encoding="utf-8")
     assert "fix_opus_0.py" in patch_a2 and "Co-Authored-By" not in patch_a2
     assert "(aucun changement de code dans cette passe)" in patch_a3
+
+
+@pytest.mark.parametrize("cible_type", ["clone", "out"])
+def test_etape2_a2_et_a3_acces_autre_essai_annule_l_essai(env_ragy, cible_type):
+    env_ragy["regler"](passes_neon=[{"corrige": "code", "important": 0}])
+    assert lance(env_ragy, "etape1", "--only", RAGY_U1, "--sans-oracles") == 0
+    env_ragy["reset"]()
+
+    cible = (
+        env_ragy["rac"] / "clones" / "RAGY-usine-6-12-e1" / "dev_helium.py"
+        if cible_type == "clone"
+        else env_ragy["rac"] / "out" / RAGY_U1.replace("/", "__") / "resultat.json"
+    )
+    env_ragy["regler"](
+        outils_opus=[["Read", {"file_path": str(cible)}]],
+        outils_agy={"reviewer": [["view_file", {"AbsolutePath": str(cible)}]]},
+        passes_opus=[{"corrige": "code", "important": 1}],
+        passes_neon=[{"corrige": "code", "important": 1}],
+    )
+    assert lance(env_ragy, "etape2", "--only", f"{A2_U1},{A3_U1}", "--sans-sync", "--sans-oracles") == 1
+
+    r2, r3 = res_id(env_ragy, A2_U1), res_id(env_ragy, A3_U1)
+    assert any("A2 : accès interdit d'Opus" in i for i in r2["incidents"])
+    assert r2["a_rejouer"] is True and br.a_jouer(env_ragy["rac"], {"id": A2_U1}) is False
+    assert any("A3 : accès interdit (Neon témoin (A3))" in i for i in r3["incidents"])
+    assert r3["a_rejouer"] is True and br.a_jouer(env_ragy["rac"], {"id": A3_U1}) is False
 
 
 def test_etape2_a1_repart_de_sha_dev_sans_revue_neon_et_sans_reappeler_helium(env_ragy):

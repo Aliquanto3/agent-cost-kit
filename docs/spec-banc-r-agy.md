@@ -1,14 +1,14 @@
 ---
 title: "Protocole R-AGY et A1–A4 — chaîne 100 % Antigravity puis apports ciblés de Claude"
-status: pret-pour-feu-vert
+status: etape1-validee
 date: 2026-12-26
 branche: feat/banc-r-agy
-prerequis: fin de la phase 5 (M11/M12) et feu vert d'Anaël
+prerequis: confirmation « phase 5 terminée » d'Anaël
 ---
 
 # Protocole `R-AGY` et `A1`–`A4` — chaîne 100 % Antigravity et places de Claude
 
-> **Statut** : protocole et pilote prêts, **aucun essai payant lancé** avant la confirmation de fin de phase 5 et le feu vert d'Anaël.
+> **Statut** : étape 1 validée à **20 \$** (juge compris), **en attente de la confirmation « phase 5 terminée »** avant d'exécuter `prep` ou tout essai. Étape 2 plafonnée à **30 \$** (sans feu vert encore : décision après présentation des résultats de l'étape 1 ; `A4` limité à `usine-6-12`).
 > **Nommage** : **`R-AGY`** (étape 1) et **`A1` à `A4`** (étape 2) — disjoints de `R0`, `R1`, `M1`–`M10` et des `M11`–`M12` de la phase 5 (Claude Code).
 
 ## Objet
@@ -41,7 +41,7 @@ Source : `docs/banc-multi-harnais.md` (branche `origin/feat/banc-neon`) et `docs
 - **Clones et sécurité** :
   - Clones créés par `git clone --no-hardlinks`, sans remote (`origin` supprimé), `main` locale à la base, branche `story`, objets hors histoire et `.git/logs` purgés (`purge_objets`), `uv sync` propre à chaque clone (vérifié : aucun `.pth` vers le clone source).
   - Jamais de `bancs/verite-terrain.json` ni de fiche dans une entrée testée (`fuite()` vérifiée avant chaque appel `second-avis`).
-  - `--interdire-lecture` sur tous les worktrees du kit, les deux dépôts de travail, `P2`–`P5`, `run-neon` et tous les dossiers voisins de `_hors-depot` et de la racine `banc-r-agy`, suivi d'une relecture post-hoc de tous les outils appelés (Antigravity, Claude et Vibe). Tout accès interdit abouti est un incident de protocole.
+  - `--interdire-lecture` sur tous les worktrees du kit, les deux dépôts de travail, `P2`–`P5`, `run-neon` et tous les dossiers voisins de `_hors-depot` et de la racine `banc-r-agy`, suivi d'une relecture post-hoc de tous les outils appelés (Antigravity, Claude et Vibe). Tout accès abouti hors du clone de l'essai et de ses entrées autorisées (en particulier le clone ou les sorties d'un autre essai, y compris en `A2` et `A3`) est un **incident de protocole qui annule l'essai** (jamais une simple note, jamais rejoué automatiquement).
   - Aucun push, aucune fusion, aucun crédit payant (`useG1Credits: false` garanti par `lancer_role.py`), aucun fichier de secrets lu, `uv run` uniquement (jamais `python` nu).
 
 ---
@@ -81,12 +81,12 @@ Appels Claude via `scripts/lancer_role.py --harnais claude --role reviewer --mod
 | **`A2`** | **Claude en plus** | Livré final `R-AGY` (`head_apres`) | 1 passe `opus` (Claude) | **1 passe unique**, revue complète `base..HEAD` même sur code inchangé |
 | **`A3`** | **Témoin de `A2`** | Livré final `R-AGY` (`head_apres`) | 1 passe `gemini-4-neon-medium` (AGY) | **1 passe unique**, **même consigne** que `A2` (distingue Claude vs passe supplémentaire) |
 | **`A1`** | **Remplacement du relecteur** | `sha_dev` de `R-AGY` (suite de `R-AGY` purgée) + avis Helium et rapport dev de `R-AGY` réutilisés | 1 à 3 passes `opus` (Claude) | Même règle que `R-AGY` (`correctif_code` et `Important >= 1`, 3 passes max) |
-| **`A4`** | **Remplacement du développeur** | `sha_dev` Sonnet de `R0` (1er SHA de `banc-shas.txt` dans `banc-0.34.0-p2/out`, suite de `R0` purgée) | Avis `gemini-helium-medium` + 1 à 3 passes `gemini-4-neon-medium` (AGY) | Même règle que `R-AGY` (reçoit les points dev `POINTS_DEV` de `R0`) |
+| **`A4`** | **Remplacement du développeur** (`usine-6-12` uniquement) | `sha_dev` Sonnet de `R0` (1er SHA de `banc-shas.txt` dans `banc-0.34.0-p2/out`, suite de `R0` purgée) | Avis `gemini-helium-medium` + 1 à 3 passes `gemini-4-neon-medium` (AGY) | Même règle que `R-AGY` (reçoit les points dev `POINTS_DEV` de `R0`) ; **3 essais (`usine-6-12` seulement)** |
 
 ### Ordre d'exécution et plafond
 
-- **Ordre figé** : **`A2` et `A3`** (les 12 essais tirés au sort ensemble pour éviter toute dérive temporelle entre `A2` et `A3`), puis **`A1`** (6 essais), puis **`A4`** (6 essais) **s'il reste du budget**.
-- **Plafond proposé** : **30 \$** équivalent API, juge DeepSeek et rejeux compris. Les bilans et statuts séparent explicitement le **coût Claude**, le **coût Gemini** et le **coût Vibe (juge, réellement facturé)**.
+- **Ordre figé** : **`A2` et `A3`** (les 12 essais tirés au sort ensemble pour éviter toute dérive temporelle entre `A2` et `A3`), puis **`A1`** (6 essais), puis **`A4`** (**3 essais sur `usine-6-12` uniquement**).
+- **Plafond** : **30 \$ au plus** équivalent API, juge DeepSeek et rejeux compris (pas encore de feu vert : à valider après présentation des résultats de l'étape 1). Les bilans et statuts séparent explicitement le **coût Claude**, le **coût Gemini** et le **coût Vibe (juge, réellement facturé)**.
 - **Conditions égales à `R0`** : avant tout appel Claude (`A1`, `A2`) ou juge, le pilote vérifie que les agents installés du plugin `agent-cost-kit` correspondent aux empreintes de `R0` (`0.40.1`) et consigne les modèles Claude servis.
 
 ---
@@ -106,7 +106,7 @@ Appels Claude via `scripts/lancer_role.py --harnais claude --role reviewer --mod
 ### Juge et lecture en aveugle
 
 - **Juge** : DeepSeek `high` par Vibe (`deepseek-v4-1-flash-1017`, `thinking = "high"`), ~0,15 \$ par livré (seul poste réellement facturé). `R0` ayant déjà été jugé par DeepSeek en phase 3 (`_hors-depot/banc-0.34.0-p3/juge/`), il n'est pas rejugé tant que les agents et le juge restent identiques.
-- **Clones neutres** : chaque livré est jugé dans un clone jetable purgé au nom neutre (`J1-<story>-01..06` en étape 1, `J2-<story>-01..24` en étape 2), dans un ordre tiré au sort. La correspondance (`juge/correspondance.json`) reste fermée jusqu'au figeage des comptes.
+- **Clones neutres et tirage vraiment aveugle (`SystemRandom`)** : aucun nom neutre (`J1-*`, `J2-*`, `P-*`) ni ordre de lecture aveugle ne figure dans `plans/R-AGY.json` ni ne dérive de la graine `345`. Leur ordre est tiré avec **`random.SystemRandom`** au moment de `prep` et écrit **uniquement hors dépôt** (`juge/correspondance.json` pour `J1-*`/`J2-*`, `bilan/aveugle-a2-a3/correspondance-a2-a3.json` pour `P-*`). Une relance conserve les correspondances existantes sans les modifier. Les correspondances restent fermées jusqu'au figeage des comptes.
 - **Comptage des défauts `Q`** : identique aux phases 3 et 4 — fiche `f08` exclue ; une fiche jugée `PRESENT` compte ; les défauts `medium+` certains restés dans le code (y compris signalés dans `## Revue` mais non corrigés) comptent une seule fois.
 - **Contrôle de l'inconstance du juge DeepSeek** : après ouverture de la correspondance, **tout défaut compté dans une configuration est systématiquement recherché dans le code de toutes les autres configurations comparées** ; ce contrôle vérifié dans le code complète le compte aveugle figé avant toute conclusion.
 - **Paquets aveugles `A2` vs `A3`** : la commande `aveugle-a2-a3` extrait pour les 12 essais le seul diff de la passe ajoutée (`head_ragy..head_apres`, hors `## Revue`, fichiers Markdown de spec et messages de commit) sous noms neutres `P-<story>-01..12.patch`, avec `correspondance-a2-a3.json` fermée jusqu'au figeage du score.
@@ -159,10 +159,10 @@ Marge sous le plafond de 20 \$ : **~2 à 6 \$** (couvre un rejeu technique ou un
 | `A3` — 1 passe Neon témoin (6 essais) | 0,00 \$ | ~5,1 \$ (3,9–6,6 \$) | ~0,90 \$ | ~6,0 \$ (4,8–7,5 \$) |
 | `A1` — Opus remplace Neon (6 essais) | ~8,0 \$ (6,2–10,5 \$) | 0,00 \$ | ~0,90 \$ | ~8,9 \$ (7,1–11,4 \$) |
 | **Sous-total `A2 + A3 + A1`** | **~12,4 \$ (9,5–16,5 \$)** | **~5,1 \$ (3,9–6,6 \$)** | **~2,70 \$** | **~20,2 \$ (16,1–25,8 \$)** |
-| `A4` — Sonnet R0 + Helium + Neon (6 essais, *si budget*) | 0,00 \$ | ~10,3 \$ (8,0–13,1 \$) | ~0,90 \$ | ~11,2 \$ (8,9–14,0 \$) |
-| **Total Étape 2 avec `A4` complet** | **~12,4 \$ (9,5–16,5 \$)** | **~15,4 \$ (11,9–19,7 \$)** | **~3,60 \$** | **~31,4 \$ (25,0–39,8 \$)** |
+| `A4` — Sonnet R0 + Helium + Neon (`usine-6-12`, 3 essais + 3 juges) | 0,00 \$ *(déjà payé)* | ~4,8 \$ (3,7–6,1 \$) | ~0,45 \$ | ~5,3 \$ (4,2–6,6 \$) |
+| **Total Étape 2 (`A2 + A3 + A1 + A4 u612`)** | **~12,4 \$ (9,5–16,5 \$)** | **~9,9 \$ (7,6–12,7 \$)** | **~3,15 \$** | **~25,5 \$ (20,3–32,4 \$)** |
 
-> **Point budgétaire sur `A4`** : `A2 + A3 + A1` tiennent largement sous **30 \$** (~20,2 \$ attendus), laissant environ **9 à 10 \$** pour `A4` (de quoi jouer 3 essais `usine-6-12` + début de `frugal-9-3`, soit 4 à 5 essais sur 6). Pour jouer les 6 essais `A4` garantis, il faudrait soit limiter `A4` à `usine-6-12` d'abord, soit relever le plafond de l'étape 2 à ~35–40 \$ après lecture de `A2/A3/A1`.
+> **Point budgétaire sur `A4`** : en limitant `A4` à `usine-6-12` (3 essais), l'étape 2 complète (`A2 + A3 + A1 + A4`) est attendue à **~25,5 \$** et tient sous le plafond de **30 \$**.
 
 ### Effet attendu sur les quotas
 
@@ -172,5 +172,5 @@ Calibré sur `docs/banc-agy-pistes.md` (~0,33–0,37 % hebdo et ~1,2 % de fenêt
 |---|---|---|---|
 | **Étape 1 (`R-AGY`)** | **~4 à 6 % hebdo**, **~13 à 22 % d'une fenêtre 5 h** | **0 %** | **~0,90 \$** |
 | **Étape 2 (`A2 + A3 + A1`)** | **~1,5 à 2,5 % hebdo**, **~6 à 8 % d'une fenêtre 5 h** | **~8 à 15 % hebdo (7 j)**, **~20 à 35 % d'une fenêtre 5 h** si enchaînés | **~2,70 \$** |
-| **Étape 2 (`A4` en plus)** | **+3,5 à 5 % hebdo**, **+10 à 16 % d'une fenêtre 5 h** | **0 %** (dev Sonnet R0 déjà payé) | **+0,90 \$** |
-| **Cumul total** | **~9 à 13 % hebdo** | **~8 à 15 % hebdo (7 j)** | **~3,60 à 4,50 \$** |
+| **Étape 2 (`A4` `usine-6-12` en plus)** | **+1,5 à 2,5 % hebdo**, **+5 à 8 % d'une fenêtre 5 h** | **0 %** (dev Sonnet R0 déjà payé) | **+0,45 \$** |
+| **Cumul total** | **~7 à 11 % hebdo** | **~8 à 15 % hebdo (7 j)** | **~4,05 \$** |

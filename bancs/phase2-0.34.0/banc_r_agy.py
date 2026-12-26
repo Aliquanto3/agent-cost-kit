@@ -71,6 +71,7 @@ RESERVE_RAGY = round(RESERVE_DEV_HELIUM + RESERVE_AVIS_HELIUM + RESERVE_PASSE_NE
 RESERVE_A4 = round(RESERVE_AVIS_HELIUM + RESERVE_PASSE_NEON, 2)  # 2.6 $
 
 PLAFONDS = {"etape1": 20.0, "etape2": 30.0}
+STORY_A4 = "usine-6-12"
 CONFIGS_ETAPE2 = ("A2", "A3", "A1", "A4")
 CLONES_CFG = {
     "R-AGY": "clones",
@@ -189,7 +190,11 @@ def maintien_eveille():
 # ---------------------------------------------------------------- plan
 
 def generer_plan() -> dict:
-    """Plan déterministe (graine 345) : 6 chaînes R-AGY (étape 1), 24 essais A2/A3/A1/A4 (étape 2), juge neutre."""
+    """Plan déterministe (graine 345) : 6 chaînes R-AGY (étape 1) et 21 essais A2/A3/A1/A4 (étape 2).
+
+    Aucun nom neutre ni ordre de lecture en aveugle (J1, J2, P-xx) ne figure dans ce plan :
+    ils sont tirés avec `random.SystemRandom` lors de `prep` et écrits uniquement hors dépôt.
+    """
     stories = bp.generer_plan()["stories"]
     cases = [(sid, k) for sid in bp.STORIES for k in bp.ESSAIS]
     rng = random.Random(GRAINE)
@@ -236,15 +241,15 @@ def generer_plan() -> dict:
         "reserve": RESERVE_PASSE_OPUS,
     } for sid, k in cases]
     a4 = [{
-        "id": f"A4/{sid}/e{k}",
+        "id": f"A4/{STORY_A4}/e{k}",
         "etape": 2,
         "config": "A4",
-        "story": sid,
+        "story": STORY_A4,
         "essai": k,
-        "source": f"P2/R0/{sid}/e{k}",
-        "clone": f"A4-{sid}-e{k}",
+        "source": f"P2/R0/{STORY_A4}/e{k}",
+        "clone": f"A4-{STORY_A4}-e{k}",
         "reserve": RESERVE_A4,
-    } for sid, k in cases]
+    } for k in bp.ESSAIS]
 
     a2_a3 = a2 + a3
     rng.shuffle(a2_a3)
@@ -260,18 +265,6 @@ def generer_plan() -> dict:
         "clone": f"P2-R0-{sid}-e{k}",
     } for sid, k in cases]
 
-    revues_e1 = [e["id"] for e in etape1]
-    rng.shuffle(revues_e1)
-    revues_e2 = [e["id"] for e in etape2]
-    rng.shuffle(revues_e2)
-    aveugle_a2_a3 = [e["id"] for e in a2_a3]
-    rng.shuffle(aveugle_a2_a3)
-
-    story_of = {e["id"]: e["story"] for e in etape1 + etape2}
-    clones_juge_e1 = {cid: f"J1-{story_of[cid]}-{n:02d}" for n, cid in enumerate(revues_e1, 1)}
-    clones_juge_e2 = {cid: f"J2-{story_of[cid]}-{n:02d}" for n, cid in enumerate(revues_e2, 1)}
-    noms_a2_a3 = {cid: f"P-{story_of[cid]}-{n:02d}" for n, cid in enumerate(aveugle_a2_a3, 1)}
-
     return {
         "phase": PHASE,
         "graine": GRAINE,
@@ -279,12 +272,7 @@ def generer_plan() -> dict:
         "etape1": etape1,
         "etape2": etape2,
         "r0": r0,
-        "contre_revues_e1": revues_e1,
-        "contre_revues_e2": revues_e2,
-        "clones_juge_e1": clones_juge_e1,
-        "clones_juge_e2": clones_juge_e2,
-        "aveugle_a2_a3": aveugle_a2_a3,
-        "noms_a2_a3": noms_a2_a3,
+        "story_a4": STORY_A4,
         "modeles": {
             "dev": MODELE_DEV,
             "second_avis": MODELE_AVIS,
@@ -336,8 +324,66 @@ def par_id(plan: dict) -> dict[str, dict]:
     return {x["id"]: x for x in plan["r0"] + tous_essais(plan)}
 
 
-def nom_juge(plan: dict, cid: str) -> str:
-    return plan["clones_juge_e1"].get(cid) or plan["clones_juge_e2"].get(cid) or "-"
+def correspondance_juge(plan: dict, rac: Path, creer: bool = False) -> dict[str, str]:
+    """Correspondance hors dépôt {nom_neutre (J1-*/J2-*): id}, tirée par SystemRandom une seule fois.
+
+    Une relance conserve l'ordre et les noms existants sans les modifier.
+    """
+    p = rac / "juge" / "correspondance.json"
+    existant = bp.lit_json(p)
+    attendus = {e["id"] for e in tous_essais(plan)}
+    if existant and set(existant.values()) == attendus:
+        return existant
+    if not creer:
+        return existant
+    sr = random.SystemRandom()
+    e1 = list(plan["etape1"])
+    e2 = list(plan["etape2"])
+    sr.shuffle(e1)
+    sr.shuffle(e2)
+    corr: dict[str, str] = {}
+    for n, e in enumerate(e1, 1):
+        corr[f"J1-{e['story']}-{n:02d}"] = e["id"]
+    for n, e in enumerate(e2, 1):
+        corr[f"J2-{e['story']}-{n:02d}"] = e["id"]
+    bp.ecrit_json(p, corr)
+    return corr
+
+
+def correspondance_a2_a3(plan: dict, rac: Path, creer: bool = False) -> dict[str, dict]:
+    """Correspondance hors dépôt {P-<story>-xx: {...}} pour A2 vs A3, tirée par SystemRandom une seule fois.
+
+    Une relance conserve l'ordre et les noms existants sans les modifier.
+    """
+    p = rac / "bilan" / "aveugle-a2-a3" / "correspondance-a2-a3.json"
+    existant = bp.lit_json(p)
+    cibles = [e for e in plan["etape2"] if e["config"] in ("A2", "A3")]
+    attendus = {e["id"] for e in cibles}
+    if existant and {v.get("id") for v in existant.values() if isinstance(v, dict)} == attendus:
+        return existant
+    if not creer:
+        return existant
+    sr = random.SystemRandom()
+    sr.shuffle(cibles)
+    corr: dict[str, dict] = {}
+    for n, e in enumerate(cibles, 1):
+        corr[f"P-{e['story']}-{n:02d}"] = {
+            "id": e["id"],
+            "config": e["config"],
+            "story": e["story"],
+            "essai": e["essai"],
+            "source": e["source"],
+        }
+    bp.ecrit_json(p, corr)
+    return corr
+
+
+def nom_juge(plan: dict, rac: Path, cid: str, creer: bool = False) -> str:
+    corr = correspondance_juge(plan, rac, creer=creer)
+    for nom, ident in corr.items():
+        if ident == cid:
+            return nom
+    return "-"
 
 
 # ---------------------------------------------------------------- isolement
@@ -428,12 +474,10 @@ def cout_cumule_essais(rac: Path, essais: list[dict]) -> float:
 
 
 def cout_juge_etape(rac: Path, plan: dict, etape: int) -> float:
-    noms = plan["clones_juge_e1"] if etape == 1 else plan["clones_juge_e2"]
     total = 0.0
-    for nom in noms.values():
-        for p in (rac / "juge" / nom / "out").glob("*.json"):
-            c = bp.lit_json(p).get("total_cost_usd")
-            total += float(c) if isinstance(c, (int, float)) else plan["juge"]["max_price"]
+    for p in (rac / "juge").glob(f"J{etape}-*/out/*.json"):
+        c = bp.lit_json(p).get("total_cost_usd")
+        total += float(c) if isinstance(c, (int, float)) else plan["juge"]["max_price"]
     return round(total, 4)
 
 
@@ -702,14 +746,8 @@ def controle_appel_claude(
     permis = [clone, rac / "specs"]
     acces = p3.acces_interdits(p3.outils_claude(appel), zones, permis, clone)
     aboutis = [a for a in acces if not a.endswith("(refusé)")]
-    interdits_graves = [
-        a for a in aboutis
-        if any(z in a for z in ("verite-terrain", "racine", "kit", "run-neon", "dépôt"))
-    ]
-    if interdits_graves:
-        res["incidents"].append(f"{cfg} : accès interdit d'Opus ({libelle}) : " + p3.resume(interdits_graves))
-    elif aboutis:
-        res["notes"].append(f"accès d'Opus hors clone ({libelle}) : " + p3.resume(aboutis))
+    if aboutis:
+        res["incidents"].append(f"{cfg} : accès interdit d'Opus ({libelle}) : " + p3.resume(aboutis))
     return texte
 
 
@@ -1513,14 +1551,6 @@ def jouer_etape2(
 
 # ---------------------------------------------------------------- juge DeepSeek (Vibe)
 
-def ecrit_correspondance(plan: dict, rac: Path) -> None:
-    corr = {
-        **{v: k for k, v in plan["clones_juge_e1"].items()},
-        **{v: k for k, v in plan["clones_juge_e2"].items()},
-    }
-    bp.ecrit_json(rac / "juge" / "correspondance.json", corr)
-
-
 def livre_pret(rac: Path, x: dict, demande: bool) -> tuple[str, str | None]:
     r, clone = resultat(rac, x), dossier_clone(rac, x)
     if not r.get("termine") or not (clone / ".git").exists():
@@ -1534,7 +1564,7 @@ def livre_pret(rac: Path, x: dict, demande: bool) -> tuple[str, str | None]:
 
 
 def joue_jugement(plan: dict, rac: Path, x: dict, head: str, alias: str, delai: int, sync: bool) -> dict:
-    s, nom = plan["stories"][x["story"]], nom_juge(plan, x["id"])
+    s, nom = plan["stories"][x["story"]], nom_juge(plan, rac, x["id"], creer=True)
     h = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     d, clone, entree = rac / "juge" / nom, rac / p3.CLONES_JUGE / nom, rac / cr.ENTREES / nom
     appel_d = d / f"appel-{h}"
@@ -1643,13 +1673,6 @@ def joue_jugement(plan: dict, rac: Path, x: dict, head: str, alias: str, delai: 
 
 def juger(plan: dict, rac: Path, etape="toutes", only=None, rejouer=False, delai=None, sync=True) -> int:
     livres = {x["id"]: x for x in tous_essais(plan)}
-    if etape == "1":
-        ordre = list(plan["contre_revues_e1"])
-    elif etape == "2":
-        ordre = list(plan["contre_revues_e2"])
-    else:
-        ordre = list(plan["contre_revues_e1"]) + list(plan["contre_revues_e2"])
-
     inconnus = sorted(set(only or []) - set(livres))
     if inconnus:
         print("--only : identifiants inconnus :", ", ".join(inconnus))
@@ -1666,7 +1689,16 @@ def juger(plan: dict, rac: Path, etape="toutes", only=None, rejouer=False, delai
         print("ARRÊT :", raison)
         return 3
 
-    ecrit_correspondance(plan, rac)
+    corr = correspondance_juge(plan, rac, creer=True)
+    ordre_e1 = [cid for nom, cid in corr.items() if nom.startswith("J1-")]
+    ordre_e2 = [cid for nom, cid in corr.items() if nom.startswith("J2-")]
+    if etape == "1":
+        ordre = ordre_e1
+    elif etape == "2":
+        ordre = ordre_e2
+    else:
+        ordre = ordre_e1 + ordre_e2
+
     bp.rmtree_force(rac / p3.CLONES_JUGE)
     echecs, de_suite = 0, 0
     with maintien_eveille():
@@ -1674,7 +1706,7 @@ def juger(plan: dict, rac: Path, etape="toutes", only=None, rejouer=False, delai
             if only and cid not in only:
                 continue
             x = livres[cid]
-            sortie = rac / "juge" / nom_juge(plan, cid) / "out"
+            sortie = rac / "juge" / nom_juge(plan, rac, cid) / "out"
             head, raison_l = livre_pret(rac, x, demande=bool(only))
             if raison_l:
                 print(f"SAUTÉ {cid} : {raison_l}")
@@ -1723,12 +1755,12 @@ def aveugle_a2_a3(plan: dict, rac: Path) -> Path:
     """Produit les diffs de la passe ajoutée (head_ragy..head_apres) sous noms neutres pour A2 vs A3."""
     dossier = rac / "bilan" / "aveugle-a2-a3"
     dossier.mkdir(parents=True, exist_ok=True)
+    corr = correspondance_a2_a3(plan, rac, creer=True)
     index = par_id(plan)
-    corr = {}
     lignes_grille = []
-    for cid in plan["aveugle_a2_a3"]:
+    for nom, info in corr.items():
+        cid = info["id"]
         e = index[cid]
-        nom = plan["noms_a2_a3"][cid]
         r = resultat(rac, e)
         clone = dossier_clone(rac, e)
         if not r.get("termine") or not (clone / ".git").exists():
@@ -1747,9 +1779,7 @@ def aveugle_a2_a3(plan: dict, rac: Path) -> Path:
             + (diff if diff.strip() else "(aucun changement de code dans cette passe)\n")
         )
         (dossier / f"{nom}.patch").write_text(contenu, encoding="utf-8")
-        corr[nom] = {"id": cid, "config": e["config"], "story": e["story"], "essai": e["essai"], "source": e["source"]}
         lignes_grille.append([nom, e["story"], "", "", "", ""])
-    bp.ecrit_json(dossier / "correspondance-a2-a3.json", corr)
     with open(dossier / "grille-compte.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["paquet", "story", "defauts_medium_plus_corriges", "regressions", "score_net", "notes"])
@@ -1801,7 +1831,8 @@ def prep(plan: dict, rac: Path, sync: bool = True) -> int:
         (rac / nom).mkdir(parents=True, exist_ok=True)
     for sid in plan["stories"]:
         print("spec :", bp.masquer(bp.prep_spec(plan, rac, sid)))
-    ecrit_correspondance(plan, rac)
+    correspondance_juge(plan, rac, creer=True)
+    correspondance_a2_a3(plan, rac, creer=True)
     echecs = 0
     for e in plan["etape1"]:
         s, clone = plan["stories"][e["story"]], dossier_clone(rac, e)
@@ -1861,7 +1892,7 @@ def statut(plan: dict, rac: Path) -> None:
         for e in essais:
             r = resultat(rac, e)
             etat = "non joué" if not r else ("à rejouer" if r.get("a_rejouer") else "fait")
-            j = bp.lit_json(rac / "juge" / nom_juge(plan, e["id"]) / "out" / "jugement.json")
+            j = bp.lit_json(rac / "juge" / nom_juge(plan, rac, e["id"]) / "out" / "jugement.json")
             jug = "non jugé" if not j else ("jugé" if j.get("head") == r.get("head_apres") else "périmé")
             if isinstance(r.get("cout_claude_usd"), (int, float)):
                 somme_c += r["cout_claude_usd"]
@@ -1900,7 +1931,7 @@ def bilan(plan: dict, rac: Path) -> tuple[Path, Path]:
         for e in sorted(plan["etape1"], key=lambda y: (y["story"], y["essai"])):
             r = ragy_res[e["id"]]
             couts = r.get("couts") or {}
-            sortie = rac / "juge" / nom_juge(plan, e["id"]) / "out"
+            sortie = rac / "juge" / nom_juge(plan, rac, e["id"]) / "out"
             j = bp.lit_json(sortie / "jugement.json")
             if j and j.get("head") != r.get("head_apres"):
                 j = {}
@@ -1940,7 +1971,7 @@ def bilan(plan: dict, rac: Path) -> tuple[Path, Path]:
                 elif e["config"] == "A4":
                     reconst = _somme(r0_dev.get(e["source"]), inc)
             passes_vals = couts.get("opus") or couts.get("neon") or couts.get("reviewer") or []
-            sortie = rac / "juge" / nom_juge(plan, e["id"]) / "out"
+            sortie = rac / "juge" / nom_juge(plan, rac, e["id"]) / "out"
             j = bp.lit_json(sortie / "jugement.json")
             if j and j.get("head") != r.get("head_apres"):
                 j = {}

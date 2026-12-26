@@ -255,16 +255,6 @@
    "reserve": 3.0
   },
   {
-   "id": "A4/usine-6-12/e2",
-   "etape": 2,
-   "config": "A4",
-   "story": "usine-6-12",
-   "essai": 2,
-   "source": "P2/R0/usine-6-12/e2",
-   "clone": "A4-usine-6-12-e2",
-   "reserve": 2.6
-  },
-  {
    "id": "A4/usine-6-12/e1",
    "etape": 2,
    "config": "A4",
@@ -275,36 +265,6 @@
    "reserve": 2.6
   },
   {
-   "id": "A4/frugal-9-3/e3",
-   "etape": 2,
-   "config": "A4",
-   "story": "frugal-9-3",
-   "essai": 3,
-   "source": "P2/R0/frugal-9-3/e3",
-   "clone": "A4-frugal-9-3-e3",
-   "reserve": 2.6
-  },
-  {
-   "id": "A4/frugal-9-3/e2",
-   "etape": 2,
-   "config": "A4",
-   "story": "frugal-9-3",
-   "essai": 2,
-   "source": "P2/R0/frugal-9-3/e2",
-   "clone": "A4-frugal-9-3-e2",
-   "reserve": 2.6
-  },
-  {
-   "id": "A4/frugal-9-3/e1",
-   "etape": 2,
-   "config": "A4",
-   "story": "frugal-9-3",
-   "essai": 1,
-   "source": "P2/R0/frugal-9-3/e1",
-   "clone": "A4-frugal-9-3-e1",
-   "reserve": 2.6
-  },
-  {
    "id": "A4/usine-6-12/e3",
    "etape": 2,
    "config": "A4",
@@ -312,6 +272,16 @@
    "essai": 3,
    "source": "P2/R0/usine-6-12/e3",
    "clone": "A4-usine-6-12-e3",
+   "reserve": 2.6
+  },
+  {
+   "id": "A4/usine-6-12/e2",
+   "etape": 2,
+   "config": "A4",
+   "story": "usine-6-12",
+   "essai": 2,
+   "source": "P2/R0/usine-6-12/e2",
+   "clone": "A4-usine-6-12-e2",
    "reserve": 2.6
   }
  ],
@@ -359,102 +329,7 @@
    "clone": "P2-R0-frugal-9-3-e3"
   }
  ],
- "contre_revues_e1": [
-  "RAGY/frugal-9-3/e3",
-  "RAGY/usine-6-12/e1",
-  "RAGY/usine-6-12/e2",
-  "RAGY/frugal-9-3/e1",
-  "RAGY/frugal-9-3/e2",
-  "RAGY/usine-6-12/e3"
- ],
- "contre_revues_e2": [
-  "A1/frugal-9-3/e2",
-  "A4/usine-6-12/e2",
-  "A4/usine-6-12/e1",
-  "A3/frugal-9-3/e2",
-  "A4/frugal-9-3/e1",
-  "A3/frugal-9-3/e1",
-  "A3/usine-6-12/e2",
-  "A2/usine-6-12/e3",
-  "A1/usine-6-12/e1",
-  "A1/frugal-9-3/e1",
-  "A1/frugal-9-3/e3",
-  "A2/usine-6-12/e2",
-  "A2/frugal-9-3/e2",
-  "A4/frugal-9-3/e3",
-  "A2/frugal-9-3/e3",
-  "A1/usine-6-12/e3",
-  "A3/usine-6-12/e3",
-  "A2/frugal-9-3/e1",
-  "A4/frugal-9-3/e2",
-  "A2/usine-6-12/e1",
-  "A4/usine-6-12/e3",
-  "A3/frugal-9-3/e3",
-  "A3/usine-6-12/e1",
-  "A1/usine-6-12/e2"
- ],
- "clones_juge_e1": {
-  "RAGY/frugal-9-3/e3": "J1-frugal-9-3-01",
-  "RAGY/usine-6-12/e1": "J1-usine-6-12-02",
-  "RAGY/usine-6-12/e2": "J1-usine-6-12-03",
-  "RAGY/frugal-9-3/e1": "J1-frugal-9-3-04",
-  "RAGY/frugal-9-3/e2": "J1-frugal-9-3-05",
-  "RAGY/usine-6-12/e3": "J1-usine-6-12-06"
- },
- "clones_juge_e2": {
-  "A1/frugal-9-3/e2": "J2-frugal-9-3-01",
-  "A4/usine-6-12/e2": "J2-usine-6-12-02",
-  "A4/usine-6-12/e1": "J2-usine-6-12-03",
-  "A3/frugal-9-3/e2": "J2-frugal-9-3-04",
-  "A4/frugal-9-3/e1": "J2-frugal-9-3-05",
-  "A3/frugal-9-3/e1": "J2-frugal-9-3-06",
-  "A3/usine-6-12/e2": "J2-usine-6-12-07",
-  "A2/usine-6-12/e3": "J2-usine-6-12-08",
-  "A1/usine-6-12/e1": "J2-usine-6-12-09",
-  "A1/frugal-9-3/e1": "J2-frugal-9-3-10",
-  "A1/frugal-9-3/e3": "J2-frugal-9-3-11",
-  "A2/usine-6-12/e2": "J2-usine-6-12-12",
-  "A2/frugal-9-3/e2": "J2-frugal-9-3-13",
-  "A4/frugal-9-3/e3": "J2-frugal-9-3-14",
-  "A2/frugal-9-3/e3": "J2-frugal-9-3-15",
-  "A1/usine-6-12/e3": "J2-usine-6-12-16",
-  "A3/usine-6-12/e3": "J2-usine-6-12-17",
-  "A2/frugal-9-3/e1": "J2-frugal-9-3-18",
-  "A4/frugal-9-3/e2": "J2-frugal-9-3-19",
-  "A2/usine-6-12/e1": "J2-usine-6-12-20",
-  "A4/usine-6-12/e3": "J2-usine-6-12-21",
-  "A3/frugal-9-3/e3": "J2-frugal-9-3-22",
-  "A3/usine-6-12/e1": "J2-usine-6-12-23",
-  "A1/usine-6-12/e2": "J2-usine-6-12-24"
- },
- "aveugle_a2_a3": [
-  "A3/usine-6-12/e3",
-  "A2/usine-6-12/e2",
-  "A3/usine-6-12/e2",
-  "A2/usine-6-12/e3",
-  "A3/frugal-9-3/e2",
-  "A3/usine-6-12/e1",
-  "A3/frugal-9-3/e3",
-  "A2/usine-6-12/e1",
-  "A2/frugal-9-3/e1",
-  "A3/frugal-9-3/e1",
-  "A2/frugal-9-3/e3",
-  "A2/frugal-9-3/e2"
- ],
- "noms_a2_a3": {
-  "A3/usine-6-12/e3": "P-usine-6-12-01",
-  "A2/usine-6-12/e2": "P-usine-6-12-02",
-  "A3/usine-6-12/e2": "P-usine-6-12-03",
-  "A2/usine-6-12/e3": "P-usine-6-12-04",
-  "A3/frugal-9-3/e2": "P-frugal-9-3-05",
-  "A3/usine-6-12/e1": "P-usine-6-12-06",
-  "A3/frugal-9-3/e3": "P-frugal-9-3-07",
-  "A2/usine-6-12/e1": "P-usine-6-12-08",
-  "A2/frugal-9-3/e1": "P-frugal-9-3-09",
-  "A3/frugal-9-3/e1": "P-frugal-9-3-10",
-  "A2/frugal-9-3/e3": "P-frugal-9-3-11",
-  "A2/frugal-9-3/e2": "P-frugal-9-3-12"
- },
+ "story_a4": "usine-6-12",
  "modeles": {
   "dev": "gemini-helium-medium",
   "second_avis": "gemini-helium-medium",
