@@ -112,3 +112,14 @@ Base : `feat/banc-p4` (PR empilée), à jour ; pas de rebase sur `master`.
 - Portabilité Linux : rien à signaler (CI Ubuntu verte sur le SHA revu). Complexité : 0 constat.
 
 Limite restante : le contrôle lit les paramètres des outils. Un `cd ../..` suivi, dans un autre appel, d'un chemin relatif n'est vu que par la note du `cd` ; relire les `notes` avant de compter.
+
+### Passe 2 (2026-12-26, SHA revu 46d95f3, CI verte)
+
+Portée : `e93928e..46d95f3`. Base inchangée, pas de rebase. Aucun Important, aucun code modifié.
+
+- Correctifs de la passe 1 : ils tiennent. Ordre tiré par `SystemRandom`, écrit dans la seule correspondance ; contrôle d'isolement rejoué sur les 15 passes d'Opus de M8 et M9 (un seul essai signalé, le même) et sur 23 accès construits. Spec, clone, `out/<essai>`, chemins Windows et `/c/...`, cache uv et dossier temporaire ne déclenchent rien.
+- Consignes : celles de M8 et M9 sont identiques à l'octet à celles d'avant la phase 5 (24 comparaisons). M11 et M12 ne diffèrent que par la demande de reprendre la liste et la liste elle-même.
+- **Nit**, low, relecteur, noté : un `../` nu dans un motif de `Grep`, un `'../..'` dans du code écrit par heredoc ou `sys.path.insert(0, '..')` compte comme un accès et annule l'essai. Jamais vu dans les 15 passes réelles. Avant de payer un `--rejouer`, lire l'incident : `racine` ou `racine/clones-p5` sans rien derrière peut être ce cas ; le trancher avec la transcription et soumettre à Anaël.
+- **Nit**, low, relecteur, noté : `cd ../../.. ; cat banc-0.34.0-p3/...` dans une même commande échappe à l'incident ; il ne reste que la note du `cd`. Relire les `notes` avant de compter, comme déjà prévu.
+- **Nit**, low, relecteur, noté : le masquage laisse passer `M11 3 constats` (chiffre après le nom, exception des tracés SVG) et une allusion comme « second avis » dans un commentaire. Aucune consigne ne donne à Opus le nom de sa configuration. Signaler toute allusion à une liste reçue lors de la lecture.
+- Complexité : 0 constat.
