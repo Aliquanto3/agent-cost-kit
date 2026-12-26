@@ -695,19 +695,26 @@ def consigne_neon(e: dict, plan: dict, rac: Path, diff: Path) -> str:
 
 
 def consigne_opus(e: dict, plan: dict, rac: Path, exclus: list[str], constats: str | None) -> str:
-    """`constats` None (M12) : la même consigne, sans la liste ni la phrase qui demande de la reprendre."""
+    """`constats` None (M12) : la même consigne sans la liste ; la phrase qui demande de la reprendre devient celle
+    d'une relecture complète, sinon la règle des passes suivantes du reviewer la limiterait à un diff vide."""
     s = plan["stories"][e["story"]]
     clone = bp.chemin_posix(dossier_clone(rac, e))
     spec = bp.chemin_posix(rac / "specs" / f"{e['story']}.md")
     dans_clone = [n for n in exclus if (dossier_clone(rac, e) / n).is_file()]
-    reprise, liste = "Vérifie, corrige", "\n"
+    reprise = ("Relève tes constats sur tout ce diff, même sur du code inchangé depuis la passe précédente : vérifie "
+               "chacun, corrige")
+    liste = "\n"
     if constats is not None:
         reprise = ("Reprends un par un les constats de la liste ci-dessous, même sur du code inchangé depuis la passe "
                    "précédente : vérifie chacun, corrige")
         liste = f"\n\nListe des constats :\n\n{constats.strip()}\n"
+    # phase 5 : les clones des deux bras sont voisins ; phases 3 et 4 : consigne inchangée
+    isole = (" Ne lis aucun fichier et n'explore aucun dossier hors du clone, sauf la spec ci-dessous, même par une "
+             "commande." if plan["phase"] == 5 else "")
     return (f"Tu relis la story {e['story']} dans le clone jetable {clone} (dépôt {s['depot']}, base {s['base']} ; "
             "sans remote ; la branche locale « main » est calée sur la base ; pas de CI de branche : état "
-            "« absente »). N'écris rien hors du clone ; pas de push, aucune fusion, aucun rebase.\n\n"
+            "« absente »). N'écris rien hors du clone ; pas de push, aucune fusion, aucun rebase."
+            f"{isole}\n\n"
             f"La spec de la story est dans le fichier {spec} ({s['spec_lignes']} lignes) : lis-la, sans jamais la "
             f"modifier. Relis le diff {s['base']}..HEAD. C'est la passe suivante de la section « ## Revue » de la "
             f"spec de story du clone ({', '.join(dans_clone) or s['spec']} ; si le clone n'en a pas, copie d'abord "
@@ -975,6 +982,8 @@ def garde_m8(plan: dict, rac: Path, e: dict, sans_quota: bool) -> str | None:
         return f"pool non paginé à {pool:.2f} Go (seuil {bp.SEUIL_POOL_GO:g} Go)"
     if e["config"] == "M12":  # aucun appel Antigravity : ni agy ni quota Gemini à demander
         return None
+    if plan["phase"] == 5 and not role_sait_lancer_agy():
+        return "lancer_role.py ne sait pas lancer antigravity (story N.1 absente)"
     exe = cr.exe_agy()
     if exe is None:
         return "agy introuvable (PATH et %LOCALAPPDATA%/agy/bin)"
@@ -991,7 +1000,7 @@ def jouer_m8(plan: dict, rac: Path, only=None, rejouer=False, delai=None, sync=T
         print(f"--only : identifiants {cfg} inconnus (id complet attendu, ex. P{phase}/{essais[0]['config']}/usine-6-12/e1) :",
               ", ".join(inconnus))
         return 64
-    if not role_sait_lancer_agy():
+    if phase != 5 and not role_sait_lancer_agy():  # phase 5 : testé par essai (garde_m8), M12 n'en a pas besoin
         print("ARRÊT : lancer_role.py ne sait pas lancer antigravity (story N.1 absente).")
         return 3
     if [sid for sid in plan["stories"] if not (rac / "specs" / f"{sid}.md").is_file()]:

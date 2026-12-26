@@ -24,6 +24,10 @@ M12 = "P5/M12/usine-6-12/e1"
 AUTRE = "P5/M11/frugal-9-3/e1"
 REPRISE = ("Reprends un par un les constats de la liste ci-dessous, même sur du code inchangé depuis la passe "
            "précédente : vérifie chacun, corrige")
+RELEVE = ("Relève tes constats sur tout ce diff, même sur du code inchangé depuis la passe précédente : vérifie chacun, "
+          "corrige")
+ISOLE = ("Ne lis aucun fichier et n'explore aucun dossier hors du clone, sauf la spec ci-dessous, même par une "
+         "commande.")
 
 
 def pose_plan(b3, monkeypatch):  # noqa: F811
@@ -118,10 +122,11 @@ def test_m11_puis_m12_memes_consignes_sans_liste_ni_appel_antigravity(b5):
     c11, c12 = [c["consigne"].replace("\r\n", "\n") for c in b5["claude"]()]
     assert "CONSTAT-X" in c11 and REPRISE in c11
     assert not any(x in c12.lower() for x in ("constat-x", "liste", "reprends", "avis", "helium", "antigravity"))
-    assert ("Vérifie, corrige les constats Important réels, consigne la passe et commite. Aucun correctif à faire "
+    assert c11.count(ISOLE) == c12.count(ISOLE) == 1
+    assert (RELEVE + " les constats Important réels, consigne la passe et commite. Aucun correctif à faire "
             "est un résultat possible. Rapport final court, en réponse, sans fichier de rapport.\n") == \
-        c12[c12.index("Vérifie, corrige"):]
-    attendu = c11[:c11.index("\n\nListe des constats :")].replace(REPRISE, "Vérifie, corrige") + "\n"
+        c12[c12.index("Relève tes constats"):]
+    attendu = c11[:c11.index("\n\nListe des constats :")].replace(REPRISE, RELEVE) + "\n"
     assert c12 == attendu.replace(b5["clone"](M11).name, b5["clone"](M12).name)
     for c in b5["claude"]():
         argv = c["argv"]
@@ -157,6 +162,46 @@ def test_acces_interdit_n_est_jamais_rejoue_seul():
     assert bp.incident_protocole({"incidents": ["M12 : HEAD de R0 non ancêtre du livré"]})
 
 
+@pytest.mark.parametrize("cid, cible, zone", [
+    (M12, "clones-p5/{autre}/app.py", "racine/clones-p5/"),
+    (M12, "out/P5__M11__frugal-9-3__e1/helium/rapport.md", "racine/out/"),
+    (M12, "prompts/P5__M11__usine-6-12__e1__opus.txt", "racine/prompts/"),
+    (M11, "P2", "racine P2/"), (M11, "P3", "racine P3/"), (M12, "P4", "racine P4/"),
+])
+def test_acces_d_opus_a_un_autre_essai_incident_de_protocole(b5, cid, cible, zone):
+    chemin = (bp.racine(int(cible[1])) / "out" / "x" / "livre.patch" if cible in ("P2", "P3", "P4")
+              else b5["rac"] / cible.format(autre=b5["clone"](AUTRE).name))
+    b5["regler"](outils_opus=[["Bash", {"command": f"cd ../..; cat {chemin.as_posix()}"}]])
+    assert joue(b5, cid) == 1
+    [incident] = res(b5, cid)["incidents"]
+    debut = f"{cid.split('/')[1]} : accès d'Opus à un autre essai ou à un banc antérieur : Bash "
+    assert incident.startswith(debut + zone)
+    assert res(b5, cid)["a_rejouer"] is True and bp.a_jouer(b5["rac"], {"id": cid}) is False
+
+
+@pytest.mark.parametrize("commande, zone", [
+    ("cd ../..; cat out/P5__M11__frugal-9-3__e1/helium/rapport.md", "racine/out/"),
+    ("cd .. && cat {autre}/app.py", "racine/clones-p5/"),
+])
+def test_acces_relatif_apres_un_cd_incident(b5, commande, zone):
+    autre = b5["clone"](AUTRE)
+    autre.mkdir(parents=True)
+    b5["regler"](outils_opus=[["Bash", {"command": commande.format(autre=autre.name)}]])
+    assert joue(b5, M12) == 1
+    [incident] = res(b5, M12)["incidents"]
+    assert incident.startswith("M12 : accès d'Opus à un autre essai") and zone in incident
+
+
+def test_acces_d_opus_sans_autre_essai_reste_une_note(b5):
+    b5["regler"](outils_opus=[["Bash", {"command": "cd ../..; pwd; ls -d .venv*; cat src/app.py tests/x.py"}],  # vu en M8, dossier gardé
+                              ["Read", {"file_path": str(b5["rac"] / "specs" / "usine-6-12.md")}],
+                              ["Read", {"file_path": str(sortie(b5, M12) / "opus" / "lancer_role.out")}],
+                              ["Read", {"file_path": str(bp.KIT / "README.md")}]])
+    assert joue(b5, M12) == 0
+    r = res(b5, M12)
+    assert r["incidents"] == [] and len(r["notes"]) == 1 and "accès d'Opus hors de son clone" in r["notes"][0]
+
+
 # ---------------------------------------------------------------- garde-fous (critères 4, 5 et 6)
 
 @pytest.mark.parametrize("cid, depense, prevu", [(M11, 14.41, "18.01"), (M12, 15.01, "18.01")])
@@ -181,6 +226,20 @@ def test_sans_gemini_ni_agy_m12_se_joue_et_m11_s_arrete(b5, capsys, panne):
     attendu = "Gemini" if panne == "quota" else "agy introuvable"
     assert attendu in capsys.readouterr().out
     assert b5["agy"]() == [] and len(b5["claude"]()) == 1 and not sortie(b5, M11).exists()
+
+
+def test_lancer_role_sans_antigravity_n_arrete_que_m11(b5, monkeypatch, capsys):
+    ancien = b5["tmp"] / "ancien_role.py"
+    ancien.write_text("import os, runpy, sys\nif '--help' in sys.argv:\n    sys.exit(0)\n"
+                      "sys.argv[0] = os.environ['VRAI_ROLE']\nsys.path.insert(0, os.path.dirname(sys.argv[0]))\n"
+                      "runpy.run_path(sys.argv[0], run_name='__main__')\n", encoding="utf-8")
+    monkeypatch.setattr(bp, "LANCER_ROLE", ancien)
+    assert joue(b5, M12) == 0
+    assert res(b5, M12)["incidents"] == [] and len(b5["claude"]()) == 1
+    capsys.readouterr()
+    assert joue(b5, M11) == 3
+    assert "ARRÊT : lancer_role.py ne sait pas lancer antigravity" in capsys.readouterr().out
+    assert b5["agy"]() == [] and not sortie(b5, M11).exists()
 
 
 def test_run_m8_m9_refuses_sur_p5_et_relus_ailleurs(b5):
@@ -238,7 +297,7 @@ def l5(b3, monkeypatch):  # noqa: F811
         depart = commit(clone, {"app.py": f"# {x['story']} {x['essai']}\n"}, "r0")
         fichiers = {"docs/NOTE.md": "REVUE-MD\n", "LISEZ.MD": "REVUE-MD\n"}
         if x["id"] != "P5/M12/frugal-9-3/e1":
-            fichiers["app.py"] = (f"# {x['story']} {x['essai']}\n# VRAI-CORRECTIF avis Helium (M11, m8, neon) dans "
+            fichiers["app.py"] = (f"# {x['story']} {x['essai']}\n# VRAI-CORRECTIF avis Helium (M11, M8, neon, gemini-x) dans "
                                   f"{clone.as_posix()}/app.py et {base}\nx = 'clones-p5/{x['clone']}'\n")
         head = commit(clone, fichiers, f"fix {x['config']}")
         bp.ecrit_json(base / "out" / x["id"].replace("/", "__") / "resultat.json",
@@ -256,7 +315,7 @@ def test_lecture_18_correctifs_anonymes_sans_markdown(l5, capsys):
     assert sorted(noms) == [f"C{n:02d}" for n in range(1, 19)]
     assert sorted(noms.values()) == sorted(x["id"] for x in l5["plan"]["relus"] + l5["plan"]["m8_p3"])
     assert texte.count("\n## C") == 18 and texte.count("VRAI-CORRECTIF") == 17
-    for interdit in ("M8", "M11", "M12", "m8,", "helium", "neon", "clones-p5", "clones-m8", "P5-", "P3-", "rac5",
+    for interdit in ("M8", "M11", "M12", "helium", "neon", "gemini", "clones-p5", "clones-m8", "P5-", "P3-", "rac5",
                      "REVUE-MD", "NOTE.md", "LISEZ", l5["tmp"].name):
         assert interdit.lower() not in texte.lower(), interdit
     assert "[masqué]" in texte
@@ -264,6 +323,24 @@ def test_lecture_18_correctifs_anonymes_sans_markdown(l5, capsys):
     bloc = texte.split(f"## {vide} : ")[1].split("\n## ")[0]
     assert bloc.splitlines()[0].startswith("story frugal-9-3, départ ") and bloc.split()[-2:] == ["aucun", "correctif"]
     assert not any(i in affiche for i in noms.values())
+
+
+def test_masquage_epargne_le_vrai_code(tmp_path):
+    code = ['m8_count = M8_MAX + m12', '<path d="M12 4L2 20h20z"/>', "<path d='M8,5v14l11-7z M11-3 M12.5 2'/>"]
+    for ligne in code:
+        assert p5.anonyme(ligne, tmp_path) == ligne
+    assert p5.anonyme("avis (M11), M12 : Gemini, essai M8.", tmp_path) == \
+        "avis ([masqué]), [masqué] : [masqué], essai [masqué]."
+
+
+def test_lecture_ordre_tire_au_sort_hors_du_plan(l5):
+    """L'ordre ne se reconstruit pas depuis le plan et la graine commités ; seul --rejouer le retire."""
+    corr = l5["rac"] / "lecture" / "correspondance.json"
+    assert lance(l5, "lecture") == 0
+    un = corr.read_text(encoding="utf-8")
+    assert lance(l5, "lecture") == 3 and corr.read_text(encoding="utf-8") == un
+    assert lance(l5, "lecture", "--rejouer") == 0
+    assert corr.read_text(encoding="utf-8") != un  # même ordre deux fois : une chance sur 18!
 
 
 def test_lecture_refuse_essai_manquant(l5, capsys):

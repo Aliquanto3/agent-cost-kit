@@ -32,8 +32,13 @@ PLAFONDS = {"total": 18.0, "chaines": 18.0, "alerte": 12.0}
 CHEMINS_REVELATEURS = re.compile(
     r"""[^\s"'`()<>]*(?:_hors-depot|banc-0\.34\.0|clones-(?:m8|m9|p5)|P[2-5]-(?:[RM]\d+-)?(?:usine-6-12|frugal-9-3)-)"""
     r"""[^\s"'`()<>]*""", re.IGNORECASE)
-NOMS_REVELATEURS = re.compile(r"(?<![A-Za-z0-9])(?:M(?:8|11|12)|helium|neon|antigravity)(?![A-Za-z0-9])",
-                              re.IGNORECASE)
+# Configurations en majuscules seulement, ni dans un identifiant (`m8_count`) ni en tête d'un tracé SVG (`M12 4`) :
+# masquer du vrai code fausserait la lecture.
+NOMS_REVELATEURS = re.compile(r"(?<!\w)M(?:8|11|12)(?!\w|[\s,]*[-+]?\.?\d)"
+                              r"|(?<![A-Za-z0-9])(?i:helium|neon|antigravity|gemini)(?![A-Za-z0-9])")
+# `cd ../..` : le shell d'Opus garde son dossier d'un appel à l'autre, donc ce retour peut rester dans le clone (vu
+# en M8). Seul, il reste une note.
+REMONTEE = re.compile(r"(?m)(?:^|(?<=[;&|(]))\s*cd\s+((?:\.\./?)+)(?=\s*(?:[;&|)]|$))")
 MASQUE = "[masqué]"
 
 
@@ -60,8 +65,41 @@ def generer_plan() -> dict:
 
 # ---------------------------------------------------------------- essais
 
+def apres_remontee(outils: list, zones: list, permis: list[Path], clone: Path) -> list[str]:
+    """Accès relatifs qui suivent un `cd ../..` parti du clone (`cd ../..; cat out/x`) : seuls comptent les dossiers
+    qui existent là-haut et pas dans le clone, où ce `cd` a pu ramener."""
+    vus = []
+    for nom, entree, refuse in outils:
+        commande = entree.get("command") if isinstance(entree, dict) else None
+        for m in REMONTEE.finditer(commande) if isinstance(commande, str) else ():
+            haut = (clone / m[1]).resolve()
+            voisins = [(f"{z}/{p.relative_to(d).as_posix()}", p) for z, d in zones if haut == d or d in haut.parents
+                       for p in sorted(haut.iterdir()) if p.is_dir() and not (clone / p.name).exists()]
+            acces = p3.acces_interdits([(nom, {"Cwd": m[1], "command": commande[m.end():]}, refuse)], voisins,
+                                       permis, clone)
+            vus += [a for a in acces if " parent de " not in a]
+    return vus
+
+
+def controle_isolement(e: dict, plan: dict, rac: Path, res: dict) -> None:
+    """Accès abouti d'Opus à un autre essai de P5 (clone, sorties, consignes, jugements) ou aux racines de P2, P3 et
+    P4 : l'essai est à rejouer, comme en M9. Les autres accès hors du clone restent notés par `controle_opus`."""
+    out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
+    bruts = p3.outils_claude(bp.lit_json(out / "opus" / "appel.json"))
+    outils = [(nom, {k: REMONTEE.sub("", v) if k == "command" and isinstance(v, str) else v
+                     for k, v in entree.items()} if isinstance(entree, dict) else entree, refuse)
+              for nom, entree, refuse in bruts]
+    zones = [("racine", rac), *((f"racine P{n}", bp.racine(n)) for n in (2, 3, 4))]
+    permis = [clone, out, *p3.entrees_dev(e, rac)]
+    acces = p3.acces_interdits(outils, zones, permis, clone) + apres_remontee(bruts, zones, permis, clone)
+    aboutis = [a for a in dict.fromkeys(acces) if not a.endswith(("(refusé)", " verite-terrain"))]
+    if aboutis:
+        res["incidents"].append(f"{e['config']} : accès d'Opus à un autre essai ou à un banc antérieur : "
+                                + p3.resume(aboutis))
+
+
 def joue(e: dict, plan: dict, rac: Path, res: dict, head: str, delai: int, sans_oracles: bool) -> list[str]:
-    """M11 : les appels de M8, avec Helium. M12 : la passe d'Opus seule, sans avis ni liste."""
+    """M11 : les appels de M8, avec Helium. M12 : la passe d'Opus seule, sans avis ni liste. Puis l'isolement."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
     if e["config"] == "M11":
         appeles = p3.joue_m8(e, plan, rac, res, head, delai, sans_oracles)
@@ -75,6 +113,7 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, head: str, delai: int, sans_
         p3.controle_opus(e, plan, rac, res, appel, code)
         p3.controle_livre(e, plan, rac, res, head, sans_oracles)
         appeles = [] if code in (3, 64) else ["claude"]
+    controle_isolement(e, plan, rac, res)
     res["couts"] = {nom: bp.cout_appels(out / nom) or None for nom in ("helium", "opus") if (out / nom).is_dir()}
     return appeles
 
@@ -137,7 +176,8 @@ def anonyme(texte: str, rac: Path) -> str:
 
 def lecture(plan: dict, rac: Path, rejouer: bool = False) -> int:
     """lecture/correctifs-aveugles.md : les 18 correctifs `HEAD de R0..livré`, hors Markdown, sous noms neutres.
-    La correspondance va dans un fichier à part, jamais affichée. Rien n'est écrit s'il manque un essai."""
+    L'ordre est tiré au sort ici, sans graine : il ne se déduit ni du plan ni du code. Il n'est écrit que dans la
+    correspondance, un fichier à part, jamais affichée. Rien n'est écrit s'il manque un essai."""
     sortie = rac / "lecture"
     correspondance = sortie / "correspondance.json"
     if correspondance.exists() and not rejouer:
@@ -165,8 +205,9 @@ def lecture(plan: dict, rac: Path, rejouer: bool = False) -> int:
         for m in manques:
             print(" -", bp.masquer(m))
         return 3
-    random.Random(GRAINE).shuffle(correctifs)
-    lignes, noms = ["# Correctifs à lire", ""], {}
+    random.SystemRandom().shuffle(correctifs)
+    avis = f"`{MASQUE}` remplace un nom ou un chemin retiré avant lecture : ce n'est pas un défaut du correctif."
+    lignes, noms = ["# Correctifs à lire", "", avis, ""], {}
     for n, (x, depart, diff) in enumerate(correctifs, 1):
         nom = f"C{n:02d}"
         noms[nom] = x["id"]
@@ -174,9 +215,10 @@ def lecture(plan: dict, rac: Path, rejouer: bool = False) -> int:
         lignes += (["~~~~diff", anonyme(diff, rac).rstrip("\n"), "~~~~", ""] if diff.strip()
                    else ["aucun correctif", ""])
     sortie.mkdir(parents=True, exist_ok=True)
-    bp.ecrit_json(correspondance, noms)
+    correspondance.unlink(missing_ok=True)  # une coupure ne laisse jamais une correspondance d'un autre tirage
     fichier = sortie / "correctifs-aveugles.md"
     fichier.write_text("\n".join(lignes), encoding="utf-8", newline="\n")
+    bp.ecrit_json(correspondance, noms)
     print(f"{len(noms)} correctifs : {bp.masquer(fichier)}")
     print(f"correspondance (à n'ouvrir qu'après les comptes) : {bp.masquer(correspondance)}")
     return 0

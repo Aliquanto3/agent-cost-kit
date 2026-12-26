@@ -21,7 +21,7 @@ Les deux repartent du même livré R0 (HEAD final de P2, six essais), clone neuf
 - **M12, témoin** : la même passe d'Opus, sans avis et sans liste. Aucun appel à Antigravity.
 - **M8** (phase 3) : troisième bras déjà payé, non rejoué.
 
-Une seule passe d'Opus par essai, 3 $ au plus, effort medium. La consigne de M12 est celle de M11 sans la liste ni la phrase qui demande de la reprendre ; elle ne dit pas qu'un avis manque.
+Une seule passe d'Opus par essai, 3 $ au plus, effort medium. La consigne de M12 est celle de M11 sans la liste ; la phrase qui demande de la reprendre y devient « Relève tes constats sur tout ce diff, même sur du code inchangé depuis la passe précédente ». Elle ne dit pas qu'un avis manque.
 
 ## Devis
 
@@ -89,6 +89,26 @@ Niveau `indicatif`. Rien n'entre dans la `GRILLE` sur ce seul banc.
 Précisions d'implémentation :
 
 - Les clones de M11 et M12 sont mêlés dans `clones-p5`, sous des noms sans configuration (`P5-<story>-<rang>`).
-- Comme en M8, un accès d'Opus hors de son clone est écrit dans `notes`, sans incident, y compris vers une racine antérieure (où se trouvent les livrés de M8) : à relire avant de compter.
-- `lecture` refuse aussi un essai à rejouer (M8 compris) ou un essai dont le départ diffère des autres bras. Elle masque par `[masqué]` les chemins de racine et de clone, `M8`, `M11`, `M12`, `helium`, `neon` et `antigravity`, même dans du code (un chemin SVG « M12 » serait masqué aussi).
+- La consigne d'Opus interdit, à l'identique en M11 et M12, de lire hors du clone et de la spec. Un accès abouti ailleurs dans la racine de P5 (clone, sorties, consignes ou jugement d'un autre essai) ou dans celles de P2, P3 et P4 est un incident de protocole, comme en M9 : l'essai est à rejouer par `--rejouer`. Les autres accès hors du clone (kit, vérité terrain, simple `cd ../..`) restent dans `notes` : à relire avant de compter.
+- `lecture` refuse aussi un essai à rejouer (M8 compris) ou un essai dont le départ diffère des autres bras. Elle masque par `[masqué]` les chemins de racine et de clone, `M8`, `M11`, `M12` (en majuscules, hors identifiant et tracé SVG), `helium`, `neon`, `antigravity` et `gemini`.
+- L'ordre des 18 correctifs est tiré au sort par `lecture` (`random.SystemRandom`), pas par la graine du plan ; il n'est écrit que dans `correspondance.json`.
+- Essai qui échoue malgré les rejeux : `lecture` reste refusée, sans option pour passer outre. Voies permises : corriger la cause, puis `relus --only <ID> --rejouer` sous le plafond (toujours avec `--only` : sans lui, `--rejouer` rejoue et repaie les 12) ; sinon, arrêt et décision d'Anaël, consignée avant toute lecture.
 - Tests de P3 : seule la phase refusée par `plan --phase` passe de 5 à 6.
+
+## Revue
+
+### Passe 1 (2026-12-26, SHA revu e93928e, CI verte)
+
+Base : `feat/banc-p4` (PR empilée), à jour ; pas de rebase sur `master`.
+
+- **Important**, high, second avis, corrigé : l'ordre des 18 correctifs se reconstruisait avec la graine 345. Il est tiré par `random.SystemRandom` au moment de `lecture` et n'est écrit que dans la correspondance. Un second `lecture` sans `--rejouer` ne change rien. Une réécriture coupée ne laisse plus la correspondance d'un autre tirage.
+- **Important**, high, second avis, corrigé : Opus pouvait lire un autre essai de P5 (clone, `out/`, mais aussi `prompts/`, qui contient les constats de Helium) avec une simple note. C'est maintenant un incident de protocole, comme pour les racines de P2 à P4, et la consigne l'interdit à l'identique dans les deux bras (elle n'interdisait que l'écriture). Consignes et contrôles des phases 3 et 4 inchangés. Règle rejouée sur les 15 passes d'Opus de M8 et M9 : un seul essai signalé (`ls ../../*/.venv`).
+- **Important**, medium (low au second avis), corrigé : « Vérifie, corrige les constats Important réels » après « C'est la passe suivante » laissait l'agent `reviewer` appliquer sa règle de passe N+1 (ne relire que ce qui a changé), donc ne rien relire. Le témoin aurait été affaibli. M12 demande maintenant une relecture de tout le diff, sans signaler d'avis manquant.
+- **Nit**, low, second avis, corrigé : `lancer_role.py` sans Antigravity arrêtait aussi M12 (critère 5). Le test se fait par essai, pour M11 seulement.
+- **Nit**, low, second avis, corrigé : le masquage touchait `m8_count` et les tracés SVG, et laissait passer `gemini`. Les six livrés de M8 ne contiennent aucun de ces noms.
+- **Nit**, low, second avis, rejeté : le message d'arrêt de `lecture` nomme les essais manquants, mais aucun correctif n'existe encore, donc rien ne relie un essai à un numéro.
+- **Nit**, low, relecteur, reporté : la réserve du juge n'est pas comptée pendant les essais. Le plafond de 18 $ tient quand même (le juge s'arrête avant de le dépasser) ; des rejeux peuvent laisser des livrés non jugés. Le juge ne décide pas et `lecture` n'en dépend pas.
+- **Nit**, low, relecteur, documenté : un M11 qui échoue définitivement bloque `lecture`. Pas de contournement ajouté ; voies permises dans les précisions d'implémentation.
+- Portabilité Linux : rien à signaler (CI Ubuntu verte sur le SHA revu). Complexité : 0 constat.
+
+Limite restante : le contrôle lit les paramètres des outils. Un `cd ../..` suivi, dans un autre appel, d'un chemin relatif n'est vu que par la note du `cd` ; relire les `notes` avant de compter.
