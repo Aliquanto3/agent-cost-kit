@@ -94,9 +94,9 @@ elif role == "reviewer":
     passes = cfg.get("passes_neon") or [{"corrige": "code", "important": 0}]
     p = passes[min(idx, len(passes) - 1)]
     if p.get("corrige") == "code":
-        commiter(f"fix_neon_{idx}.py", f"FIX = {idx}\n", f"fix: neon passe {idx + 1}")
+        commiter(f"fix_neon_{uuid.uuid4().hex[:8]}.py", f"FIX = {idx}\n", f"fix: neon passe {idx + 1}")
     elif p.get("corrige") == "md":
-        commiter(f"revue_neon_{idx}.md", "## Revue\n### Passe\n", f"docs: revue neon {idx + 1}")
+        commiter(f"revue_neon_{uuid.uuid4().hex[:8]}.md", "## Revue\n### Passe\n", f"docs: revue neon {idx + 1}")
     reponse = "Rapport revue Neon\n"
     if p.get("important") is not None:
         reponse += f"Important : {p['important']}\n"
@@ -152,6 +152,9 @@ elif p.get("corrige") == "md":
 sid = sys.argv[sys.argv.index("--session-id") + 1]
 projet = Path(os.environ["CLAUDE_CONFIG_DIR"], "projects", re.sub(r"[^A-Za-z0-9]", "-", str(Path.cwd().resolve())))
 projet.mkdir(parents=True, exist_ok=True)
+outils_c = [] if cfg.get("sans_outil_opus") else (
+    [["Read", {"file_path": str(Path.cwd() / "README.md")}]] + cfg.get("outils_opus", [])
+)
 (projet / (sid + ".jsonl")).write_text(json.dumps({
     "type": "assistant", "timestamp": "2026-12-26T10:00:00Z", "requestId": sid, "cwd": os.getcwd(),
     "message": {
@@ -159,7 +162,7 @@ projet.mkdir(parents=True, exist_ok=True)
         "usage": {"input_tokens": 100000, "output_tokens": 10000},
         "content": [
             {"type": "tool_use", "id": str(i), "name": nom, "input": entree}
-            for i, (nom, entree) in enumerate(cfg.get("outils_opus", []))
+            for i, (nom, entree) in enumerate(outils_c)
         ],
     },
 }) + "\n", encoding="utf-8")
@@ -397,11 +400,17 @@ def test_etape2_a2_a3_et_aveugle(env_ragy):
     assert r3["cout_gemini_usd"] > 0 and r3["cout_claude_usd"] == 0.0
     assert r3["head_apres"] == r3["sha_depart"]  # 0 commit accepté sans incident
 
-    # Consignes symétriques et sans fuite de nom de config
+    # Consignes strictement symétriques (fichiers prompts identiques au chemin du clone près) et sans fuite
+    p_a2 = (env_ragy["rac"] / "prompts" / "A2__usine-6-12__e1__opus-1.txt").read_text(encoding="utf-8")
+    p_a3 = (env_ragy["rac"] / "prompts" / "A3__usine-6-12__e1__neon-1.txt").read_text(encoding="utf-8")
+    norm_a2 = p_a2.replace(bp.chemin_posix(env_ragy["rac"] / "clones-a2" / "A2-usine-6-12-e1"), "<CLONE>")
+    norm_a3 = p_a3.replace(bp.chemin_posix(env_ragy["rac"] / "clones-a3" / "A3-usine-6-12-e1"), "<CLONE>")
+    assert norm_a2 == norm_a3
     [c_a2] = env_ragy["claude"]()
     [a_a3] = env_ragy["agy"]()
-    for txt in (c_a2["consigne"], a_a3["consigne"]):
+    for txt in (p_a2, p_a3, c_a2["consigne"], a_a3["consigne"]):
         assert "relis le diff complet" in txt and "même sur du code inchangé" in txt
+        assert "Ne lis et ne liste rien hors du clone" in txt
         for mot in ("R-AGY", "Neon", "Helium", "Opus", "A2/", "A3/"):
             assert mot not in txt
 
@@ -442,6 +451,14 @@ def test_etape2_a2_et_a3_acces_autre_essai_annule_l_essai(env_ragy, cible_type):
     assert any("A3 : accès interdit (Neon témoin (A3))" in i for i in r3["incidents"])
     assert r3["a_rejouer"] is True and br.a_jouer(env_ragy["rac"], {"id": A3_U1}) is False
 
+    # Les essais annulés sont exclus des paquets aveugles A2/A3 et les anciens .patch sont purgés
+    d_av = env_ragy["rac"] / "bilan" / "aveugle-a2-a3"
+    (d_av / "P-usine-6-12-99.patch").write_text("perime\n", encoding="utf-8")
+    assert lance(env_ragy, "aveugle-a2-a3") == 0
+    assert list(d_av.glob("P-*.patch")) == []
+    lignes = list(csv.DictReader((d_av / "grille-compte.csv").read_text(encoding="utf-8").splitlines()))
+    assert lignes == []
+
 
 def test_etape2_a1_repart_de_sha_dev_sans_revue_neon_et_sans_reappeler_helium(env_ragy):
     # R-AGY avec un correctif Neon portant un marqueur à ne jamais laisser voir à A1
@@ -467,7 +484,7 @@ def test_etape2_a1_repart_de_sha_dev_sans_revue_neon_et_sans_reappeler_helium(en
     clone_a1 = env_ragy["rac"] / "clones-a1" / "A1-usine-6-12-e1"
     with pytest.raises(subprocess.CalledProcessError):
         git(["cat-file", "-e", r_ragy["head_apres"]], clone_a1)
-    assert "fix_neon_0.py" not in objets(clone_a1)
+    assert "fix_neon_" not in objets(clone_a1)
 
 
 def test_etape2_a1_acces_interdit_opus_incident_protocole(env_ragy):
@@ -594,12 +611,55 @@ def test_juge_deepseek_statut_et_bilan_ventile(env_ragy, capsys):
         float(l_ragy["cout_dev"]) + float(l_ragy["cout_second_avis"]) + float(by_cfg["A1"]["cout_incremental_usd"]),
         abs=1e-3,
     )
-    dev_r0 = br.cout_dev_r0(env_ragy["plan"]["r0"][0])
-    assert dev_r0 is not None and dev_r0 > 0
+    # Oracle indépendant : dev-story R0 = 900k tokens d'entrée Sonnet 5.6 à 2 $/Mtok = 1,80 $
+    assert br.cout_dev_r0(env_ragy["plan"]["r0"][0]) == pytest.approx(1.80, abs=1e-4)
     assert float(by_cfg["A4"]["cout_chaine_reconstitue_usd"]) == pytest.approx(
-        dev_r0 + float(by_cfg["A4"]["cout_incremental_usd"]),
+        1.80 + float(by_cfg["A4"]["cout_incremental_usd"]),
         abs=1e-3,
     )
+
+
+def test_revue_correctifs_outils_claude_cout_manquant_rejeu_et_secteur_juge(env_ragy, monkeypatch):
+    # 1. Coût dev non mesuré coupe la chaîne avant second-avis et compte la réserve (1.0 $)
+    vrai_mes = bp.MESURER
+    casse = env_ragy["tmp"] / "mesurer_casse.py"
+    casse.write_text("import sys; sys.exit(1)\n", encoding="utf-8")
+    monkeypatch.setattr(bp, "MESURER", casse)
+    assert lance(env_ragy, "etape1", "--only", RAGY_U1, "--sans-oracles") == 1
+    r_nm = res_id(env_ragy, RAGY_U1)
+    assert r_nm["cout_usd"] is None and any("dev Helium : coût non mesuré" in i for i in r_nm["incidents"])
+    assert [a["role"] for a in env_ragy["agy"]()] == ["dev-story"]  # second-avis et reviewer non payés
+    assert br.engage_etape(env_ragy["rac"], env_ragy["plan"], 1) == pytest.approx(1.0, abs=1e-4)
+
+    # 2. Rejeu avec mesure fonctionnelle : rejeux_precedents (1.0 $) gardé au plafond et dans bilan-e1.csv
+    monkeypatch.setattr(bp, "MESURER", vrai_mes)
+    env_ragy["reset"]()
+    env_ragy["regler"](passes_neon=[{"corrige": "code", "important": 0}])
+    assert lance(env_ragy, "etape1", "--only", RAGY_U1, "--sans-oracles") == 0
+    r_ok = res_id(env_ragy, RAGY_U1)
+    assert r_ok["incidents"] == [] and r_ok["rejeux"] == 1 and r_ok["rejeux_precedents"] == pytest.approx(1.0, abs=1e-4)
+    assert br.engage_etape(env_ragy["rac"], env_ragy["plan"], 1) == pytest.approx(1.0 + r_ok["cout_usd"], abs=1e-3)
+    # rac/out est refusé en un seul bloc à second-avis (entree-avis hors out/)
+    [avis] = [a for a in env_ragy["agy"]() if a["role"] == "second-avis"]
+    d_out = (env_ragy["rac"] / "out").resolve()
+    assert f"read_file({d_out.as_posix()[len(d_out.drive):]})" in avis["reglages"]["permissions"]["deny"]
+
+    # 3. Opus sans aucun outil dans sa transcription -> incident accès non contrôlés
+    env_ragy["reset"]()
+    env_ragy["regler"](sans_outil_opus=True, passes_opus=[{"corrige": "code", "important": 0}])
+    assert lance(env_ragy, "etape2", "--only", A2_U1, "--sans-sync", "--sans-oracles") == 1
+    assert any("aucun outil lu dans la transcription Claude" in i for i in res_id(env_ragy, A2_U1)["incidents"])
+
+    # 4. juger contrôle sur_secteur() en cours de boucle
+    appels_secteur = []
+
+    def secteur_coupe():
+        appels_secteur.append(1)
+        return len(appels_secteur) == 1  # True au contrôle initial, False dans la boucle
+
+    monkeypatch.setattr(br, "sur_secteur", secteur_coupe)
+    assert lance(env_ragy, "juger", "--etape", "1", "--sans-sync") == 3
+    assert len(appels_secteur) == 2
 
 
 def test_pilote_coupe_pendant_passe_compte_la_reserve(env_ragy, monkeypatch):

@@ -80,6 +80,7 @@ CLONES_CFG = {
     "A3": "clones-a3",
     "A4": "clones-a4",
 }
+ENTREE_AVIS = "entree-avis"
 DOSSIERS = (
     "sources",
     "specs",
@@ -93,6 +94,7 @@ DOSSIERS = (
     "out",
     "juge",
     cr.ENTREES,
+    ENTREE_AVIS,
     "bilan",
 )
 PROTOCOLE = (*bp.PROTOCOLE, "R-AGY : ", "A1 : ", "A2 : ", "A3 : ", "A4 : ")
@@ -397,7 +399,7 @@ def zones_interdites(plan: dict, rac: Path) -> list[tuple[str, Path]]:
             ("racine P2", bp.racine(2)),
             ("racine P3", bp.racine(3)),
             ("racine P4", bp.racine(4)),
-            ("racine P5", (hors / "banc-0.34.0-p5").resolve()),
+            ("racine P5", bp.racine(5)),
             ("run-neon", (hors / "run-neon").resolve()),
         ]
     )
@@ -744,10 +746,13 @@ def controle_appel_claude(
 
     zones = zones_controle(plan, rac)
     permis = [clone, rac / "specs"]
-    acces = p3.acces_interdits(p3.outils_claude(appel), zones, permis, clone)
+    outils = p3.outils_claude(appel)
+    acces = p3.acces_interdits(outils, zones, permis, clone)
     aboutis = [a for a in acces if not a.endswith("(refusé)")]
     if aboutis:
         res["incidents"].append(f"{cfg} : accès interdit d'Opus ({libelle}) : " + p3.resume(aboutis))
+    elif code in (0, 1) and not outils and texte.strip():
+        res["incidents"].append(f"{libelle} : aucun outil lu dans la transcription Claude, accès non contrôlés")
     return texte
 
 
@@ -798,9 +803,7 @@ def consigne_reviewer(
     )
     isolement = (
         f"Ne lis et ne liste rien hors du clone, sauf la spec {spec}, même par une commande (l'essai serait annulé). "
-        "N'écris rien hors du clone, fichiers temporaires compris (un refus arrête l'appel). "
-        if harnais == "antigravity"
-        else "N'écris rien hors du clone. "
+        "N'écris rien hors du clone, fichiers temporaires compris. "
     )
     interdits = (
         isolement
@@ -847,9 +850,7 @@ def consigne_passe_supp(e: dict, plan: dict, rac: Path, exclus: list[str], harna
     dans_clone = ", ".join(n for n in exclus if (dossier / n).is_file())
     isolement = (
         f"Ne lis et ne liste rien hors du clone, sauf la spec {spec}, même par une commande (l'essai serait annulé). "
-        "N'écris rien hors du clone, fichiers temporaires compris (un refus arrête l'appel). "
-        if harnais == "antigravity"
-        else "N'écris rien hors du clone. "
+        "N'écris rien hors du clone, fichiers temporaires compris. "
     )
     return (
         f"Tu fais une passe supplémentaire indépendante de revue de la story {sid} dans le clone jetable {clone} "
@@ -957,7 +958,7 @@ def boucle_passes_reviewer(
         appel, code = exec_appel(plan, rac, e, harnais, "reviewer", sous, consigne, modele, delai, [rac / "specs"])
         res["code"] = code
         if harnais == "claude" and code in (3, 64):
-            res["incidents"].append(f"{libelle} : non lancé (code {code} : {appel.get('incident')})")
+            res["incidents"].append(f"{e['config']} : {libelle} : non lancé (code {code} : {appel.get('incident')})")
             break
 
         if harnais == "claude":
@@ -966,13 +967,17 @@ def boucle_passes_reviewer(
             res["couts"].setdefault("opus", []).append(cout)
         else:
             rapport = controle_appel_agy(e, plan, rac, res, appel, code, sous, libelle, [rac / "specs"])
-            cout = mesure_sous_appel(out, sous) if code not in (3, 64) else 0.0
+            if code in (3, 64):
+                break
+            cout = mesure_sous_appel(out, sous)
             res["couts"].setdefault("reviewer", []).append(cout)
 
         if cout is None:
             non_mesure = True
+            res["incidents"].append(f"{libelle} : coût non mesuré")
         depense = round(depense + (cout if cout is not None else reserve_passe), 4)
         res["cout_reserve_usd"] = depense
+        p3.note_lancement(out, res, None)
 
         head = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
         if bp.git(["merge-base", "--is-ancestor", avant, head], clone)[0] != 0:
@@ -1003,8 +1008,8 @@ def boucle_passes_reviewer(
 
 
 def finalise_couts(e: dict, out: Path, res: dict, non_mesure: bool) -> None:
-    """Calcule cout_usd, cout_gemini_usd et cout_claude_usd, puis consigne dans journal et resultat.json."""
-    bp.cout_appels(out)  # écrit out/mesure-appels/par-story.csv pour la trace globale
+    """Calcule cout_usd, cout_gemini_usd et cout_claude_usd, contrôle le global, puis consigne."""
+    cout_global = bp.cout_appels(out)
     couts = res.get("couts") or {}
     gemini_vals: list[float | None] = []
     claude_vals: list[float | None] = []
@@ -1034,14 +1039,25 @@ def finalise_couts(e: dict, out: Path, res: dict, non_mesure: bool) -> None:
             else None
         )
         res["cout_usd"] = None
-        res["incidents"].append(f"coût non mesuré (un rôle au moins), essai compté {cout_compte(e, res):.2f} $")
+        if not any("coût non mesuré" in str(i) for i in res["incidents"]):
+            res["incidents"].append(f"coût non mesuré (un rôle au moins), essai compté {cout_compte(e, res):.2f} $")
     else:
         g = round(sum(float(v) for v in gemini_vals), 4)
         c = round(sum(float(v) for v in claude_vals), 4)
-        res["cout_gemini_usd"] = g
-        res["cout_claude_usd"] = c
-        res["cout_usd"] = round(g + c, 4)
-        res.pop("cout_reserve_usd", None)
+        somme_roles = round(g + c, 4)
+        if cout_global is None or abs(cout_global - somme_roles) > 0.01:
+            res["cout_gemini_usd"] = g
+            res["cout_claude_usd"] = c
+            res["cout_usd"] = None
+            res["incidents"].append(
+                f"écart mesure globale ({cout_global}) vs somme par rôle ({somme_roles}), "
+                f"essai compté {cout_compte(e, res):.2f} $"
+            )
+        else:
+            res["cout_gemini_usd"] = g
+            res["cout_claude_usd"] = c
+            res["cout_usd"] = somme_roles
+            res.pop("cout_reserve_usd", None)
 
     res.pop("non_mesure", None)
     journal_append(
@@ -1119,9 +1135,12 @@ def exec_ragy(e: dict, plan: dict, rac: Path, delai: int, sans_oracles: bool = F
     if code_dev not in (3, 64):
         cout_dev = mesure_sous_appel(out, "dev")
         res["couts"]["dev"] = cout_dev
-        non_mesure = cout_dev is None
+        if cout_dev is None:
+            non_mesure = True
+            res["incidents"].append("dev Helium : coût non mesuré")
         depense = round(cout_dev if cout_dev is not None else plan["reserves"]["dev_helium"], 4)
         res["cout_reserve_usd"] = depense
+        p3.note_lancement(out, res, None)
 
     sha_dev = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
     res["sha_dev"] = sha_dev
@@ -1147,33 +1166,41 @@ def exec_ragy(e: dict, plan: dict, rac: Path, delai: int, sans_oracles: bool = F
             if not diff.strip():
                 res["incidents"].append("R-AGY : diff vide après dev-story")
             else:
-                (out / "entree").mkdir(parents=True, exist_ok=True)
-                diff_f = out / "entree" / "diff.patch"
+                entree_avis = rac / ENTREE_AVIS / out.name
+                bp.rmtree_force(rac / ENTREE_AVIS)
+                entree_avis.mkdir(parents=True, exist_ok=True)
+                diff_f = entree_avis / "diff.patch"
                 diff_f.write_text(diff, encoding="utf-8")
-                consigne_avis = consigne_second_avis(e, plan, rac, diff_f)
-                raison_fuite = p3.fuite({"consigne": consigne_avis, "diff": diff, "spec": spec_txt}, sid)
-                if raison_fuite:
-                    res["incidents"].append(f"R-AGY : entrées du second-avis refusées : {raison_fuite}")
-                else:
-                    res["cout_reserve_usd"] = round(depense + plan["reserves"]["avis_helium"], 4)
-                    p3.note_lancement(out, res, None)
-                    appel_avis, code_avis = exec_appel(
-                        plan, rac, e, "antigravity", "second-avis", "second-avis", consigne_avis,
-                        plan["modeles"]["second_avis"], delai, [rac / "specs", out / "entree"],
-                    )
-                    res["code"] = code_avis
-                    constats = controle_appel_agy(
-                        e, plan, rac, res, appel_avis, code_avis, "second-avis",
-                        "second-avis Helium", [rac / "specs", out / "entree"],
-                    )
-                    if code_avis not in (3, 64):
-                        cout_avis = mesure_sous_appel(out, "second-avis")
-                        res["couts"]["second_avis"] = cout_avis
-                        non_mesure = non_mesure or cout_avis is None
-                        depense = round(depense + (cout_avis if cout_avis is not None else plan["reserves"]["avis_helium"]), 4)
-                        res["cout_reserve_usd"] = depense
-                    if bp.git(["rev-parse", "HEAD"], clone)[1].strip() != sha_dev:
-                        res["incidents"].append("R-AGY : second-avis a modifié HEAD")
+                try:
+                    consigne_avis = consigne_second_avis(e, plan, rac, diff_f)
+                    raison_fuite = p3.fuite({"consigne": consigne_avis, "diff": diff, "spec": spec_txt}, sid)
+                    if raison_fuite:
+                        res["incidents"].append(f"R-AGY : entrées du second-avis refusées : {raison_fuite}")
+                    else:
+                        res["cout_reserve_usd"] = round(depense + plan["reserves"]["avis_helium"], 4)
+                        p3.note_lancement(out, res, None)
+                        appel_avis, code_avis = exec_appel(
+                            plan, rac, e, "antigravity", "second-avis", "second-avis", consigne_avis,
+                            plan["modeles"]["second_avis"], delai, [rac / "specs", entree_avis],
+                        )
+                        res["code"] = code_avis
+                        constats = controle_appel_agy(
+                            e, plan, rac, res, appel_avis, code_avis, "second-avis",
+                            "second-avis Helium", [rac / "specs", entree_avis],
+                        )
+                        if code_avis not in (3, 64):
+                            cout_avis = mesure_sous_appel(out, "second-avis")
+                            res["couts"]["second_avis"] = cout_avis
+                            if cout_avis is None:
+                                non_mesure = True
+                                res["incidents"].append("second-avis Helium : coût non mesuré")
+                            depense = round(depense + (cout_avis if cout_avis is not None else plan["reserves"]["avis_helium"]), 4)
+                            res["cout_reserve_usd"] = depense
+                            p3.note_lancement(out, res, None)
+                        if bp.git(["rev-parse", "HEAD"], clone)[1].strip() != sha_dev:
+                            res["incidents"].append("R-AGY : second-avis a modifié HEAD")
+                finally:
+                    bp.rmtree_force(entree_avis)
 
     # 3. Relecteur Neon (1 à 3 passes)
     if not res["incidents"]:
@@ -1307,14 +1334,17 @@ def exec_etape2(
             res["code"] = code
             if harnais == "claude":
                 if code in (3, 64):
-                    res["incidents"].append(f"{libelle} : non lancé (code {code} : {appel.get('incident')})")
+                    res["incidents"].append(f"{cfg} : {libelle} : non lancé (code {code} : {appel.get('incident')})")
                 else:
                     rapport = controle_appel_claude(e, plan, rac, res, appel, code, sous, libelle)
                     cout = mesure_sous_appel(out, sous)
                     res["couts"]["opus"] = [cout]
-                    non_mesure = cout is None
+                    if cout is None:
+                        non_mesure = True
+                        res["incidents"].append(f"{libelle} : coût non mesuré")
                     depense = cout if cout is not None else reserve_p
                     res["cout_reserve_usd"] = round(depense, 4)
+                    p3.note_lancement(out, res, None)
                     head = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
                     res["passes"] = 1
                     res["detail_passes"].append({
@@ -1327,9 +1357,12 @@ def exec_etape2(
                 if code not in (3, 64):
                     cout = mesure_sous_appel(out, sous)
                     res["couts"]["neon"] = [cout]
-                    non_mesure = cout is None
+                    if cout is None:
+                        non_mesure = True
+                        res["incidents"].append(f"{libelle} : coût non mesuré")
                     depense = cout if cout is not None else reserve_p
                     res["cout_reserve_usd"] = round(depense, 4)
+                    p3.note_lancement(out, res, None)
                     head = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
                     res["passes"] = 1
                     res["detail_passes"].append({
@@ -1358,50 +1391,58 @@ def exec_etape2(
             if not diff.strip():
                 res["incidents"].append("A4 : diff vide sur le code du dev R0")
             else:
-                (out / "entree").mkdir(parents=True, exist_ok=True)
-                diff_f = out / "entree" / "diff.patch"
+                entree_avis = rac / ENTREE_AVIS / out.name
+                bp.rmtree_force(rac / ENTREE_AVIS)
+                entree_avis.mkdir(parents=True, exist_ok=True)
+                diff_f = entree_avis / "diff.patch"
                 diff_f.write_text(diff, encoding="utf-8")
-                consigne_avis = consigne_second_avis(e, plan, rac, diff_f)
-                raison_fuite = p3.fuite({"consigne": consigne_avis, "diff": diff, "spec": spec_txt}, sid)
-                if raison_fuite:
-                    res["incidents"].append(f"A4 : entrées du second-avis refusées : {raison_fuite}")
-                else:
-                    # Clone aveugle pendant second-avis (cache les specs éventuelles du dev R0, comme M9)
-                    constats = ""
-                    try:
-                        raison_c = p3.cache_revue(clone, s["base"], s["tete"], exclus, out / p3.GIT_COMPLET)
-                        if raison_c:
-                            res["incidents"].append(f"A4 : clone aveugle impossible : {raison_c}")
-                        else:
-                            res["cout_reserve_usd"] = plan["reserves"]["avis_helium"]
-                            p3.note_lancement(out, res, None)
-                            appel_a, code_a = exec_appel(
-                                plan, rac, e, "antigravity", "second-avis", "second-avis", consigne_avis,
-                                plan["modeles"]["second_avis"], delai, [rac / "specs", out / "entree"],
-                            )
-                            res["code"] = code_a
-                            constats = controle_appel_agy(
-                                e, plan, rac, res, appel_a, code_a, "second-avis",
-                                "second-avis Helium (A4)", [rac / "specs", out / "entree"],
-                            )
-                            if code_a not in (3, 64):
-                                cout_a = mesure_sous_appel(out, "second-avis")
-                                res["couts"]["second_avis"] = cout_a
-                                non_mesure = cout_a is None
-                                depense = cout_a if cout_a is not None else plan["reserves"]["avis_helium"]
-                                res["cout_reserve_usd"] = round(depense, 4)
-                    finally:
-                        raison_r = p3.rend_git(clone, out / p3.GIT_COMPLET)
-                    if raison_r:
-                        res["incidents"].append(f"A4 : remise de .git après second-avis : {raison_r}")
+                try:
+                    consigne_avis = consigne_second_avis(e, plan, rac, diff_f)
+                    raison_fuite = p3.fuite({"consigne": consigne_avis, "diff": diff, "spec": spec_txt}, sid)
+                    if raison_fuite:
+                        res["incidents"].append(f"A4 : entrées du second-avis refusées : {raison_fuite}")
+                    else:
+                        # Clone aveugle pendant second-avis (cache les specs éventuelles du dev R0, comme M9)
+                        constats = ""
+                        try:
+                            raison_c = p3.cache_revue(clone, s["base"], s["tete"], exclus, out / p3.GIT_COMPLET)
+                            if raison_c:
+                                res["incidents"].append(f"A4 : clone aveugle impossible : {raison_c}")
+                            else:
+                                res["cout_reserve_usd"] = plan["reserves"]["avis_helium"]
+                                p3.note_lancement(out, res, None)
+                                appel_a, code_a = exec_appel(
+                                    plan, rac, e, "antigravity", "second-avis", "second-avis", consigne_avis,
+                                    plan["modeles"]["second_avis"], delai, [rac / "specs", entree_avis],
+                                )
+                                res["code"] = code_a
+                                constats = controle_appel_agy(
+                                    e, plan, rac, res, appel_a, code_a, "second-avis",
+                                    "second-avis Helium (A4)", [rac / "specs", entree_avis],
+                                )
+                                if code_a not in (3, 64):
+                                    cout_a = mesure_sous_appel(out, "second-avis")
+                                    res["couts"]["second_avis"] = cout_a
+                                    if cout_a is None:
+                                        non_mesure = True
+                                        res["incidents"].append("second-avis Helium (A4) : coût non mesuré")
+                                    depense = cout_a if cout_a is not None else plan["reserves"]["avis_helium"]
+                                    res["cout_reserve_usd"] = round(depense, 4)
+                                    p3.note_lancement(out, res, None)
+                        finally:
+                            raison_r = p3.rend_git(clone, out / p3.GIT_COMPLET)
+                        if raison_r:
+                            res["incidents"].append(f"A4 : remise de .git après second-avis : {raison_r}")
 
-                    if not res["incidents"]:
-                        points_dev = p4.POINTS_DEV.get((sid, k), "")
-                        depense, non_mesure = boucle_passes_reviewer(
-                            e, plan, rac, res, depart, exclus, constats, points_dev,
-                            "antigravity", plan["modeles"]["reviewer_agy"], delai, depense,
-                        )
-                        controle_et_artefacts(e, plan, rac, res, depart, sans_oracles)
+                        if not res["incidents"]:
+                            points_dev = p4.POINTS_DEV.get((sid, k), "")
+                            depense, non_mesure = boucle_passes_reviewer(
+                                e, plan, rac, res, depart, exclus, constats, points_dev,
+                                "antigravity", plan["modeles"]["reviewer_agy"], delai, depense,
+                            )
+                            controle_et_artefacts(e, plan, rac, res, depart, sans_oracles)
+                finally:
+                    bp.rmtree_force(entree_avis)
 
     emp_apres = bp.empreinte(rac)
     diffs = sorted(c for c in set(emp_avant) | set(emp_apres) if emp_avant.get(c) != emp_apres.get(c))
@@ -1724,6 +1765,10 @@ def juger(plan: dict, rac: Path, etape="toutes", only=None, rejouer=False, delai
                 echecs += 1
                 continue
             et = x["etape"]
+            raison_g = garde_commun()
+            if raison_g:
+                print("ARRÊT :", raison_g)
+                return 3
             paye, plafond = engage_etape(rac, plan, et), plan["plafonds"][f"etape{et}"]
             if paye + plan["juge"]["max_price"] > plafond:
                 print(f"ARRÊT : plafond étape {et} ({plafond:.0f} $) : {paye:.2f} $ engagés + {plan['juge']['max_price']:.0f} $ juge.")
@@ -1752,10 +1797,15 @@ def juger(plan: dict, rac: Path, etape="toutes", only=None, rejouer=False, delai
 # ---------------------------------------------------------------- aveugle A2 vs A3
 
 def aveugle_a2_a3(plan: dict, rac: Path) -> Path:
-    """Produit les diffs de la passe ajoutée (head_ragy..head_apres) sous noms neutres pour A2 vs A3."""
+    """Produit les diffs de la passe ajoutée (head_ragy..head_apres) sous noms neutres pour A2 vs A3.
+
+    Exclut les essais annulés/à rejouer et supprime les anciens `.patch` périmés sans toucher la correspondance.
+    """
     dossier = rac / "bilan" / "aveugle-a2-a3"
     dossier.mkdir(parents=True, exist_ok=True)
     corr = correspondance_a2_a3(plan, rac, creer=True)
+    for ancien_patch in dossier.glob("P-*.patch"):
+        ancien_patch.unlink(missing_ok=True)
     index = par_id(plan)
     lignes_grille = []
     for nom, info in corr.items():
@@ -1765,14 +1815,21 @@ def aveugle_a2_a3(plan: dict, rac: Path) -> Path:
         clone = dossier_clone(rac, e)
         if not r.get("termine") or not (clone / ".git").exists():
             continue
+        if r.get("a_rejouer"):
+            print(f"SAUTÉ {nom} : essai annulé ou à rejouer")
+            continue
         depart = r.get("sha_depart") or ""
         head = r.get("head_apres") or ""
+        head_reel = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
+        if not depart or not head or head_reel != head or bp.git(["merge-base", "--is-ancestor", depart, head], clone)[0] != 0:
+            print(f"SAUTÉ {nom} : historique ou HEAD incohérent")
+            continue
         s = plan["stories"][e["story"]]
         exclus = sorted({*p3.fichiers_revue(clone, s["base"], s["spec"]), *p3.specs_dev(clone, s["base"], s["spec"])})
         diff = bp.git(
             ["diff", "--no-renames", f"{depart}..{head}", "--", ".", *(f":(exclude,literal){n}" for n in exclus)],
             clone,
-        )[1] if depart and head else ""
+        )[1]
         contenu = (
             f"# Paquet aveugle {nom} — story {e['story']}\n"
             f"# Diff de la seule passe ajoutée (hors fichiers de spec/revue et messages de commit)\n\n"
@@ -1848,6 +1905,8 @@ def prep(plan: dict, rac: Path, sync: bool = True) -> int:
         echecs += not ok
         print("clone", e["clone"], "OK" if ok else "ÉCHEC " + msg[:200], flush=True)
     for x in plan["r0"]:
+        if x["story"] != plan.get("story_a4", STORY_A4):
+            continue
         head, err = p3.livre_pret(rac, x, demande=False)
         if not err:
             _, err = p4.depart_m9(rac, plan, x, head)
@@ -1864,6 +1923,8 @@ def cout_dev_r0(x: dict) -> float | None:
         if not p.name.startswith("agent-"):
             continue
         role = str(bp.lit_json(p.with_suffix(".meta.json")).get("agentType") or "").removeprefix("agent-cost-kit:")
+        if not role:
+            return None
         if role != "dev-story":
             continue
         try:
