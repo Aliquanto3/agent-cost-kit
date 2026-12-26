@@ -76,6 +76,7 @@ Décisions d'Anaël du jour :
 26. **Ordre des essais.** L'ordre tiré (graine 342) n'a pas été tenu : après les deux premières chaînes, les cinq R0 restantes sont passées avant les cinq M1, le temps de régler l'écart 25.
 27. **`frugal-9-3` M1 e1 rejoué une fois**, comme le prévoit la spec. L'API Mistral a répondu 404 (« no Route matched with those values ») après 10 min de développement, sans commit. Coût de l'échec : 0,69 $, compté à part.
 28. **Coûts Vibe du journal surestimés sur cinq lignes `essai`.** `lancer_role.py` rattachait à un appel Vibe toutes les sessions Vibe ouvertes en même temps, donc celles de la chaîne parallèle. Le journal garde les valeurs brutes du pilote ; les tableaux de la phase 2 ci-dessous reprennent la seule session de chaque appel. Correctif : PR 145, fusionnée le 2026-12-22.
+29. **Plafond de la phase 2 relevé de 54 à 58 $** (Anaël, 2026-12-25) : le run des contre-revues s'est arrêté le 2026-12-24 après 15 sur 18, à 41,47 $ de chaînes (valeur brute du pilote, 39,33 $ corrigés de l'écart 28) et 12,06 $ de contre-revues, soit 0,80 $ l'une au lieu de 0,66 $. La réserve des contre-revues passe de 12 à 16 $ ; le plafond des chaînes reste à 42 $.
 
 ## Phase 1 — reviewer croisé
 
@@ -126,7 +127,7 @@ Le devis accepté (20 à 30 $) est dépassé de 7 $ au plus, du fait des contre-
 
 ## Phase 2 — chaînes jouées (2026-12-22)
 
-Les 12 chaînes sont livrées, oracles du projet verts (9 h 40 à 17 h 26, deux à la fois, trois essais par case). **La qualité n'est pas encore jugée** : les 18 contre-revues Antigravity attendent la remise du quota Gemini, le 26 décembre à 23 h 59. Aucune décision de grille avant elles.
+Les 12 chaînes sont livrées, oracles du projet verts (9 h 40 à 17 h 26, deux à la fois, trois essais par case). La qualité a été jugée ensuite, par 18 contre-revues Neon (24 et 25 décembre) : voir « Qualité et décision ».
 
 ### Coût par chaîne (équivalent API)
 
@@ -155,3 +156,125 @@ Moyenne des six chaînes : 3,21 $ en R0, 3,23 $ en M1.
 - **La relecture est le premier poste** dans les deux configurations. Le devis la comptait à 0,80 $ : elle coûte 1,4 à 2,3 $, avec une seconde passe dans 8 chaînes sur 12. D'où 39,33 $ de chaînes, échec compris, contre 15 à 21 $ prévus, sous le plafond relevé de 42 $.
 - **Taille des livraisons.** Sur `frugal-9-3`, M1 livre 727 à 920 lignes ajoutées, contre 505 à 509 en R0. À regarder dans les contre-revues.
 - **Facturé par Mistral :** 2,36 $ d'après les tarifs du kit, échec compris (devis : 2 à 4 $). Facture non vérifiée.
+
+### Qualité et décision (2026-12-25)
+
+18 contre-revues Neon Medium par `agy` 1.6.4, sans incident, 14,40 $ en équivalent API (0,80 $ l'une, non facturés). Lecture en aveugle : noms neutres, ordre tiré au sort, comptes figés avant d'ouvrir la correspondance (`_hors-depot/banc-0.34.0-p2/lecture/`). Un défaut compte une fois, qu'il vienne d'une fiche ou d'un constat du même mécanisme.
+
+| Configuration | `usine-6-12` (e1, e2, e3) | Q | `frugal-9-3` (e1, e2, e3) | Q | Au niveau |
+|---|---|---:|---|---:|---|
+| R0, tout Claude | 3, 2, 2 | 7 | 1, 1, 1 | 3 | oui (fixe Qref) |
+| M1, dev par Vibe | 2, 3, 3 | 8 | 1, 1, 1 | 3 | oui |
+| R1, tout Vibe | 4, 4, 4 | 12 | 2, 2, 2 | 6 | non |
+
+- **Décision : M1 ne gagne pas.** Il est au niveau de R0, mais coûte 113 % de R0 sur `usine-6-12` et 92 % sur `frugal-9-3` (il fallait 80 % au plus sur chacune), et n'a aucun défaut de moins. R0 reste la meilleure chaîne d'un seul harnais. Niveau `indicatif`.
+- **Ce que M1 apporte :** un déplacement de quota de Claude vers Mistral, à qualité comparable.
+- **R1 coûte bien moins (0,88 $ par chaîne) mais laisse environ deux fois plus de défauts** : f04 et f07 restent dans ses trois livrés de `usine-6-12`. Ses oracles rendent en plus le code 1 sur `frugal-9-3` e1 et e3, non comptés dans Q ; les compter ne ferait qu'aggraver son score.
+- **Trois fiches ne départagent personne :** f05, f06 (`usine-6-12`) et f12 (`frugal-9-3`) sont présentes dans tous les livrés. Aucune chaîne ne les corrige, relecteur Opus compris. L'écart entre configurations vient de f04, f07, f11 et de trois constats hors fiches.
+- **Essai M1 `frugal-9-3` e1 :** son développeur a lu dans `out/` le début du patch livré par R0 e1. La décision ne dépend pas de lui : sans cet essai, M1 garde un défaut par livré, comme R0.
+- **Limites :** deux stories, trois essais, un seul juge. Les clones de la phase 2 gardaient les objets Git de la solution ; personne n'a vérifié si un agent les avait lus.
+
+## Phase 3 — Neon développeur (M7) et second relecteur (M8), 2026-12-25
+
+Protocole et règle figés avant le premier essai : `docs/spec-banc-neon.md`. 6 chaînes M7, 6 essais M8 (Neon Medium relit les livrés de R0, Opus corrige), 18 jugements DeepSeek. Coût : 41,12 $ en équivalent API (27,05 $ de M7, 10,87 $ de M8, 3,20 $ de juge, seul poste facturé). Plafond relevé de 40 à 50 $ par Anaël en cours de phase.
+
+### Décision
+
+**Ni M7 ni M8 n'entre dans la grille.** R0, tout Claude, reste la référence. Niveau `indicatif`.
+
+- **M7 perd sur le coût** (il fallait 80 % de R0 au plus) et ne peut pas gagner sur la qualité, puisqu'il coûte plus que R0.
+- **M8 atteint tout juste le seuil de qualité** dans le compte figé (3 défauts de moins), mais ce gain ne résiste pas à la vérification du code. Cas hors règle, soumis à Anaël.
+
+### Coût
+
+| Configuration | `usine-6-12` (e1, e2, e3) | Moyenne | / R0 | `frugal-9-3` (e1, e2, e3) | Moyenne | / R0 |
+|---|---|---:|---:|---|---:|---:|
+| R0 | 2,42 / 2,54 / 2,90 $ | 2,62 $ | | 2,84 / 5,01 / 3,56 $ | 3,81 $ | |
+| M7 | 4,34 / 3,72 / 5,41 $ | 4,49 $ | 171 % | 4,45 / 4,69 / 4,44 $ | 4,53 $ | 119 % |
+| M8, relectures ajoutées | 1,77 / 1,66 / 1,78 $ | 1,74 $ | | 2,08 / 1,71 / 1,88 $ | 1,89 $ | |
+| M8, total | | 4,36 $ | 166 % | | 5,69 $ | 150 % |
+
+M7 `usine-6-12` e1 et e3 ont été coupés par une veille du PC : le cache expiré ajoute au moins 1,0 et 1,4 $, au plus 1,6 et 2,3 $. Au mieux, la moyenne corrigée tombe à 3,19 $, soit 122 % de R0. La décision ne change pas.
+
+### Défauts, compte figé en aveugle
+
+Constats `medium` ou plus et certains restés dans le livré, fiches et `## Revue` comprises.
+
+| Configuration | `usine-6-12` | Q | `frugal-9-3` | Q | Total | Sans les choix de produit | Lecture large |
+|---|---|---:|---|---:|---:|---:|---:|
+| R0 | 2, 2, 2 | 6 | 2, 1, 2 | 5 | 11 | 10 | 12 |
+| M7 | 0, 1, 1 | 2 | 2, 1, 0 | 3 | 5 | 4 | 5 |
+| M8 | 2, 1, 1 | 4 | 3, 1, 0 | 4 | 8 | 7 | 10 |
+
+### Le juge n'est pas constant
+
+Les mêmes contrôles ont ensuite été faits dans le code des livrés, après ouverture de la correspondance :
+
+- **f12 est dans les 9 livrés de `frugal-9-3`.** DeepSeek la dit absente dans M7 e3 et M8 e3, au motif que le contrat l'accepte.
+- **f05 est dans les 9 livrés de `usine-6-12`** (réponses simulées au format Mistral). Le juge la compte dans R0 e1, e2 et M8 e1, pas dans M8 e2, où ces fichiers sont identiques à ceux de R0 e2.
+- **Le port d'URL invalide** n'est relevé que dans R0 e3. Il n'est pas validé non plus dans R0 e1, M7 e1 et M7 e2, ni dans M8 e1 et e3.
+- **La phase « chargement » relayée à l'Évaluation** n'est relevée que dans M8 e1. Le code est le même dans les 9 livrés.
+
+Une fois ces défauts traités de la même façon partout, l'avance de M7 tombe de 6 défauts à environ 2, et celle de M8 de 3 à environ 1. Ce second compte n'est pas aveugle et ne remplace pas la règle ; il montre que le bruit du juge est du même ordre que le seuil de 3.
+
+### Ce que chaque configuration apporte vraiment
+
+- **M7 corrige f06 dans 3 livrés sur 3** (adresse du serveur local lue dans `.env`), qu'aucune chaîne R0, M1 ou R1 ne corrigeait. Il laisse f07 dans e2.
+- **M8 fait corriger 4 vrais défauts `medium` en 6 essais**, tous confirmés par Opus : délai de 600 s ramené à 300 s (`usine-6-12` e1), f06 (e3), deux erreurs du bandeau (`frugal-9-3` e3). Deux n'avaient été vus par personne ; un avait été classé mineur par la revue de R0 ; f06 était connu. Trois essais sur six ne corrigent rien de `medium`.
+- **Prix de M8 : environ 2,70 $ par défaut `medium` corrigé**, soit 10,87 $ pour quatre. Une passe Neon systématique ne se justifie pas ; sur une story à risque, elle peut se discuter.
+- **Biais :** M8 ajoute aussi une passe d'Opus. Ce banc ne dit pas ce qu'elle aurait trouvé sans la liste de Neon.
+
+### Pour la suite
+
+- Tout défaut compté dans une configuration est à chercher dans le code de toutes les autres avant de conclure. À appliquer au banc Helium, en plus de sa règle figée.
+- Limites : deux stories, trois essais, un seul juge.
+- Pièces : `_hors-depot/banc-0.34.0-p3/lecture/` (rapports aveugles, comptes, correspondance, table).
+
+## Phase 4 — Helium second avis (M9) et développeur (M10), 2026-12-26
+
+Protocole et règle figés avant le premier essai : `docs/spec-banc-helium.md`. 6 essais M9 (`gemini-helium-medium` à la place de Haiku, sur le code de Sonnet de R0), 3 chaînes M10 sur `usine-6-12`, 9 jugements DeepSeek. Coût : 18,35 $ en équivalent API (M9 9,28 $, M10 7,75 $, juge 1,31 $), sur 30 $. Aucun incident.
+
+### Décision
+
+**Ni M9 ni M10 n'entre dans la grille.** R0 reste la référence. Niveau `indicatif`.
+
+- **M9 perd sur les deux critères** : part rejouée à 93 % et 97 % de R0 (80 % au plus demandés), et 13 défauts contre 11, dont 9 contre 6 sur `usine-6-12` (Q(R0) + 1 dépassé).
+- **M10 est au niveau** sur `usine-6-12` (7 contre 6), mais coûte 99 % de R0. Moyenne au-dessus de 2,10 $ : `frugal-9-3` n'est pas joué.
+
+### Coût
+
+| Configuration | `usine-6-12` (e1, e2, e3) | / R0 | `frugal-9-3` (e1, e2, e3) | / R0 |
+|---|---|---:|---|---:|
+| R0, avis et relecture | 1,18 / 1,29 / 1,74 $ | | 1,26 / 2,62 / 1,65 $ | |
+| M9, avis et relecture | 1,69 / 1,12 / 1,10 $ | 93 % | 2,16 / 1,35 / 1,86 $ | 97 % |
+| R0, chaîne entière | 2,42 / 2,54 / 2,90 $ | | non comparé | |
+| M10, chaîne entière | 3,11 / 2,35 / 2,29 $ | 99 % | non joué | |
+
+Dans M10, Helium ne coûte que 0,27 à 0,31 $ ; la session Claude (orchestration, second avis, relecture) coûte 1,98 à 2,84 $. Helium coûte 0,22 $ par second avis dans M9.
+
+### Défauts, compte figé en aveugle
+
+Même comptage qu'en phase 3 : une fiche dite présente compte, même jugée mineure.
+
+| Configuration | `usine-6-12` | Q | `frugal-9-3` | Q | Total |
+|---|---|---:|---|---:|---:|
+| R0 | 2, 2, 2 | 6 | 2, 1, 2 | 5 | 11 |
+| M9 | 3, 4, 2 | 9 | 1, 2, 1 | 4 | 13 |
+| M10 | 2, 3, 2 | 7 | | | |
+
+### Vérification dans le code (après ouverture de la correspondance)
+
+- **f07 (`/v1` doublé) reste dans les 3 livrés M9 de `usine-6-12`**, alors que R0 le corrige 3 fois sur 3 à partir du même code de Sonnet. C'est l'écart le plus net.
+- **f04 (`tool_choice: "any"`) reste dans M10 e3**, corrigé partout ailleurs. Le refus par un vrai serveur est probable, non observé ; le compte figé l'inclut parce que la fiche est dite présente.
+- **Le proxy système n'est pas neutralisé** dans M9 e3 et M10 e2 (aucun `trust_env`) ; il l'est dans les trois R0. Le juge ne le relève que dans M10 e2.
+- **f06 est corrigé dans M10 e3 seulement.** f05 est dans les 9 livrés de `usine-6-12`.
+- Le jeton CSS absent, compté en phase 3 dans R0 `frugal-9-3` e3, est jugé mineur ici dans M9 e3 : l'avance d'un défaut de M9 sur cette story ne tient pas.
+
+### Limites
+
+- Dans R0, Haiku recevait des pistes propres à la story ; Helium n'en avait pas. L'écart sur f07 peut venir en partie de là.
+- M9 mesure un **remplacement** de Haiku. Un avis de Helium **ajouté** à celui de Haiku n'est pas mesuré.
+- Antigravity seul (orchestration, développement et relecture) n'est pas mesuré.
+- Le juge des M9 est passé avant les M10 (PC sur batterie) ; seuil du pool à 5 Go pour les M10.
+- Deux stories, trois essais, un seul juge.
+- Pièces : `_hors-depot/banc-0.34.0-p4/lecture/`.
