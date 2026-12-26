@@ -447,8 +447,8 @@ def test_exception_apres_archivage_garde_le_report(banc):
     assert bp.cout_cumule(banc["rac"], banc["plan"]) == 8.5  # 2,5 reportés + 6 réservés (coût inconnu)
 
 
-def test_seuil_pool_de_la_spec():
-    assert bp.SEUIL_POOL_GO == 3.0  # spec 0.34.0, « Calendrier » ; réglable par BANC_P2_SEUIL_POOL_GO
+def test_seuil_pool_par_defaut():
+    assert bp.SEUIL_POOL_GO == 5.0  # décision du 2026-12-25 (spec : 3 Go) ; réglable par BANC_P2_SEUIL_POOL_GO
 
 
 # ---------------------------------------------------------------- verifier-poste, contre-revues
