@@ -120,3 +120,12 @@ date,phase,configuration,role,harnais,story,essai,code,incident,cout_usd,manifes
 2026-12-25 22:55:18,4,M10,orchestrateur,claude,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e1/orchestrateur/appel.json
 2026-12-25 22:55:18,4,M10,dev-story,antigravity,usine-6-12,1,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e1/dev/appel.json
 2026-12-25 23:02:05,4,M10,essai,-,usine-6-12,1,0,,3.1120,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e1/mesure-appels/par-story.csv
+2026-12-26 08:14:50,4,M10,orchestrateur,claude,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e3/orchestrateur/appel.json
+2026-12-26 08:14:50,4,M10,dev-story,antigravity,usine-6-12,3,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e3/dev/appel.json
+2026-12-26 08:20:45,4,M10,orchestrateur,claude,usine-6-12,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e2/orchestrateur/appel.json
+2026-12-26 08:20:45,4,M10,dev-story,antigravity,usine-6-12,2,0,,,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e2/dev/appel.json
+2026-12-26 08:22:06,4,M10,essai,-,usine-6-12,3,0,,2.2935,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e3/mesure-appels/par-story.csv
+2026-12-26 08:27:06,4,M10,essai,-,usine-6-12,2,0,,2.3476,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/out/P4__M10__usine-6-12__e2/mesure-appels/par-story.csv
+2026-12-26 08:42:16,4,M10,juge,vibe,usine-6-12,1,0,,0.1435,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/juge/J-usine-6-12-06/out/jugement.json
+2026-12-26 08:55:06,4,M10,juge,vibe,usine-6-12,2,0,,0.1466,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/juge/J-usine-6-12-01/out/jugement.json
+2026-12-26 09:06:08,4,M10,juge,vibe,usine-6-12,3,0,,0.1386,~/Documents/GitHub/_hors-depot/banc-0.34.0-p4/juge/J-usine-6-12-04/out/jugement.json
