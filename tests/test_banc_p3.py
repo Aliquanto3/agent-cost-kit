@@ -296,7 +296,7 @@ def test_plan_p3_commite_egal_au_plan_genere(tmp_path):
         assert bp.main(["plan", "--phase", phase, "--sortie", str(sortie)]) == 0
         assert json.loads(sortie.read_text(encoding="utf-8")) == \
             json.loads((BANC / "plans" / nom).read_text(encoding="utf-8"))
-    assert bp.main(["plan", "--phase", "5", "--sortie", str(tmp_path / "x.json")]) == 64
+    assert bp.main(["plan", "--phase", "6", "--sortie", str(tmp_path / "x.json")]) == 64
     assert not (tmp_path / "x.json").exists()
 
 

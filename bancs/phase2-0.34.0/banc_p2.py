@@ -8,7 +8,7 @@ remote, `main` locale à la base, journal des SHA (`.git/banc-shas.txt`), oracle
 
 Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>`) :
   verifier-poste                  outils, plugin, modèles Vibe, disque, pool non paginé ; liste ce qui manque
-  plan [--phase 3|4] [--sortie <fichier>]
+  plan [--phase 3|4|5] [--sortie <fichier>]
                                   régénère plans/P2.json (déterministe, graine 342) ou P3.json (graine 343)
   prep [plans/P2.json] [--sans-sync]
                                   clone les dépôts publics depuis GitHub, vérifie les SHA, prépare les
@@ -26,7 +26,8 @@ Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_p2.py <commande>
 Racine de travail : `BANC_P2_RACINE`, défaut `../_hors-depot/banc-0.34.0-p2` relatif au dépôt.
 Journal : `BANC_JOURNAL`, défaut `bancs/resultats/0.34.0/journal.csv` (chemins personnels masqués en `~`).
 Avec un plan de la phase 3 (`plans/P3.json`), prep, run, statut, contre-revues et bilan passent par banc_p3.py.
-De même avec `plans/P4.json` (phase 4, commande `m9` au lieu de `m8`).
+De même avec `plans/P4.json` (phase 4, commande `m9` au lieu de `m8`) et `plans/P5.json` (phase 5, commandes
+`relus` et `lecture`, sans `run`).
 Bibliothèque standard seulement, Python 3.10.
 """
 
@@ -84,7 +85,7 @@ BASH_MS = "4200000"  # 70 min : le dev-story Vibe de M1 dépasse la limite de 10
 SCHEMA_PRET = "banc-pret"
 VERROU = threading.Lock()
 # Incidents de protocole (disqualifiants de la règle de décision) : jamais rejoués sans --rejouer.
-PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "M7 : ", "M8 : ", "M9 : ", "M10 : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
+PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "M7 : ", "M8 : ", "M9 : ", "M10 : ", "M11 : ", "M12 : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
 REJEUX_AUTO = 1  # spec : un essai coupé (quota, harnais) est rejoué une fois
 
 
@@ -278,6 +279,13 @@ def module_p4():
     module_p3()
     import banc_p4
     return banc_p4
+
+
+def module_p5():
+    """banc_p5 (configurations M11 et M12)."""
+    module_p4()
+    import banc_p5
+    return banc_p5
 
 
 def phase_plan(chemin) -> int:
@@ -1096,7 +1104,7 @@ def _main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else ""
     pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
-    if cmd in ("prep", "run", "m8", "m9", "statut", "antigravity", "contre-revues", "bilan") and phase_plan(pos) >= 3:
+    if cmd in ("prep", "run", "m8", "m9", "statut", "antigravity", "contre-revues", "bilan", "relus", "lecture") and phase_plan(pos) >= 3:
         return module_p3().commande(cmd, pos, a)
     if cmd == "verifier-poste":
         manque = verifier_poste(racine())
@@ -1110,9 +1118,9 @@ def _main(argv=None) -> int:
         return 0
     if cmd == "plan":
         phase = _entier(a, "--phase", 2)
-        if phase not in (2, 3, 4):
-            raise UsageInvalide(f"--phase : 2, 3 ou 4 attendu, pas {phase}")
-        mod = None if phase == 2 else module_p3() if phase == 3 else module_p4()
+        if phase not in (2, 3, 4, 5):
+            raise UsageInvalide(f"--phase : 2, 3, 4 ou 5 attendu, pas {phase}")
+        mod = None if phase == 2 else {3: module_p3, 4: module_p4, 5: module_p5}[phase]()
         sortie = Path(_option(a, "--sortie", PLAN_DEFAUT if mod is None else mod.PLAN_DEFAUT))
         sortie.parent.mkdir(parents=True, exist_ok=True)
         contenu = generer_plan() if mod is None else mod.generer_plan()

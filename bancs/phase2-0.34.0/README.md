@@ -17,6 +17,7 @@ Ce qui est joué (issue de la phase 1, `docs/banc-multi-harnais.md` sur la branc
 | `banc_p2.py` | pilote (stdlib) : `verifier-poste`, `plan`, `prep`, `run`, `statut`, `antigravity`, `contre-revues`, `bilan` |
 | `contre_revue_agy.py` | contre-revues par `agy` (commande `contre-revues`) |
 | `banc_p3.py`, `plans/P3.json` | phase 3 : chaînes M7 (Neon développeur), essais M8 (Neon relit, Opus corrige), juge DeepSeek (voir « Phase 3 ») |
+| `banc_p5.py`, `plans/P5.json` | phase 5 : M11 (Helium relit le livré de R0) et M12 (passe d'Opus seule), voir « Phase 5 » |
 | `banc_p4.py`, `plans/P4.json` | phase 4 : M10 (Helium développeur) et M9 (Helium second avis sur le code du dev de R0, voir « Phase 4 ») |
 | `plans/P2.json` | plan figé : 12 chaînes dans l'ordre tiré, 6 livrés R1, ordre des 18 contre-revues. `banc_p2.py plan` le régénère à l'identique (`tests/test_banc_p2.py` le vérifie) |
 | `r1/*.patch`, `r1/r1.json` | livrés R1 de la 0.33.0 (`git diff --binary base..livré`) ; SHA, coût et oracles d'origine |
@@ -155,3 +156,17 @@ uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34
 ```
 
 M9 : un dossier de sortie par appel (`out/<essai>/helium`, `opus-1` à `opus-3`) ; passes, coûts et ligne « Important : N » de chaque passe dans `resultat.json`. `frugal-9-3` en M10 attend l'accord d'Anaël.
+
+## Phase 5 (Helium ajouté)
+
+Protocole : `docs/spec-banc-helium-ajoute.md`. Racine `BANC_P5_RACINE` (défaut `../_hors-depot/banc-0.34.0-p5`) ; P2, P3 et P4 ne sont que lues. Plafond : 18 $, juge compris. `run`, `m8` et `m9` sont refusés.
+
+```
+uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34.0/plans/P5.json
+... relus bancs/phase2-0.34.0/plans/P5.json --only P5/M11/usine-6-12/e1,P5/M12/usine-6-12/e1    # à contrôler
+... relus bancs/phase2-0.34.0/plans/P5.json                               # les dix autres
+... contre-revues bancs/phase2-0.34.0/plans/P5.json                       # puis statut, bilan
+... lecture bancs/phase2-0.34.0/plans/P5.json                             # correctifs sous noms neutres
+```
+
+`lecture` écrit `lecture/correctifs-aveugles.md` et `lecture/correspondance.json` (à n'ouvrir qu'après les comptes) ; elle refuse s'il manque un essai, et ne réécrit une correspondance qu'avec `--rejouer`.
