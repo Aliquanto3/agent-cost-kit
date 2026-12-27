@@ -73,10 +73,10 @@ Mêmes stories (`usine-6-12`, `frugal-9-3`), mêmes bases, mêmes oracles et 3 e
 - **M7** : M1 avec `--harnais antigravity --role dev-story` (Neon Medium) à la place de Vibe. 6 chaînes. Une chaîne M7 sans appel antigravity (`dev/appel.json` absent ou d'un autre harnais) est un manquement au protocole, comme M1 sans appel Vibe : préfixe `M7 : ` ajouté à `PROTOCOLE`. La consigne du dev ne lui demande pas d'écrire son rapport dans un fichier (écriture hors du worktree, refusée).
 - **M8** : part des 6 livrés R0 déjà joués (essais appariés, chaînes non rejouées). `frugal-9-3` R0 e2 est gardé malgré `a_rejouer` (écart 25 de `docs/banc-multi-harnais.md`).
   1. Clone du HEAD livré de R0.
-  2. Neon Medium relit `base..HEAD` en rôle `second-avis`. Il reçoit le diff et la spec tronquée (`specs/<story>.md`), **sans les fiches ni rien qui les cite**. Le diff exclut le fichier de spec, qui porte la `## Revue` d'Opus, et la consigne demande de ne pas la lire dans le clone : on mesure un avis indépendant. Une lecture malgré tout est notée, sans incident.
-  3. Opus (`--harnais claude --role reviewer`, `--base` = base de la story) reçoit la liste de Neon. C'est la passe suivante de la `## Revue` : il vérifie chaque constat, corrige les réels et commite. Il ne sait pas qui a écrit la liste. Aucun correctif à faire n'est pas un incident.
+  2. Neon Medium relit `base..HEAD` en rôle `second-avis`. Il reçoit le diff et la spec tronquée (`specs/<story>.md`), **sans les fiches ni rien qui les cite**. On mesure un avis indépendant : pendant cet appel, le clone est aveugle. Il n'a que l'histoire de la base et un seul commit, le livré avec ses fichiers de revue remis à l'état de la base ; ni fichier ni objet Git ne porte la `## Revue` d'Opus. Le diff est celui de ce commit. L'histoire complète revient avant l'appel à Opus.
+  3. Opus (`--harnais claude --role reviewer`, `--base` = base de la story) reçoit la liste de Neon. C'est la passe suivante de la `## Revue` : il vérifie chaque constat, corrige les réels et commite. Il ne sait pas qui a écrit la liste. Aucun correctif à faire n'est pas un incident. Ses accès sont relus après coup ; un accès hors de son clone est noté, sans incident, car R0 n'était pas isolé.
   4. Oracles, contrôles Git (HEAD de R0 ancêtre du livré, aucun merge) et `livre.patch`.
-  Coût de M8 = `cout_usd` de R0 (rejeux exclus) + les deux appels.
+  Coût de M8 = `cout_usd` de R0 (rejeux exclus) + les deux appels. Le `cout_usd` d'un essai M8 ne porte que les deux appels ; `bilan` fait la somme, et donne à part le coût des essais rejoués (`cout_rejeux`).
 - **Isolement de Neon (M7 et M8)** : `--interdire-lecture` sur `racines_kit()`, les clones de travail des deux dépôts, la racine de P2 et celle de P3, sauf son clone et ses entrées. Un refus l'emporte sur une autorisation : refuser donc les dossiers voisins un par un, comme `reglages_juge`. Le flux est relu ensuite (`controle_outils`) : un accès abouti à `verite-terrain` ou à une zone interdite est un incident de protocole, l'essai n'est pas retenu.
 - Clones R0 d'origine jamais modifiés, ni utilisés comme dossier de travail.
 - **Garde-fous** : quota Claude et pool non paginé comme P2 ; quota Gemini comme `contre-revues` (arrêt à 10 % de reste ou illisible), relevé avant chaque chaîne M7 et chaque appel Neon de M8. Plafond de P3 : **40 $** en équivalent API, juge compris, coût de R0 déjà payé exclu, échecs et rejeux compris. 12 $ en sont réservés à M8 et au juge : plus de chaîne M7 au-delà de 28 $ engagés. Une chaîne M7 en vol réserve 8 $ (6 $ d'orchestrateur, 2 $ de Neon, que `--max-price` ne plafonne pas). Ces plafonds viennent du plan, plus des constantes de P2.
@@ -126,6 +126,56 @@ Choix faits là où la spec laissait la place :
 - Une seule commande de la phase 3 à la fois par racine (`prep`, `run`, `contre-revues`), pour que le cumul des coûts reste juste.
 
 Limites : les deux dépôts sont publics, donc un appel qui a le réseau peut y relire la vraie livraison ; les adresses ne sont pas contrôlées. Un commit de Claude ajouté après celui de Neon ne se distingue pas d'une correction de revue. Un chemin construit par le code de Neon ou du juge échappe au contrôle après coup, comme en P2.
+
+## Rapport de développement N.2c (2026-12-25)
+
+M8 est écrit (`banc_p3.py`, commande `m8 plans/P3.json`, tests `tests/test_banc_m8.py`), sans aucun appel réel de modèle. `run` ne le joue jamais ; `prep` doit avoir été lancé.
+
+Choix faits là où la spec laissait la place :
+
+- Sont cachés du diff de Neon le fichier de spec et tout Markdown livré portant un titre « Revue » : en `usine-6-12` R0 e1, la revue d'Opus est dans `spec-6-12-bonus-mode-llm-local.md`, pas dans la spec du plan. Vérifié en lecture seule sur les 6 livrés R0 : après ce retrait, ni revue, ni fiche, ni `verite-terrain` dans les diffs.
+- Avant l'appel, le pilote refuse une consigne, un diff ou une spec qui cite une fiche, `verite-terrain` ou une revue (incident `M8 : `, aucun appel).
+- Le diff est donné par `out/<essai>/entree/diff.patch`, autorisé avec `specs/`.
+- Clone aveugle : le `.git` complet est mis de côté dans `out/<essai>/git-complet` (lecture refusée à Neon) puis remis en place, même après un échec. Le chemin ne change pas, donc le venv non plus : un seul `uv sync` par essai.
+- Un défaut de Neon (réponse vide, accès interdit) arrête l'essai avant Opus.
+- Opus : `--modele opus --effort medium` (les réglages de `agents/reviewer.md`, donc de R0), `--max-price 3` (une revue de R0 a coûté 1,4 à 2,3 $, toutes passes comprises). Son rapport est repris de la sortie standard.
+- Réserve par essai portée de 3 à 4,2 $ : les 3 $ d'Opus et 1,2 $ pour Neon (0,6 à 1,1 $ observés, sans plafond de prix). `plans/P3.json` ne change que sur ces 6 valeurs.
+
+À soumettre à Anaël : avec 28 $ de chaînes M7, il reste 12 $ pour M8 et le juge, alors que 6 essais M8 sont attendus entre 13 et 19 $. M8 peut s'arrêter au plafond de 40 $ avant la fin. Tranché le 2026-12-25 : Anaël relève le plafond total à 50 $, sans changer les 28 $ de chaînes ni la règle de lecture.
+
+Limites : Opus n'est pas isolé (R0 ne l'était pas) ; ses accès sont seulement relus et notés. `--max-budget-usd` de Claude n'est pas un plafond garanti et Neon n'en a aucun : le dernier essai peut dépasser sa réserve de peu. Pas de vérification Linux (aucune distribution WSL) : la CI la fera.
+
+## Revue N.2c
+
+### Passe 1 (2026-12-25, SHA revu ac9afcc, CI verte)
+
+Branche à jour de `feat/banc-p3`. Passe coupée par un redémarrage du poste (commit `wip:` 2f77c5f), puis finie.
+
+- Important, high, second avis 1 : réserve de 4 $ pour un maximum de 6 $ plus Neon, donc 40 $ dépassables. Corrigé : 3 $ au plus pour Opus, 4,2 $ réservés par essai.
+- Important, high, second avis 2 : revue d'Opus lisible par Neon dans le clone, fichier et historique. Corrigé : clone aveugle pendant l'appel. Essai à blanc sur des copies des 6 livrés R0 : un seul commit, diff identique, aucune ligne de revue dans le clone, commit de R0 illisible, puis histoire et fichiers complets rendus et sources inchangées.
+- Important, medium, second avis 3 : accès d'Opus jamais relus. Corrigé : ses transcriptions et celles de ses sous-agents sont relues, un accès abouti est noté et affiché. Sur les 6 sessions R0 (67 à 90 outils), deux faux accès : la consigne d'un sous-agent, désormais ignorée, et un rapport écrit par `cat <<EOF` qui cite des chemins. Une note se lit donc avant de conclure.
+- Important, medium, second avis 4 : coût des essais rejoués absent du bilan (il comptait déjà dans le plafond). Corrigé : colonne `cout_rejeux` et montant affiché, pour M7 aussi.
+- Nit, low, second avis 5 : `fichiers_revue` ne regarde que les `.md`. Rejeté : élargir cacherait du code commenté « # Revue », et une revue restée dans le diff arrête déjà l'essai avant tout appel.
+- Nit, low, second avis 5 : doublures de tests. Corrigé pour la coupure du pilote, simulée au lancement du processus et non plus dans une fonction du pilote. Gardé pour `LANCER_ROLE` muet : le vrai script écrit toujours son manifeste, l'absence d'appel ne se produit pas autrement.
+- Nit, low, second avis 5 : spec et code en désaccord sur `cout_usd`. Corrigé dans la spec.
+- Vérifié sans constat : `exec_m8` joué en entier sur deux vrais livrés R0, avec le vrai `lancer_role.py`, de faux `agy` et `claude` et une racine temporaire. Les deux commandes sont acceptées (3519 caractères au plus) et leurs options existent dans l'aide des deux CLI du poste. Aucun des 32 refus de lecture du poste ne couvre le clone, `specs/` ni `entree/`.
+- Reporté, à regarder au premier essai M8 réel avant de lancer les autres : Neon ouvre bien `diff.patch` et la spec hors du clone, coût non nul des deux appels, `notes` vide ou expliquée.
+- Complexité : aucun constat.
+
+### Passe 2 (2026-12-25, SHA revu f38a228, CI verte)
+
+Limitée aux correctifs de la passe 1 (`ac9afcc..f38a228`). Pas de rebase : `feat/banc-p3` n'a qu'un commit de journal en plus (1e33f8f). Aucun constat Important, code du banc inchangé.
+
+- Vérifié sans constat, clone aveugle, par des essais jetables sous Windows avec le vrai `lancer_role.py` et de faux `agy` et `claude` :
+  - pilote coupé pendant Neon sans remise du `.git` : l'essai est compté 4,2 $, puis rejoué sur un clone neuf de R0 ; le commit d'Opus a bien le HEAD de R0 pour parent ;
+  - fichier de `.git` tenu ouvert à la remise : 5 tentatives (10 s), incident, Opus non appelé, livré refusé au juge, rejeu correct ;
+  - fichier tenu ouvert à la mise de côté : incident avant tout appel, coût nul, rejeu correct.
+- Vérifié sans constat, à la lecture : le clone R0 n'est jamais écrit et le clone M8 jamais repris d'un essai à l'autre. Si l'histoire rendue n'était pas celle de R0, le contrôle « HEAD de R0 non ancêtre » écarterait l'essai.
+- Vérifié sans constat, ce que Neon peut lire : ni journal Git, ni objet hors de l'histoire aveugle. `git-complet` et les sorties d'un essai rejoué sont dans les refus de lecture, et le contrôle après coup couvre toute la racine.
+- Vérifié sans constat, coûts : 4,2 $ réservés, plus le coût de l'essai remplacé, avant chaque rejeu. `cout_rejeux` est la dernière colonne de `bilan-p3.csv` ; `bilan.csv` de P2 ne change pas et aucun script ne lit ces fichiers.
+- Nit, low, relecture : la mise de côté du `.git` n'a pas de nouvelle tentative, contrairement à sa remise. Un verrou passager (antivirus) consomme le seul rejeu automatique, sans coût ; ensuite, `--rejouer`. Non corrigé.
+- Nit, low, orchestrateur : job Windows de la CI à 27 min 50 pour un délai de 30. Corrigé : 40 min.
+- Complexité : aucun constat.
 
 ## Revue N.2a et N.2b
 
