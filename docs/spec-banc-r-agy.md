@@ -1,6 +1,6 @@
 ---
 title: "Protocole R-AGY et A1–A4 — chaîne 100 % Antigravity puis apports ciblés de Claude"
-status: etape1-validee
+status: etape1-terminee
 date: 2026-12-26
 branche: feat/banc-r-agy
 prerequis: confirmation « phase 5 terminée » d'Anaël
@@ -8,7 +8,7 @@ prerequis: confirmation « phase 5 terminée » d'Anaël
 
 # Protocole `R-AGY` et `A1`–`A4` — chaîne 100 % Antigravity et places de Claude
 
-> **Statut** : étape 1 validée à **20 \$** (juge compris), **en attente de la confirmation « phase 5 terminée »** avant d'exécuter `prep` ou tout essai. Étape 2 plafonnée à **30 \$** (sans feu vert encore : décision après présentation des résultats de l'étape 1 ; `A4` limité à `usine-6-12`).
+> **Statut** : **étape 1 (`R-AGY`) terminée le 2026-12-27** (6/6 essais propres, 6/6 jugements DeepSeek, 12,90 \$ engagés / 20 \$). **Étape 2** plafonnée à **30 \$** (`A4` limité à `usine-6-12`), en attente du feu vert d'Anaël après lecture des résultats de l'étape 1.
 > **Nommage** : **`R-AGY`** (étape 1) et **`A1` à `A4`** (étape 2) — disjoints de `R0`, `R1`, `M1`–`M10` et des `M11`–`M12` de la phase 5 (Claude Code).
 
 ## Objet
@@ -174,3 +174,35 @@ Calibré sur `docs/banc-agy-pistes.md` (~0,33–0,37 % hebdo et ~1,2 % de fenêt
 | **Étape 2 (`A2 + A3 + A1`)** | **~1,5 à 2,5 % hebdo**, **~6 à 8 % d'une fenêtre 5 h** | **~8 à 15 % hebdo (7 j)**, **~20 à 35 % d'une fenêtre 5 h** si enchaînés | **~2,70 \$** |
 | **Étape 2 (`A4` `usine-6-12` en plus)** | **+1,5 à 2,5 % hebdo**, **+5 à 8 % d'une fenêtre 5 h** | **0 %** (dev Sonnet R0 déjà payé) | **+0,45 \$** |
 | **Cumul total** | **~7 à 11 % hebdo** | **~8 à 15 % hebdo (7 j)** | **~4,05 \$** |
+
+---
+
+## Résultats Étape 1 — `R-AGY` (2026-12-27, niveau `indicatif`)
+
+6 chaînes `R-AGY` retenues sans incident (`oracles_rc = 0` partout) + 6 jugements DeepSeek `high` (`ok` partout). Engagé total : **12,90 \$ / 20 \$** (11,15 \$ chaînes propres + 1,03 \$ de 2 rejeux `e2` après correction d'un faux positif de troncature `…` d'`agy` dans `stream-json` + 0,73 \$ de juge DeepSeek facturé ; **0,00 \$ Claude**). Quota Gemini consommé sur l'étape 1 complète : **-4,5 points hebdo** (57,4 % → 52,9 % restant).
+
+### Coût (rappel : `R-AGY` est orchestrée par script Python = 0 \$, vs 0,53–0,70 \$ d'orchestrateur Opus en `R0`)
+
+| Story | `R-AGY` (e1 / e2 / e3) | Moyenne `R-AGY` | Moyenne `R0` | Ratio `/ R0` | Détail moyen `R-AGY` (`dev` / `avis` / `reviewer`) |
+|---|---|---:|---:|---:|---|
+| `usine-6-12` | 1,88 / 1,40 / 1,69 \$ | **1,66 \$** | 2,62 \$ | **63 %** | 0,29 / 0,25 / 1,12 \$ (1–2 passes) |
+| `frugal-9-3` | 1,55 / 2,23 / 2,40 \$ | **2,06 \$** | 3,81 \$ | **54 %** | 0,69 / 0,21 / 1,16 \$ (1–2 passes) |
+
+### Qualité (compte aveugle figé avant ouverture de `juge/correspondance.json`)
+
+| Config | `usine-6-12` (e1, e2, e3) | Q (`u612`) | `frugal-9-3` (e1, e2, e3) | Q (`f93`) | Total |
+|---|---|---:|---|---:|---:|
+| `R0` (tout Claude, P3) | 2, 2, 2 | **6** | 2, 1, 2 | **5** | **11** |
+| **`R-AGY`** (tout AGY) | 3, 3, 3 | **9** | 2, 1, 1 *(2, 2, 1 large)* | **4** *(5 large)* | **13** *(14 large)* |
+
+### Vérification croisée dans le code (`R-AGY` vs `R0`)
+
+- **`usine-6-12`** : l'écart de qualité est réel — **`f04`** (`tool_choice: "any"` incompatible `llama-server`) reste présent **3/3** en `R-AGY` vs **0/3** en `R0` (`second-avis` Helium l'a signalé en `e2`, Neon l'a déclassé en Nit reporté) ; **`trust_env=False`** (neutralisation proxy) est absent **3/3** en `R-AGY` vs présent **3/3** en `R0` ; `R-AGY e3` conserve `api_key=None` (fuite potentielle de `MISTRAL_API_KEY`) ; `f07` (`/v1` doublé) reste en `e1` (corrigé en `e2`/`e3`). En contrepartie, `R-AGY e1` corrige **`f06`** (`.env` via `Secrets`, 0/3 en `R0`). `f05` reste 3/3 partout.
+- **`frugal-9-3`** : le compte aveugle avantage `R-AGY` (4 vs 5) en grande partie par **inconstance du juge DeepSeek sur `f12`** (jugé `ABSENT` 3/3 en `R-AGY` au motif de la spec, alors qu'il était compté `PRESENT` 3/3 en `R0` en P3). Dans le code, **`R-AGY` place le chronomètre dans la région `aria-live="polite"` 3/3** (régression lecteur d'écran) alors que **`R0` le sépare hors de `role="status"` 3/3**.
+
+### Verdict Étape 1
+
+- **Coût** : `R-AGY` passe largement sous le seuil de 80 % de `R0` (**63 %** et **54 %**), en partie grâce à l'orchestration Python sans LLM.
+- **Qualité** : **`R-AGY` n'est pas au niveau de `R0`** (`Q = 9 > 7` sur `usine-6-12`, confirmé dans le code sur `f04`, `trust_env`, `aria-live`).
+- **Pièces** : `_hors-depot/banc-r-agy/lecture/` (`rapports-aveugles-e1.md`, `comptes-e1-figes.json`, `synthese-e1.md`), `bilan/bilan-e1.csv`, `bancs/resultats/r-agy/journal.csv`.
+
