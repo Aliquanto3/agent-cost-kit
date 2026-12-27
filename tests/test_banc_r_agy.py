@@ -686,3 +686,45 @@ def test_pilote_coupe_pendant_passe_compte_la_reserve(env_ragy, monkeypatch):
     # dev (0.24) + avis (0.24) + passe 1 Neon (0.48) + réserve passe 2 Neon (2.0) = 2.96
     assert br.engage_etape(env_ragy["rac"], env_ragy["plan"], 1) == pytest.approx(2.96, abs=1e-3)
 
+
+def test_outils_agy_complets_restaure_commande_tronquee(tmp_path, monkeypatch):
+    brain = tmp_path / "brain"
+    monkeypatch.setenv("AGY_BRAIN", str(brain))
+    conv = "11111111-2222-4333-8444-555555555555"
+    rac = tmp_path / "banc-r-agy"
+    clone = rac / "clones" / "RAGY-frugal-9-3-e2"
+    clone.mkdir(parents=True)
+    tronquee = f'Test-Path "{(rac / "clo").as_posix()}…'
+    complete_ok = f'Test-Path "{(clone / "README.md").as_posix()}"'
+    complete_ko = f'Test-Path "{(rac / "clones" / "RAGY-autre" / "x.py").as_posix()}"'
+
+    flux = tmp_path / "flux.jsonl"
+    flux.write_text(json.dumps({
+        "event": "step_update",
+        "step_update": {
+            "step_index": 4, "state": "DONE", "step_type": "tool", "tool_name": "run_command",
+            "tool_info": {"name": "run_command", "parameters": {"CommandLine": tronquee}},
+        },
+    }) + "\n", encoding="utf-8")
+    logs = brain / conv / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    tf = logs / "transcript_full.jsonl"
+    zones = [("racine", rac)]
+
+    # 1. Commande tronquée mais complète dans son propre clone -> aucun accès interdit
+    tf.write_text(json.dumps({
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [{"name": "run_command", "args": {"CommandLine": complete_ok}}],
+    }) + "\n", encoding="utf-8")
+    outils_ok = br.outils_agy_complets(flux, conv)
+    assert p3.acces_interdits(outils_ok, zones, [clone], clone) == []
+
+    # 2. Commande tronquée mais complète vers un autre clone -> accès interdit détecté !
+    tf.write_text(json.dumps({
+        "type": "PLANNER_RESPONSE",
+        "tool_calls": [{"name": "run_command", "args": {"CommandLine": complete_ko}}],
+    }) + "\n", encoding="utf-8")
+    outils_ko = br.outils_agy_complets(flux, conv)
+    assert any("racine/clones/ragy-autre" in a for a in p3.acces_interdits(outils_ko, zones, [clone], clone))
+
+

@@ -668,6 +668,50 @@ def exec_appel(
     return appel, code
 
 
+def _remplace_tronques(parametres, complets: list[dict], nom_outil: str):
+    """Si un paramètre de flux `agy` est tronqué par `…`, retrouve les arguments complets dans transcript_full."""
+    if not isinstance(parametres, dict) or not any(isinstance(v, str) and v.endswith("…") for v in parametres.values()):
+        return parametres
+    for tc in complets:
+        if tc.get("name") != nom_outil or not isinstance(tc.get("args"), dict):
+            continue
+        args = tc["args"]
+        if all(
+            isinstance(args.get(k), str) and args[k].startswith(v[:-1])
+            if isinstance(v, str) and v.endswith("…")
+            else args.get(k) == v
+            for k, v in parametres.items()
+        ):
+            return args
+    return parametres
+
+
+def outils_agy_complets(flux: Path, conv: str) -> list[tuple]:
+    """Outils du flux `agy`, en restaurant les paramètres tronqués (`…`) depuis `transcript_full.jsonl`."""
+    outils = p3.outils_agy(flux)
+    if not conv or Path(conv).name != conv:
+        return outils
+    tf = p3.brain() / conv / ".system_generated" / "logs" / "transcript_full.jsonl"
+    if not tf.is_file():
+        return outils
+    complets: list[dict] = []
+    try:
+        for ligne in tf.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                ev = json.loads(ligne)
+            except ValueError:
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "PLANNER_RESPONSE":
+                for tc in ev.get("tool_calls") or []:
+                    if isinstance(tc, dict):
+                        complets.append(tc)
+    except OSError:
+        return outils
+    if not complets:
+        return outils
+    return [(nom, _remplace_tronques(params, complets, nom), refuse) for nom, params, refuse in outils]
+
+
 def controle_appel_agy(
     e: dict,
     plan: dict,
@@ -692,7 +736,7 @@ def controle_appel_agy(
     conv, modele, _ = cr.lit_flux(flux)
     res["version_agy"] = appel.get("version_cli") or res.get("version_agy")
     res.setdefault("modeles_agy", {})[sous_dossier] = modele or None
-    outils = p3.outils_agy(flux)
+    outils = outils_agy_complets(flux, conv)
     zones = [*zones_controle(plan, rac), ("autre conversation", p3.brain())]
     permis = [clone, *entrees] + ([p3.brain() / conv] if conv else [])
     acces = p3.acces_interdits(outils, zones, permis, clone)
