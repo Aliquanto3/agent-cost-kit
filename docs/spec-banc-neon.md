@@ -68,7 +68,7 @@ Recette avec le vrai `agy`, sur le dépôt jouet et son remote local, avant N.2 
 Mêmes stories (`usine-6-12`, `frugal-9-3`), mêmes bases, mêmes oracles et 3 essais. Nouveau plan `plans/P3.json` (graine 343 ; `plan --phase 3`), P2 reste régénéré à l'identique.
 
 - **Racine de P3 distincte** : `BANC_P3_RACINE`, défaut `../_hors-depot/banc-0.34.0-p3`. La racine de P2 n'est que lue. Sans cela, `cout_revues` compterait les contre-revues de P2 dans le plafond de P3 et `entree-juge` serait vidé sous un banc en cours. Le journal note `phase` = 3.
-- **Clones de P3** (M7, M8, juge) : par `git clone --no-hardlinks` puis `uv sync`, jamais par copie de dossier (venv éditable, voir les faits). Sans remote, `main` à la base, branche `story`. Les tags qui contiennent la `tete` de la story sont supprimés, les autres gardés.
+- **Clones de P3** (M7, M8, juge) : par `git clone --no-hardlinks` puis `uv sync`, jamais par copie de dossier (venv éditable, voir les faits). Sans remote, `main` à la base, branche `story`. Seuls les tags ancêtres de la base sont gardés ; tout objet Git hors de l'histoire de `main` et de `story` est purgé, et la préparation est refusée si la `tete` reste lisible.
 - **Conditions égales à R0** : R0 n'est pas rejoué. Avant le premier appel, le pilote compare à R0 les agents du plugin installé (empreinte de `agents/*.md` de 0.40.1) et s'arrête s'ils diffèrent (code 3) : ne pas mettre le plugin à jour avant la fin de P3. La version de Claude Code et les modèles réellement servis sont notés par essai ; un autre Opus ou Sonnet que ceux de R0 est un écart soumis à Anaël.
 - **M7** : M1 avec `--harnais antigravity --role dev-story` (Neon Medium) à la place de Vibe. 6 chaînes. Une chaîne M7 sans appel antigravity (`dev/appel.json` absent ou d'un autre harnais) est un manquement au protocole, comme M1 sans appel Vibe : préfixe `M7 : ` ajouté à `PROTOCOLE`. La consigne du dev ne lui demande pas d'écrire son rapport dans un fichier (écriture hors du worktree, refusée).
 - **M8** : part des 6 livrés R0 déjà joués (essais appariés, chaînes non rejouées). `frugal-9-3` R0 e2 est gardé malgré `a_rejouer` (écart 25 de `docs/banc-multi-harnais.md`).
@@ -109,6 +109,65 @@ Règle de décision de la spec 0.34.0, niveau `indicatif`, avec trois écarts fi
 - Si Q(R0) cumulé est inférieur à 3, aucun gain de qualité n'est mesurable : le résultat est « non concluant », pas « Neon n'apporte rien ».
 - Les disqualifiants de la spec 0.34.0 s'appliquent à M7 et M8.
 
+## Rapport de développement N.2a et N.2b (2026-12-24)
+
+Livré : `bancs/phase2-0.34.0/banc_p3.py`, `plans/P3.json`, branchements dans `banc_p2.py`, `tests/test_banc_p3.py`. `contre_revue_agy.py` n'est pas modifié. M8 (N.2c) n'est pas écrit : ses 6 essais, leur réserve (3 $, à revoir), leur dossier `clones-m8` et leurs jugements sont dans le plan.
+
+Choix faits là où la spec laissait la place :
+
+- Les clones du juge et de M8 ont chacun leur dossier (`clones-juge`, `clones-m8`), donc un seul `--interdire-lecture` chacun. Neon garde la lecture de son clone et de `specs/` (les deux specs tronquées). La commande du dev est refusée au-delà de 8000 caractères (limite de `cmd.exe` : 8191) ; elle en fait environ 2500 sur la tour.
+- `.git/logs` est supprimé des clones de P3 : le journal Git y nomme le clone source, donc la configuration.
+- Le contrôle des agents bloque aussi le juge (« aucun appel ne part »), même pour R0.
+- Un jugement sans aucun outil lisible dans la session Vibe est écarté comme un défaut d'isolement. Toute citation d'un chemin interdit compte, même si la lecture a échoué.
+- Le code écrit par Neon n'est pas pris pour une lecture : d'un outil d'écriture, seuls les chemins sont contrôlés.
+- Après la recette de N.1 : la consigne du dev interdit tout fichier hors du clone, temporaires compris (un refus d'écriture arrête `agy` sans réponse), et `VIRTUAL_ENV` est retiré de l'environnement des chaînes M7. `UV_NO_SYNC` n'est pas posé : il sert au juge de P2, sans réseau ; R0 et M1 ne l'avaient pas.
+- Un coût de Neon nul est tenu pour non mesuré : la chaîne est comptée à 8 $ et devient un incident.
+- Un livré M7 à rejouer ou non retenu n'est jugé que s'il est nommé par `--only`.
+- Une seule commande de la phase 3 à la fois par racine (`prep`, `run`, `contre-revues`), pour que le cumul des coûts reste juste.
+
+Limites : les deux dépôts sont publics, donc un appel qui a le réseau peut y relire la vraie livraison ; les adresses ne sont pas contrôlées. Un commit de Claude ajouté après celui de Neon ne se distingue pas d'une correction de revue. Un chemin construit par le code de Neon ou du juge échappe au contrôle après coup, comme en P2.
+
+## Revue N.2a et N.2b
+
+### Passe 1 (2026-12-24, SHA revu 5b920b3, CI absente)
+
+Branche non poussée ; base à jour d'`origin/master`, sans N.1 (en revue).
+
+- Important, high, second avis 1 : vraie livraison lisible par `git fsck --unreachable`. Corrigé : `purge_objets` supprime les références hors de l'histoire du clone, le journal, `FETCH_HEAD`, `ORIG_HEAD` et le commit-graph, puis lance `git gc --prune=now`. La préparation est refusée si la `tete` est lisible, si un seul objet reste hors de l'histoire, ou si le clone lit un autre dépôt (alternates). Les tags entre la base et la `tete` partent aussi. Vérifié sur les deux dépôts réels et les 6 livrés R0 (2 à 3 s par clone, sources inchangées).
+- Important, high, second avis 2 : Neon absent, chaîne codée par Claude. Confirmé en partie : le code 3 levait déjà un incident, mais un incident de harnais, rejoué seul. Corrigé : code 3 ou 64, aucun commit daté de l'appel à Neon, ou SHA du dev fait hors de cet appel donnent un incident de protocole `M7 : `. La règle de date retrouve le commit du dev des 6 chaînes M1 de P2. `run` sort en 3 si `lancer_role.py` n'a pas `--interdire-lecture`.
+- Important, medium, second avis 3 : essai interrompu absent du plafond. Corrigé pour P3 seulement (`lance.json`, puis essai consigné à 8 $ par la commande suivante, reports de rejeu compris). P2 garde ce défaut (Pre-existing).
+- Important, medium, second avis 4 : jugement payé perdu sur exception. Corrigé : échec écrit avant l'appel et compté à 1 $, exception consignée comme un échec.
+- Important, medium, second avis 5 : `git fsck` et `git show <sha>` non vus après coup. Couvert par la purge.
+- Important, medium, orchestrateur : dossiers voisins. Corrigé : chaque dossier de `_hors-depot` est refusé, sauf la racine de P3 (détaillée à part). La liste est refaite à chaque chaîne ; un worktree créé pendant l'appel n'y est pas, mais le contrôle après coup, de Neon comme du juge, couvre tout le dossier qui contient le kit. Commande de 2811 caractères sur la tour ; la limite est revérifiée avant chaque chaîne.
+- Nit, low, second avis 6 : variables `BANC_*` héritées. Corrigé (`PWD` et `OLDPWD` aussi).
+- Nit, low, second avis 7 : M7 au coût non mesuré absent des totaux. Corrigé : leur nombre est affiché à côté du total.
+- Complexité : aucun constat.
+
+### Passe 2 (2026-12-24, SHA revu 7c17143, CI verte)
+
+CI rouge sur 7c17143, corrigée avant de conclure ; verte sur dc56b26. Base à jour d'`origin/master`. Preuves sur données réelles, en lecture seule : 7 sessions de dev M1, 15 flux de contre-revue et 3 recettes de N.1.
+
+- Important, medium, CI : sous Linux, `test_isolement_du_juge_rejoue_une_fois` rattachait au 4e jugement la session du précédent, vieille de moins d'une seconde (tolérance de `lancer_role.sessions`). Corrigé dans le test ; en vrai, un clone et `uv sync` séparent deux jugements. Sous Windows, la suite dépassait 20 min : délai porté à 30 min dans `ci.yml`.
+- Important, medium, relecture : un outil sans règle, refusé d'office par `agy` (« user denied permission », recette 2 de N.1), comptait comme un accès abouti, donc comme un incident de protocole disqualifiant. Corrigé.
+- Important, medium, relecture : la consigne du dev n'interdisait pas de lire hors du clone. En P2, un dev sur six a listé la racine et un autre a ouvert `out/` : la chaîne M7 serait annulée. Corrigé : lecture limitée au clone et à la spec. La consigne de M7 s'écarte donc aussi de celle de M1 sur ce point.
+- Important, medium, relecture : pendant le rejeu d'une chaîne, le coût de l'essai remplacé sortait du cumul, donc du plafond vu par l'autre chaîne. Corrigé (lu dans `lance.json`).
+- Important, medium, relecture : N.1 n'était joué que par un faux `lancer_role.py`. Corrigé : une chaîne M7 passe par le vrai script et le vrai `mesurer_couts.py`, avec un faux `agy`.
+- Nit, low, relecture : un commit ou une modification du worktree du kit pendant `run` donne « ÉCRITURE HORS CLONE » à une chaîne propre (règle de P2). Écrit dans le README, code inchangé.
+- Pre-existing, medium, relecture : le dev de `P2/M1/frugal-9-3/e1` (essai retenu) a lu dans `out/` le début du `livre.patch` de R0 e1 et la taille des autres. P2 n'avait pas ce contrôle. À soumettre à Anaël, avec la lecture de M1.
+- Vérifié sans constat : la commande du dev (2811 caractères) passe dans Git Bash à l'identique et `lancer_role.py` l'accepte ; aucun refus ne couvre le clone ni `specs/`, tous les dossiers cités existent. Hors écarts réels, aucun faux accès sur les sessions et flux relus. Le coût d'une vraie conversation de la CLI est retrouvé.
+- Reporté : aucune session DeepSeek n'existe sur le poste. Au premier jugement réel, vérifier `modeles_reels`, un coût non nul et `isolement` à faux avant de lancer les autres.
+- Complexité : aucun constat.
+
+### Passe 3 (2026-12-25, SHA revu 55fcdee, CI verte)
+
+Limitée aux correctifs de la passe 2 (`7c17143..55fcdee`). CI verte sur dc56b26 ; 55fcdee ne change que la spec.
+
+- Important, medium, relecture : au rejeu d'une chaîne, le résultat était archivé, puis le clone supprimé (venv compris), et seulement après `lance.json` écrit. Pendant cette suppression, le coût remplacé manquait au plafond vu par l'autre chaîne ; pilote coupé à ce moment, il était perdu pour de bon. Corrigé : `lance.json` est écrit juste après l'archivage, avant la suppression. Test ajouté, en échec sans le correctif.
+- Vérifié sans constat, refus d'`agy` : dans les flux du poste, les deux messages reconnus n'apparaissent dans `error` que derrière « permission check failed ». La sortie d'une commande va dans `output` : un « Permission denied » du système n'y fait pas passer un accès abouti pour un refus.
+- Vérifié sans constat, coût : ni double compte ni zéro après une coupure, un clone en échec ou une exception ; `lance.json` n'est lu qu'en l'absence de `resultat.json`.
+- Vérifié sans constat, consigne du dev : la spec reste lisible. Elle interdit à la lettre les sorties tronquées qu'`agy` enregistre hors du clone, mais aucun des 26 flux concernés ne les avait relues.
+- Complexité : aucun constat.
+
 ## Rapport de développement N.1
 
 Fait le 2026-12-24, sans aucun appel au vrai `agy` : la recette de N.1 reste à jouer. `status` reste `draft`, N.2 n'étant pas commencée.
@@ -127,7 +186,7 @@ agy 1.6.4, Hydrogen low, dépôt jouet et remote local.
 - **Défaut** : une écriture par l'outil hors du worktree, dans un dossier sans règle, est bien refusée, mais `agy` s'arrête sans réponse (code 1, `rapport_vide`, stderr `no output produced — a tool required the "write_file" permission`). Traité en revue, ci-dessous.
 - **À rejouer avec le vrai `agy`** (réglages changés en revue) : écriture par l'outil dans le dossier temporaire refusée, l'agent continuant (forme `write_file(<dossier>)`, supposée semblable à `read_file(<dossier>)`) ; `git push` toujours refusé et commit citant « push » toujours accepté, par les expressions élargies.
 
-## Revue
+## Revue N.1
 
 ### Passe 1 (2026-12-24, SHA revu df6cb3d, CI verte)
 

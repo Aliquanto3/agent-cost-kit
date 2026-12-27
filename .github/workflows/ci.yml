@@ -20,7 +20,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30  # Windows : 15 à 19 min avant les tests de la phase 3 du banc
     strategy:
       fail-fast: false
       matrix:
