@@ -412,6 +412,15 @@ def test_incident_arrete_la_serie_et_ne_se_rejoue_pas_seul(b6, capsys):
     assert res(b6, premier)["incidents"] == [] and res(b6, premier)["rejeux"] == 1
 
 
+def test_rejouer_sans_only_ne_repaie_pas_les_essais_valides(b6, capsys):
+    assert joue(b6) == 0
+    avant = (sortie(b6) / "resultat.json").read_bytes()
+    assert lance(b6, "run", "--rejouer", "--sans-sync", "--sans-oracles") == 64
+    assert "--only <id> --rejouer" in "".join(capsys.readouterr())
+    assert roles(b6) == ["dev-story", "second-avis", "reviewer"]
+    assert (sortie(b6) / "resultat.json").read_bytes() == avant
+
+
 def test_spec_d_entree_modifiee_par_le_dev(b6):
     spec = b6["rac"] / "specs" / "usine-6-12.md"
     avant = spec.read_bytes()

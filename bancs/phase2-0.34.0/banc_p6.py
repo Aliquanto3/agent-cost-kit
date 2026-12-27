@@ -4,7 +4,7 @@ Appelé par `banc_p2.py` quand le plan est de phase 6 ; les appels, le juge et l
 passes d'Opus celles de banc_p4.py :
   plan --phase 6                          régénère plans/P6.json (graine 346)
   prep plans/P6.json [--sans-sync]        sources GitHub, specs, 6 clones depuis la base
-  run plans/P6.json [--only ID,..] [--rejouer] [--sans-quota] [--delai SECONDES] [--sans-sync] [--sans-oracles]
+  run plans/P6.json [--only ID,.. [--rejouer]] [--sans-quota] [--delai SECONDES] [--sans-sync] [--sans-oracles]
                                           dev-story, second-avis puis reviewer, un essai à la fois
   contre-revues plans/P6.json             juge les 6 livrés R0-S
   statut | bilan plans/P6.json
@@ -391,6 +391,9 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
         return 0
     only = bp._option(a, "--only")
     only = only.split(",") if only else None
+    if cmd == "run" and "--rejouer" in a and not only:
+        raise bp.UsageInvalide("phase 6 : --rejouer sans --only repaierait aussi les essais valides ; "
+                               "nommer l'essai (--only <id> --rejouer)")
     sync = "--sans-sync" not in a
     with p3.cr.verrou(rac) as seul:  # un seul appelant payant à la fois : le cumul des coûts reste juste
         if not seul:

@@ -120,7 +120,7 @@ Pilote écrit le 2026-12-27, testé à sec (faux `claude` et `vibe`), aucun appe
 - **Plafond** : arrêt au-dessus de 20 $ (20,00 $ exactement passe), comme les autres phases. Le juge est plafonné à 0,5 $ par jugement (1 $ en P3 ; 0,22 $ au plus cher constaté) : au-delà de 19,5 $ engagés, il s'arrête.
 - **Garde-fou disque** : 25 Go libres (seuil de `verifier-poste`).
 - **Incident de protocole** (préfixe `R0-S : `, jamais rejoué seul) : accès abouti à une autre racine de banc (P2 à P5), à un autre essai de P6, à un autre dossier de `_hors-depot`, à un dépôt du kit, à un dépôt de travail des deux stories ou à `verite-terrain.json` (une commande en erreur compte comme aboutie) ; second avis qui modifie le clone ; base ou commit du développeur perdu ; plafond atteint pendant l'essai. Un développeur sans commit, un rapport vide ou un coût non mesuré sont des incidents techniques.
-- **Rejeu** : tout incident arrête la série (code 3). Un essai déjà payé, même en partie, n'est rejoué qu'avec `--only <id> --rejouer` : le budget laisse environ 3,5 $ de marge, un rejeu peut en coûter 6. Seul un essai dont rien n'a été lancé (clone en échec) repart seul, une fois. Les specs d'entrée sont réécrites depuis les sources au début de `run` et de `contre-revues`.
+- **Rejeu** : tout incident arrête la série (code 3). Un essai déjà payé, même en partie, n'est rejoué qu'avec `--only <id> --rejouer` (`--rejouer` seul est refusé, code 64) : le budget laisse environ 3,5 $ de marge, un rejeu peut en coûter 6. Seul un essai dont rien n'a été lancé (clone en échec) repart seul, une fois. Les specs d'entrée sont réécrites depuis les sources au début de `run` et de `contre-revues`.
 - **`bilan`** : lignes R0-S seulement ; R0 n'apparaît que dans la moyenne et le rapport affichés. Un essai R0-S à rejouer est hors de la moyenne.
 - **`lecture`** : diffs `base..livré` sans aucun Markdown (donc sans section Revue), avec masquage de `R0`, `R0-S` et `R-AGY` en plus de celui de la phase 5. Un livrable en Markdown n'est pas lu.
 
@@ -145,4 +145,17 @@ Non vérifié : un appel réel (`claude --agent` avec ces options, effet de `--e
 - Écarté, relecture : `clone_pret` n'accepte pas un clone portant des commits (HEAD comparé à la base) ni des fichiers modifiés, et un essai interrompu a toujours un résultat, donc un clone refait.
 - Vérifié : `lecture` rend bien les 12 livrés, R0 `frugal-9-3` e2 compris (gardé en phase 2 malgré `a_rejouer`), et refuse un essai R0-S en incident.
 - **Reporté**, à contrôler à la main sur `usine-6-12` e1 : un accès réseau à la solution (dépôts publics sur GitHub) ou aux transcriptions de `~/.claude/projects` n'est pas détecté. Lire les commandes `gh`, `curl` et `git clone` des transcriptions.
+- Complexité : 0 constat.
+
+### Passe 2 (2026-12-28, SHA revu 3d202050d923eb8f6b72e6a1e48d482bf623f866, CI verte)
+
+Limitée au correctif `9e07dbd..3d20205`.
+
+- **Important**, medium, relecture : `run --rejouer` sans `--only` archivait et repayait aussi les essais valides, contre la règle « rejoué qu'avec `--only <id> --rejouer` ». Corrigé : code 64 avant tout appel, testé.
+- **Nit**, low, relecture, noté : le contrôle d'isolement garde les faux positifs connus de la phase 5 (`cd src && ls ../..`, `../..` dans un heredoc, `ls ~/` compté « parent de »), et le premier arrête désormais la série. Rejoué sur les transcriptions réelles de P2 (R0), P4 et P5 : 0 incident sur 42 sessions de dev-story, second-avis et reviewer ; 1 sur 6 pour l'orchestrateur (heredoc de son rapport), rôle absent de R0-S. Sur un incident d'isolement, lire la commande citée avant de décider d'un rejeu.
+- **Nit**, low, relecture, noté : le `CLAUDE.md` global demande, avant un run autonome, de copier `agent-cost-kit/modeles/run-autonome.md`. Un agent qui le ferait serait en incident. La règle figée vise tout dépôt du kit : inchangée.
+- **Nit**, low, relecture, noté : un incident sur le dernier essai lancé, donc aussi avec `--only <id>`, finit en « PLAN TERMINÉ », code 0 : l'arrêt n'agit qu'avant un essai suivant. Relancer `run` ensuite saute l'essai en incident et paie les autres. Lire la ligne `FIN` ou `statut` avant de relancer.
+- **Nit**, low, relecture, noté : l'empreinte hors clone comprend le HEAD et le `git status` du dépôt d'où tourne le pilote. Ne rien y modifier ni commiter pendant la série : l'essai en cours serait arrêté.
+- **Pre-existing**, low, relecture : `$HOME/...` et `%USERPROFILE%/...` ne sont pas développés par `acces_interdit` (phases 2 à 5 comprises) ; un accès écrit ainsi n'est pas vu. À chercher à la main sur `usine-6-12` e1.
+- Vérifié : chemins Windows, `/c/...`, casse, préfixes communs (`agent-cost-kit-docs`, clone `e1` contre `e10`), clone de l'essai, specs et plugin installé ; coût d'un essai coupé ou remplacé gardé au plafond ; spec réécrite avant l'essai suivant ; essais arrêtés hors de la moyenne mais dans la dépense ; juge à 0,5 $ en P6, plans P2 à P5 inchangés.
 - Complexité : 0 constat.
