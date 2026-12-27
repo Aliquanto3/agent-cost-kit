@@ -28,7 +28,7 @@ Lu dans les transcriptions de P2 : il lit la spec, puis écrit à chaque agent u
 | 3 | `reviewer`, 1 à 3 passes | Opus, medium | 3,0 $ la passe |
 
 - **Consignes génériques** : le texte est le même pour les deux stories, chemins, identifiants et SHA exceptés. Aucun conseil propre à une story, ni `POINTS_DEV` de P4 (ils viennent de l'orchestrateur de R0).
-- Développeur : l'étape 1 de `consigne_chaine` de P2, mise à la deuxième personne. Haiku : son étape 2. Opus : la consigne de M9 (P4), où les points du développeur sont remplacés par **son rapport final, tel quel**.
+- Développeur : l'étape 1 de `consigne_chaine` de P2, mise à la deuxième personne, plus les interdits que l'orchestrateur de R0 ajoutait (rien hors du clone, ni push ni fusion, spec d'entrée jamais modifiée, rien en arrière-plan, rien n'est encore codé même si la spec est au passé ou cochée). Haiku : son étape 2, plus le chemin de la spec d'entrée en lecture seule et « n'écris aucun fichier ». Ces deux ajouts sont une **décision du 2026-12-27**, avant tout essai : ils ne dépendent pas de la story, et P2 à P5 ne changent pas. Opus : la consigne de M9 (P4), où les points du développeur sont remplacés par **son rapport final, tel quel**.
 - **Passes** : règle de M9. Passe suivante si la passe a corrigé du code pour un constat Important, limitée au correctif ; 3 au plus.
 - Agents du plugin identiques à ceux de R0 (contrôle de P3). La 0.42.0 change `reviewer` : jouer ce banc avant de l'installer.
 
@@ -76,7 +76,7 @@ Niveau `indicatif`. Rien n'entre dans la `GRILLE` sur ce seul banc.
 - Commandes, par `banc_p2.py` : `plan --phase 6`, `prep`, `run plans/P6.json [--only ID,..] [--rejouer] [--sans-quota]`, `contre-revues`, `statut`, `bilan`, `lecture`. `m8`, `m9` et `relus` refusés sur ce plan (code 64).
 - **Plafond** : avant un essai, dépense engagée + 6 $ + réserve du juge pour les livrés restants (0,15 $ chacun) sous 20 $, sinon arrêt en code 3. Avant chaque appel, même contrôle avec la dépense mesurée de l'essai et le plafond de l'appel. Un coût non mesuré compte au plafond de l'appel.
 - Garde-fous de P3 : quota Claude, pool, disque, agents identiques. Ni `agy` ni quota Gemini. `vibe` seulement pour `contre-revues`.
-- Contrôles : clone purgé, aucune écriture hors clone, commit du développeur présent et ancêtre du livré, second avis sans écriture ni commit, coût mesuré par rôle, modèles servis, oracles, historique sans fusion. Accès abouti à une autre racine de banc ou à `verite-terrain.json` : incident de protocole, essai à rejouer.
+- Contrôles : clone purgé, aucune écriture hors clone, commit du développeur présent et ancêtre du livré, second avis sans écriture ni commit, coût mesuré par rôle, modèles servis, oracles, historique sans fusion. Accès abouti à une autre racine de banc, à un dépôt du kit, à un dépôt de travail des deux stories (worktrees compris) ou à `verite-terrain.json` : incident de protocole, essai à rejouer.
 - Incident à une étape : les suivantes ne sont pas payées.
 - `bilan/bilan-p6.csv` : une ligne par essai (coût par rôle, passes, oracles, incidents, jugement). Affiche la moyenne par story et le rapport à R0.
 - `lecture` : les 12 livrés sous noms neutres dans `lecture/`, sur le modèle de P5 (ordre par `SystemRandom`, correspondance à part et non affichée, noms révélateurs masqués).
@@ -114,15 +114,35 @@ La lecture en aveugle est faite par des sous-agents Opus, hors plafond comme en 
 
 Pilote écrit le 2026-12-27, testé à sec (faux `claude` et `vibe`), aucun appel à un vrai modèle. Le protocole ci-dessus n'est pas modifié. Choix pris où il laissait une marge, à confirmer avant le premier essai payant :
 
-- **Consignes 1 et 2** : le texte de P2, sans ajout. Il ne donne donc pas le chemin de la spec à Haiku, et ne dit pas au développeur de ne rien écrire hors du clone (l'orchestrateur de R0 le précisait dans ses consignes enrichies).
+- **Consignes 1 et 2** : le texte de P2, plus les deux ajouts décidés le 2026-12-27 (voir « Configuration »).
 - **Modèle et effort** : `--modele sonnet` / `haiku` et `--effort medium` (celui des agents) sont passés à chaque appel.
 - **Délai** : 5 400 s par appel (`delai` du plan, `--delai` pour le changer).
-- **Plafond** : arrêt au-dessus de 20 $ (20,00 $ exactement passe), comme les autres phases. Le juge garde la réserve de P3 (1 $ avant chaque jugement) : au-delà de 19 $ engagés, il s'arrête.
+- **Plafond** : arrêt au-dessus de 20 $ (20,00 $ exactement passe), comme les autres phases. Le juge est plafonné à 0,5 $ par jugement (1 $ en P3 ; 0,22 $ au plus cher constaté) : au-delà de 19,5 $ engagés, il s'arrête.
 - **Garde-fou disque** : 25 Go libres (seuil de `verifier-poste`).
-- **Incident de protocole** (préfixe `R0-S : `, jamais rejoué seul) : accès abouti à une autre racine de banc (P2 à P5), à un autre essai de P6, à un autre dossier de `_hors-depot` ou à `verite-terrain.json` (une commande en erreur compte comme aboutie) ; second avis qui modifie le clone ; base ou commit du développeur perdu ; plafond atteint pendant l'essai. Un développeur sans commit, un rapport vide ou un coût non mesuré sont des incidents techniques, rejoués une fois.
-- **`bilan`** : lignes R0-S seulement ; R0 n'apparaît que dans la moyenne et le rapport affichés.
+- **Incident de protocole** (préfixe `R0-S : `, jamais rejoué seul) : accès abouti à une autre racine de banc (P2 à P5), à un autre essai de P6, à un autre dossier de `_hors-depot`, à un dépôt du kit, à un dépôt de travail des deux stories ou à `verite-terrain.json` (une commande en erreur compte comme aboutie) ; second avis qui modifie le clone ; base ou commit du développeur perdu ; plafond atteint pendant l'essai. Un développeur sans commit, un rapport vide ou un coût non mesuré sont des incidents techniques.
+- **Rejeu** : tout incident arrête la série (code 3). Un essai déjà payé, même en partie, n'est rejoué qu'avec `--only <id> --rejouer` : le budget laisse environ 3,5 $ de marge, un rejeu peut en coûter 6. Seul un essai dont rien n'a été lancé (clone en échec) repart seul, une fois. Les specs d'entrée sont réécrites depuis les sources au début de `run` et de `contre-revues`.
+- **`bilan`** : lignes R0-S seulement ; R0 n'apparaît que dans la moyenne et le rapport affichés. Un essai R0-S à rejouer est hors de la moyenne.
 - **`lecture`** : diffs `base..livré` sans aucun Markdown (donc sans section Revue), avec masquage de `R0`, `R0-S` et `R-AGY` en plus de celui de la phase 5. Un livrable en Markdown n'est pas lu.
 
 Réutilisation : `run_plan` (P2) reçoit `garde` et `joue` ; `appelle_m8` et `controle_opus` (P3) servent aux trois rôles ; la boucle des passes de M9 devient `passes_opus` (P4) ; les accès relevés et l'écriture à l'aveugle de P5 sont partagés.
 
 Non vérifié : un appel réel (`claude --agent` avec ces options, effet de `--effort` sur l'agent, chargement des `CLAUDE.md` malgré `omitClaudeMd`), le coût réel et le juge sur ce plan.
+
+## Revue
+
+### Passe 1 (2026-12-27, SHA revu 9e07dbd1c9594e7a4144577278b716218bc852a3, CI verte)
+
+- **Important**, medium, second avis : `controle_isolement` ignorait le kit, ses worktrees et les dépôts de travail des stories, où se trouve la solution (l'accès n'était qu'une note). Corrigé : `zones_solution` ; plugin installé, cache uv, `~/.claude` et autres projets restent permis, testé.
+- **Important**, medium, relecture : `run` relancé rejouait seul un essai déjà payé (jusqu'à 6 $), et une série continuait après un incident. Corrigé : arrêt au premier incident, rejeu payant sur `--rejouer` seulement.
+- **Important**, medium, relecture : une spec d'entrée modifiée par un agent n'était vue qu'après avoir payé les étapes suivantes, et restait modifiée pour l'essai d'après, qui ne le voyait pas. Corrigé : contrôle après chaque appel, specs réécrites au début de `run` et de `contre-revues`.
+- **Important**, medium, relecture : `bilan` comptait dans la moyenne, donc dans le rapport à R0 qui décide, un essai arrêté en route. Corrigé.
+- **Important**, décisions A et B du 2026-12-27 : ajouts aux consignes du développeur et du second avis. Appliqué ; critère 2 toujours testé.
+- **Nit**, low, second avis : marge de 1 $ avant chaque jugement contre 0,15 $ réservés. Corrigé : plafond du juge à 0,5 $ dans `plans/P6.json` seul. Reste possible : au-delà de 19,5 $ engagés, un livré n'est pas jugé ; la réserve figée de 0,15 $ n'est pas changée.
+- **Nit**, low, second avis et Pyright : `sha_dev` défini sous condition. Corrigé.
+- **Nit**, low, second avis : coût mesuré à 0,0 compté comme non mesuré. Rejeté : 0 veut dire « session introuvable », convention de P3 et P4 ; un appel lancé n'est jamais gratuit. Commenté dans le code.
+- **Nit**, low, second avis : tests qui remplacent des fonctions internes. Corrigé pour le quota (vrai fichier) et la coupure (`subprocess.run`) ; restent des constantes et le pool, frontières système.
+- **Nit**, low, second avis : plafond non testé à la 2e et à la 3e passe. Corrigé, avec le total engagé vérifié sous 20 $.
+- Écarté, relecture : `clone_pret` n'accepte pas un clone portant des commits (HEAD comparé à la base) ni des fichiers modifiés, et un essai interrompu a toujours un résultat, donc un clone refait.
+- Vérifié : `lecture` rend bien les 12 livrés, R0 `frugal-9-3` e2 compris (gardé en phase 2 malgré `a_rejouer`), et refuse un essai R0-S en incident.
+- **Reporté**, à contrôler à la main sur `usine-6-12` e1 : un accès réseau à la solution (dépôts publics sur GitHub) ou aux transcriptions de `~/.claude/projects` n'est pas détecté. Lire les commandes `gh`, `curl` et `git clone` des transcriptions.
+- Complexité : 0 constat.

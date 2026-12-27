@@ -17,7 +17,6 @@ Bibliothèque standard seulement, Python 3.10.
 from __future__ import annotations
 
 import csv
-import functools
 import random
 import re
 import shutil
@@ -36,6 +35,8 @@ DEV = ("dev-story", "sonnet", 3.0)
 AVIS = ("second-avis", "haiku", 0.3)
 RESERVE_ESSAI = 6.0  # dépense prévue d'un essai entier, vérifiée avant de le lancer
 RESERVE_JUGE = 0.15  # par livré pas encore jugé
+# Plafond d'un jugement, exigé libre avant de le lancer : 1 $ dans les autres phases, 0,22 $ au plus cher constaté.
+JUGE = {**p3.JUGE, "max_price": 0.5}
 PLAFONDS = {"total": 20.0, "chaines": 20.0, "alerte": 16.0}
 DELAI_APPEL_S = 5400  # par appel ; la chaîne R0 entière avait 3 h
 # Ce que la lecture masque en plus de la phase 5 : clones et configurations de ce banc et de ceux qu'il compare.
@@ -60,13 +61,22 @@ def generer_plan() -> dict:
     return {"phase": 6, "graine": GRAINE, "stories": stories, "ordre": [e["id"] for e in essais], "essais": essais,
             "r0": r0, "contre_revues": revues,
             "clones_juge": {i: f"J-{story[i]}-{n:02d}" for n, i in enumerate(revues, 1)},
-            "juge": p3.JUGE, "delai": DELAI_APPEL_S, "plafonds": PLAFONDS, "reference": p3.REFERENCE}
+            "juge": JUGE, "delai": DELAI_APPEL_S, "plafonds": PLAFONDS, "reference": p3.REFERENCE}
 
 
 # ---------------------------------------------------------------- consignes
 
+# Repris des consignes que l'orchestrateur de R0 donnait à ses agents (décision du 2026-12-27) : rien de propre à une
+# story.
+AJOUT_DEV = ("N'écris rien hors du clone ; pas de push ni de fusion ; ne modifie jamais la spec d'entrée ; la spec peut "
+             "être rédigée au passé ou porter des cases cochées, mais rien n'est encore codé dans le clone. Ne lance rien "
+             "en arrière-plan.\n")
+AJOUT_AVIS = "Spec de la story, en lecture seule : {spec}. N'écris aucun fichier.\n"
+
+
 def consignes_etapes(e: dict, plan: dict, rac: Path) -> tuple[str, str]:
-    """Consignes du développeur et du second avis : les étapes 1 et 2 de l'orchestrateur de P2, sans rien ajouter."""
+    """Consignes du développeur et du second avis : les étapes 1 et 2 de l'orchestrateur de P2, puis les deux ajouts
+    ci-dessus."""
     texte = bp.consigne_chaine(e, plan, rac)
     etapes = []
     for debut, fin in (("1. Sous-agent « agent-cost-kit:dev-story » (outil Agent) : ", "2. Sous-agent « "),
@@ -76,7 +86,8 @@ def consignes_etapes(e: dict, plan: dict, rac: Path) -> tuple[str, str]:
         if not (trouve_debut and trouve_fin):
             raise RuntimeError("consigne de chaîne de P2 modifiée : adapter banc_p6.consignes_etapes")
         etapes.append(corps[0].upper() + corps[1:].rstrip() + "\n")
-    return etapes[0], etapes[1]
+    spec = bp.chemin_posix(rac / "specs" / f"{e['story']}.md")
+    return etapes[0] + AJOUT_DEV, etapes[1] + AJOUT_AVIS.format(spec=spec)
 
 
 # ---------------------------------------------------------------- garde-fous
@@ -111,25 +122,44 @@ def garde(rac: Path, plan: dict, reserve: float = 0.0, sans_quota: bool = False)
     return None
 
 
+def zones_solution(plan: dict, rac: Path) -> list[tuple[str, Path]]:
+    """Où se trouvent la solution, un autre essai ou les constats : racines de banc, `_hors-depot`, dépôts du kit, et
+    dépôts de travail des deux stories avec leurs worktrees. Ni le plugin installé, ni le cache uv, ni `~/.claude`."""
+    zones = [*p3.zones_interdites(plan, rac), ("banc voisin", p3.HORS_DEPOT.resolve())]
+    for nom in sorted({s["depot"] for s in plan["stories"].values()}):
+        depot = bp.KIT.parent.resolve() / nom
+        zones.append(("dépôt", depot))
+        if depot.is_dir():
+            lignes = bp.git(["worktree", "list", "--porcelain"], depot)[1].splitlines()
+            zones += [("dépôt", Path(x[9:]).resolve()) for x in lignes if x.startswith("worktree ")]
+    return zones
+
+
 def controle_isolement(e: dict, plan: dict, rac: Path, res: dict, role: str, libelle: str) -> None:
-    """Accès abouti à une autre racine de banc (les autres essais de celle-ci compris), à un autre dossier de
-    `_hors-depot` ou à verite-terrain.json : incident de protocole. Les autres accès sont notés par `controle_opus`."""
+    """Accès abouti à une zone de `zones_solution` ou à verite-terrain.json : incident de protocole. Les autres accès
+    sont notés par `controle_opus`."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
-    zones = [("racine", rac), *((f"racine P{n}", bp.racine(n)) for n in (2, 3, 4, 5)),
-             ("banc voisin", p3.HORS_DEPOT.resolve())]
     permis = [clone, out, *p3.entrees_dev(e, rac)]
-    acces = p5.acces_releves(bp.lit_json(out / role / "appel.json"), zones, permis, clone)
+    acces = p5.acces_releves(bp.lit_json(out / role / "appel.json"), zones_solution(plan, rac), permis, clone)
     aboutis = [a for a in acces if not a.endswith("(refusé)")]
     if aboutis:
-        res["incidents"].append(f"{CONFIG} : accès {libelle} à un autre banc, un autre essai ou verite-terrain : "
+        res["incidents"].append(f"{CONFIG} : accès {libelle} à un banc, un autre essai, un dépôt de travail ou verite-terrain : "
                                 + p3.resume(aboutis))
+
+
+def controle_ecritures(rac: Path, res: dict, avant: dict) -> None:
+    """Spec d'entrée, config Vibe ou dépôt du kit modifiés depuis `avant` : incident, consigné une fois."""
+    apres = bp.empreinte(rac)
+    diffs = sorted(c for c in set(avant) | set(apres) if avant.get(c) != apres.get(c))
+    if diffs and not any(i.startswith("ÉCRITURE HORS CLONE") for i in res["incidents"]):
+        res["incidents"].append("ÉCRITURE HORS CLONE : " + "; ".join(diffs))
 
 
 # ---------------------------------------------------------------- essai
 
-def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bool) -> float:
+def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bool, avant_essai: dict) -> float:
     """dev-story, second-avis, puis les passes d'Opus sur le clone prêt. Un incident arrête la suite. Rend la dépense,
-    un coût non mesuré étant compté au plafond de l'appel."""
+    un coût non mesuré étant compté au plafond de l'appel. `avant_essai` : l'empreinte hors clone du départ."""
     s = plan["stories"][e["story"]]
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
     total, depense = plan["plafonds"]["total"], 0.0
@@ -150,7 +180,7 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bo
             nom, ["--modele", modele, "--effort", p3.EFFORT_OPUS, "--max-price", str(plafond)]))
         res["code"] = code
         if code not in (3, 64):  # sinon rien n'a été lancé
-            cout = bp.cout_appels(out / dossier) or None
+            cout = bp.cout_appels(out / dossier) or None  # 0 : session introuvable, donc non mesurée
             res["couts"][dossier] = cout
             res["non_mesure"] = res.get("non_mesure", False) or cout is None
             depense += cout if cout is not None else plafond
@@ -158,7 +188,9 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bo
         p3.note_lancement(out, res, None)
         p3.controle_opus(e, plan, rac, res, appel, code, dossier, libelle, de)
         controle_isolement(e, plan, rac, res, dossier, de)
+        controle_ecritures(rac, res, avant_essai)
 
+    sha_dev = base
     appelle("dev", DEV, consignes["dev"], "Développeur", "du développeur")
     if "dev" in res["couts"]:
         sha_dev = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
@@ -183,6 +215,7 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bo
     def isolement(role: str, _aboutis: list) -> None:
         p3.note_lancement(out, res, None)  # la passe finie est comptée à son coût mesuré
         controle_isolement(e, plan, rac, res, role, "d'Opus")
+        controle_ecritures(rac, res, avant_essai)
 
     p4.passes_opus(e, plan, rac, res, sha_dev, delai, depense, ["claude"], exclus, constats,
                    points=p3.lit_rapport(out / "dev" / "rapport.md"), reserve=reserve_juge(rac, plan),
@@ -214,13 +247,10 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles: bool = False, repor
     elif sync and s["depot"] in bp.ORACLES and not bp.venv_pret(clone):
         res["incidents"].append("clone sans venv garni")
     else:
-        depense = joue(e, plan, rac, res, delai or plan["delai"], sans_oracles)
+        depense = joue(e, plan, rac, res, delai or plan["delai"], sans_oracles, avant)
         res["head_apres"] = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
 
-    apres = bp.empreinte(rac)
-    diffs = sorted(c for c in set(avant) | set(apres) if avant.get(c) != apres.get(c))
-    if diffs:
-        res["incidents"].append("ÉCRITURE HORS CLONE : " + "; ".join(diffs))
+    controle_ecritures(rac, res, avant)
     res["cout_usd"] = round(depense, 4)
     if res.pop("non_mesure", False):
         res.update(cout_usd=None, cout_reserve_usd=round(depense, 4))
@@ -238,7 +268,8 @@ def exec_essai(e: dict, plan: dict, rac: Path, sans_oracles: bool = False, repor
 # ---------------------------------------------------------------- bilan et lecture
 
 def bilan(plan: dict, rac: Path) -> Path:
-    """bilan/bilan-p6.csv : un essai R0-S par ligne. Les rejeux sont payés mais hors de `cout_usd` et des moyennes."""
+    """bilan/bilan-p6.csv : un essai R0-S par ligne. Les rejeux sont payés mais hors de `cout_usd` et des moyennes ;
+    un essai R0-S à rejouer est hors de la moyenne : arrêté en route, il coûte moins qu'une chaîne."""
     p = rac / "bilan" / "bilan-p6.csv"
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w", encoding="utf-8", newline="") as f:
@@ -264,7 +295,9 @@ def bilan(plan: dict, rac: Path) -> Path:
     for sid in plan["stories"]:
         moyennes = {}
         for cfg, essais in ((CONFIG, plan["essais"]), ("R0", plan["r0"])):
-            couts = [p3.resultat(rac, x).get("cout_usd") for x in essais if x["story"] == sid]
+            joues = [p3.resultat(rac, x) for x in essais if x["story"] == sid]
+            # R0 est pris tel quel : frugal-9-3 e2 est gardé malgré `a_rejouer` (écart 25)
+            couts = [r.get("cout_usd") for r in joues if cfg == "R0" or not r.get("a_rejouer")]
             moyennes[cfg] = [c for c in couts if c is not None]
         textes = [f"{cfg} {sum(v) / len(v):.2f} $ sur {len(v)} essai(s)" if v else f"{cfg} inconnu"
                   for cfg, v in moyennes.items()]
@@ -308,6 +341,35 @@ def lecture(plan: dict, rac: Path, rejouer: bool = False) -> int:
 
 # ---------------------------------------------------------------- commandes
 
+def jouer(plan: dict, chemin, rac: Path, only: list[str] | None, rejouer: bool, sync: bool, delai: int,
+          sans_oracles: bool, sans_quota: bool) -> int:
+    """`run` : le budget ne couvre pas un second essai imprévu. Un essai en incident arrête la série, et un essai déjà
+    payé n'est rejoué qu'avec --rejouer ; celui dont rien n'a été lancé (clone en échec) l'est une fois."""
+    payes, lances = [], []
+    for e in plan["essais"]:
+        r = p3.resultat(rac, e)
+        if r.get("a_rejouer") and bp.cout_compte(e, r) > 0 and not rejouer and (not only or e["id"] in only):
+            payes.append(e["id"])
+            print(f"SAUTÉ {e['id']} : en incident et déjà payé, à soumettre à Anaël (--only {e['id']} --rejouer)")
+    if payes:
+        only = [i for i in only or plan["ordre"] if i not in payes]
+        if not only:
+            return 1
+
+    def essai(e: dict, *a, **k) -> dict:
+        lances.append(e)
+        return exec_essai(e, *a, sync=sync, delai=delai, **k)
+
+    def garde_serie(rac: Path, plan: dict, **k) -> str | None:
+        if lances and p3.resultat(rac, lances[-1]).get("a_rejouer"):
+            return f"{lances[-1]['id']} en incident : lire son resultat.json avant de payer le suivant"
+        return garde(rac, plan, **k)
+
+    code = bp.run_plan(chemin, workers=1, only=only, rejouer=rejouer, sans_oracles=sans_oracles,
+                       sans_quota=sans_quota, garde=garde_serie, joue=essai)
+    return code or int(bool(payes))
+
+
 def commande(cmd: str, chemin, a: list[str]) -> int:
     """Commandes de banc_p2.py sur un plan de la phase 6."""
     plan, _ = bp.charge_plan(chemin)
@@ -337,6 +399,10 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
         p3.consigne_interrompus(plan, rac)
         if cmd == "prep":
             return p3.prep(plan, rac, sync=sync)
+        if cmd in ("run", "contre-revues"):  # une spec modifiée par un essai en incident ne sert pas au suivant
+            for sid in plan["stories"]:
+                if (rac / "specs" / f"{sid}.md").is_file():
+                    bp.prep_spec(plan, rac, sid)
         if cmd == "contre-revues":
             delai = bp._entier(a, "--delai", plan["juge"]["time_limit"])
             return p3.juger(plan, rac, only, "--rejouer" in a, delai, sync=sync)
@@ -345,6 +411,5 @@ def commande(cmd: str, chemin, a: list[str]) -> int:
         if [sid for sid in plan["stories"] if not (rac / "specs" / f"{sid}.md").is_file()]:
             print("ARRÊT : specs absentes : lancer `prep` d'abord")
             return 3
-        essai = functools.partial(exec_essai, sync=sync, delai=bp._entier(a, "--delai", plan["delai"]))
-        return bp.run_plan(chemin, workers=1, only=only, rejouer="--rejouer" in a,
-                           sans_oracles="--sans-oracles" in a, sans_quota="--sans-quota" in a, garde=garde, joue=essai)
+        return jouer(plan, chemin, rac, only, "--rejouer" in a, sync, bp._entier(a, "--delai", plan["delai"]),
+                     "--sans-oracles" in a, "--sans-quota" in a)

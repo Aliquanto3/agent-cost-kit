@@ -140,7 +140,7 @@
   "modele": "deepseek-v4-1-flash-1017",
   "effort": "high",
   "time_limit": 1800,
-  "max_price": 1.0
+  "max_price": 0.5
  },
  "delai": 5400,
  "plafonds": {

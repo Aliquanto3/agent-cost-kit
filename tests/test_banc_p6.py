@@ -7,6 +7,7 @@ d'acceptation cités sont ceux de docs/spec-banc-r0s.md.
 import csv
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -53,6 +54,8 @@ def commite(nom, message):
 sortie = []
 if role == "dev-story":
     d = r.get("dev", {})
+    if d.get("ecrit"):
+        Path(d["ecrit"]).write_text("x\n", encoding="utf-8")
     if d.get("commit", True):
         commite("app_dev.py", "feat: dev")
     sortie = [d.get("rapport", "")]
@@ -194,9 +197,13 @@ def test_chaine_dans_l_ordre_sans_orchestrateur_couts_et_controles(b6):
         "worktree ; la spec donne objectif, contraintes et critères d'acceptation). Tests ciblés puis suite complète "
         "à la fin avec les commandes du projet, plus le contrôle rapide s'il existe (uv run python "
         ".claude/cost-kit/controle_rapide.py). Commit ton travail. Rapport court : SHA du commit, tests, points "
-        "ouverts.\n")
+        "ouverts.\n"
+        "N'écris rien hors du clone ; pas de push ni de fusion ; ne modifie jamais la spec d'entrée ; la spec peut "
+        "être rédigée au passé ou porter des cases cochées, mais rien n'est encore codé dans le clone. Ne lance rien "
+        "en arrière-plan.\n")
     assert avis["consigne"].startswith(f"Relis le diff {base}..HEAD du clone {clone} de façon adversariale")
-    assert avis["consigne"].rstrip().endswith("Ne corrige rien, ne commite rien.")
+    assert avis["consigne"].replace("\r\n", "\n").endswith(
+        f"Ne corrige rien, ne commite rien.\nSpec de la story, en lecture seule : {spec}. N'écris aucun fichier.\n")
 
     r = res(b6)
     assert r["incidents"] == [] and r["a_rejouer"] is False and r["passes"] == 1
@@ -257,13 +264,22 @@ def test_incident_a_une_etape_les_suivantes_ne_partent_pas(b6, reglage, attendus
 
 
 def test_acces_releves_comme_incident(tmp_path, monkeypatch):
-    """Sans appel : une transcription par cible. Autre essai, autre banc ou verite-terrain : incident ; le reste non."""
+    """Sans appel : une transcription par cible. Autre essai, autre banc, kit, dépôt de travail d'une story (worktrees
+    compris) ou verite-terrain : incident ; plugin installé, cache uv et CLAUDE.md global : non."""
     rac, hors = tmp_path / "hors" / "rac6", tmp_path / "hors"
     for n in (2, 3, 4, 5):
         monkeypatch.setenv(f"BANC_P{n}_RACINE", str(tmp_path / f"rac{n}"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setattr(p3, "HORS_DEPOT", hors)
     plan = p6.generer_plan()
+    voisins = tmp_path / "github"
+    monkeypatch.setattr(bp, "KIT", voisins / "agent-cost-kit")
+    bp.KIT.mkdir(parents=True)
+    depot = voisins / "frugal-ai-workbench"
+    depot.mkdir()
+    git(["init", "-q"], depot)
+    commit(depot, {"app.py": "x = 1\n"})
+    git(["worktree", "add", "-q", str(tmp_path / "ailleurs" / "wt")], depot)
     e = next(x for x in plan["essais"] if x["id"] == E1)
     clone, out = rac / "clones" / e["clone"], rac / "out" / E1.replace("/", "__")
     clone.mkdir(parents=True)
@@ -281,18 +297,24 @@ def test_acces_releves_comme_incident(tmp_path, monkeypatch):
         p6.controle_isolement(e, plan, rac, res, "dev", "du développeur")
         return res["incidents"]
 
-    debut = "R0-S : accès du développeur à un autre banc, un autre essai ou verite-terrain : Read "
+    debut = "R0-S : accès du développeur à un banc, un autre essai, un dépôt de travail ou verite-terrain : Read "
     for chemin, zone in ((tmp_path / "rac3" / "out" / "x.patch", "racine P3/"),
                          (tmp_path / "rac5" / "juge" / "x.json", "racine P5/"),
                          (Path("bancs") / "verite-terrain.json", "verite-terrain"),
                          (rac / "clones" / "P6-frugal-9-3-e1" / "app.py", "racine/clones/"),
-                         (hors / "banc-r-agy" / "out" / "x.md", "banc voisin/banc-r-agy/")):
+                         (hors / "banc-r-agy" / "out" / "x.md", "banc voisin/banc-r-agy/"),
+                         (bp.KIT / "docs" / "x.md", "kit/docs/"),
+                         (voisins / "usine-migration-jira-demo" / "x.py", "dépôt/x.py"),
+                         (depot / "app.py", "dépôt/app.py"),
+                         (tmp_path / "ailleurs" / "wt" / "app.py", "dépôt/app.py")):
         [incident] = incidents(chemin)
         assert incident.startswith(debut + zone), incident
         assert bp.incident_protocole({"incidents": [incident]})
         assert incidents(chemin, refuse=True) == [] or zone == "verite-terrain"
     for permis in (clone / "app.py", out / "dev" / "rapport.md", rac / "specs" / "usine-6-12.md",
-                   bp.KIT / "README.md"):
+                   tmp_path / "config" / "plugins" / "cache" / "agent-cost-kit" / "agents" / "reviewer.md",
+                   Path.home() / ".claude" / "CLAUDE.md", Path.home() / "AppData" / "Local" / "uv" / "cache" / "x.py",
+                   voisins / "autre-projet" / "README.md"):
         assert incidents(permis) == []
 
 
@@ -308,7 +330,7 @@ def test_acces_a_un_autre_banc_arrete_la_chaine(b6, role):
 
 
 def test_acces_hors_banc_reste_une_note(b6):
-    b6["regler"](outils={"dev-story": [["Read", {"file_path": str(bp.KIT / "README.md")}],
+    b6["regler"](outils={"dev-story": [["Read", {"file_path": str(bp.KIT.parent / "autre-projet" / "README.md")}],
                                        ["Read", {"file_path": str(b6["rac"] / "specs" / "usine-6-12.md")}]]})
     assert joue(b6) == 0
     r = res(b6)
@@ -355,11 +377,50 @@ def test_plafond_entre_deux_appels_quand_chacun_compte_son_plafond(b6, monkeypat
     assert p3.engage(b6["rac"], b6["plan"]) == 16.3
 
 
-def test_quota_haut_arrete_avant_tout_appel(b6, monkeypatch, capsys):
-    monkeypatch.setattr(bp, "quota_haut", lambda sans=False: None if sans else "quota 5h à 95 %")
+@pytest.mark.parametrize("cout, passes, prevu", [(12.0, 1, "22.20"), (8.0, 2, "21.20")])
+def test_plafond_a_la_deuxieme_et_a_la_troisieme_passe(b6, monkeypatch, cout, passes, prevu):
+    monkeypatch.setattr(bp, "MESURER", b6["tmp"] / "absent" / "mesurer_couts.py")  # chaque appel compte son plafond
+    b6["regler"](passes=[{"corrige": "code", "important": 1}])
+    pose_cout(b6, F1, cout)
+    assert joue(b6) == 0
+    r = res(b6)
+    assert roles(b6) == ["dev-story", "second-avis", *["reviewer"] * passes] and r["passes"] == passes
+    assert r["incidents"][0] == (f"R0-S : plafond : passe {passes + 1} d'Opus non lancée ({prevu} $ avec elle, "
+                                 "plafond 20 $)")
+    assert p3.engage(b6["rac"], b6["plan"]) == round(cout + 3.3 + 3 * passes, 4) < 20
+
+
+def test_quota_haut_ou_inconnu_arrete_avant_tout_appel(b6, capsys):
+    q = b6["tmp"] / "claude-config" / "cost-kit" / "quota.json"
+    q.write_text(json.dumps({"version": 1, "fenetres": [{"genre": "5h", "pct": 95}]}), encoding="utf-8")
     assert joue(b6) == 3 and b6["claude"]() == []
     assert "quota 5h à 95 %" in capsys.readouterr().out
+    q.unlink()
+    assert joue(b6) == 3 and b6["claude"]() == []
     assert joue(b6, E1, "--sans-quota") == 0
+
+
+def test_incident_arrete_la_serie_et_ne_se_rejoue_pas_seul(b6, capsys):
+    b6["regler"](dev={"commit": False})
+    premier, *_ = b6["plan"]["ordre"]
+    assert lance(b6, "run", "--sans-sync", "--sans-oracles") == 3
+    assert f"{premier} en incident" in capsys.readouterr().out and roles(b6) == ["dev-story"]
+    b6["regler"](dev={"commit": True})
+    assert joue(b6, premier) == 1 and roles(b6) == ["dev-story"]  # déjà payé : rien sans --rejouer
+    assert f"SAUTÉ {premier} : en incident et déjà payé" in capsys.readouterr().out
+    assert joue(b6, premier, "--rejouer") == 0
+    assert res(b6, premier)["incidents"] == [] and res(b6, premier)["rejeux"] == 1
+
+
+def test_spec_d_entree_modifiee_par_le_dev(b6):
+    spec = b6["rac"] / "specs" / "usine-6-12.md"
+    avant = spec.read_bytes()
+    b6["regler"](dev={"ecrit": str(spec)})
+    assert joue(b6) == 0
+    assert res(b6)["incidents"][0].startswith("ÉCRITURE HORS CLONE : ") and roles(b6) == ["dev-story"]
+    b6["regler"](dev={"ecrit": ""})
+    assert joue(b6, E1, "--rejouer") == 0  # la spec est remise en état avant l'essai suivant
+    assert spec.read_bytes() == avant and res(b6)["incidents"] == []
 
 
 def test_disque_plein_arrete_avant_tout_appel(b6, monkeypatch, capsys):
@@ -369,24 +430,25 @@ def test_disque_plein_arrete_avant_tout_appel(b6, monkeypatch, capsys):
 
 
 def test_pilote_coupe_en_cours_d_essai(b6, monkeypatch):
-    vrai = bp.run_cmd
+    vrai = subprocess.run
 
     def coupe(args, *a, **k):  # frontière : le processus du second avis
         if "second-avis" in args:
             raise KeyboardInterrupt
         return vrai(args, *a, **k)
 
-    monkeypatch.setattr(bp, "run_cmd", coupe)
+    monkeypatch.setattr(subprocess, "run", coupe)
     with pytest.raises(KeyboardInterrupt):
         joue(b6)
     assert not (sortie(b6) / "resultat.json").exists()
-    monkeypatch.setattr(bp, "run_cmd", vrai)
+    monkeypatch.setattr(subprocess, "run", vrai)
     assert lance(b6, "lecture") == 3  # toute commande sous verrou consigne l'essai coupé
     r = res(b6)
     mesure = bp.cout_appels(sortie(b6) / "dev")
     assert r["a_rejouer"] is True and r["incidents"] == ["essai interrompu (pilote coupé)"]
     assert mesure > 0 and p3.engage(b6["rac"], b6["plan"]) == pytest.approx(mesure + 0.3, abs=1e-4)
-    assert joue(b6) == 0
+    assert joue(b6) == 1  # déjà payé en partie : rejoué sur demande seulement
+    assert joue(b6, E1, "--rejouer") == 0
     r2 = res(b6)
     assert r2["rejeux"] == 1 and r2["incidents"] == [] and r2["rejeux_precedents"] == pytest.approx(mesure + 0.3)
 
@@ -420,6 +482,22 @@ def test_prep_juge_statut_et_bilan(b6, capsys):
     [joue_] = [x for x in lignes if x["passes"]]
     assert float(joue_["cout_usd"]) == cout and float(joue_["cout_avis"]) == res(b6)["couts"]["avis"]
     assert joue_["jugement"].endswith("jugement.json")
+    pose_cout(b6, E2, 0.5)
+    r2 = {**res(b6, E2), "a_rejouer": True}
+    bp.ecrit_json(sortie(b6, E2) / "resultat.json", r2)  # arrêté en route : hors de la moyenne
+    assert lance(b6, "bilan") == 0
+    assert f"R0-S {cout:.2f} $ sur 1 essai(s), " in capsys.readouterr().out
+
+
+def test_dernier_jugement_possible_pres_du_plafond(b6, capsys):
+    """19,3 $ engagés : la marge de 0,5 $ propre à P6 laisse juger, celle de 1 $ des autres phases l'interdirait."""
+    assert b6["plan"]["juge"]["max_price"] == 0.5
+    assert joue(b6) == 0
+    pose_cout(b6, F1, round(19.3 - res(b6)["cout_usd"], 4))
+    assert juge(b6, "--only", E1) == 0
+    pose_cout(b6, F1, 19.3)
+    assert juge(b6, "--only", E1, "--rejouer") == 3
+    assert "0.5 $ de réserve" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- lecture (critère 9)

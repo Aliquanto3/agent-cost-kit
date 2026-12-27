@@ -1182,7 +1182,7 @@ def appelle_juge(plan, rac, x, clone, entree, appel_d, alias, delai, donnees) ->
     if code == 4:
         donnees["incidents"].append("écriture dans le clone du juge")
     if cout is None:
-        donnees["incidents"].append(f"coût non mesuré (compté {plan['juge']['max_price']:.0f} $)")
+        donnees["incidents"].append(f"coût non mesuré (compté {plan['juge']['max_price']:g} $)")
     donnees.update(total_cost_usd=cout, result=texte, modeles_reels=modeles, outil=f"vibe {a.get('version_cli')}",
                    duree_s=a.get("duree_s"), appel=appel_d.name)
     return code
@@ -1229,7 +1229,7 @@ def juger(plan: dict, rac: Path, only=None, rejouer=False, delai=None, sync=True
             continue
         paye, total = engage(rac, plan), plan["plafonds"]["total"]
         if paye + plan["juge"]["max_price"] > total:
-            print(f"ARRÊT : plafond {total:.0f} $ : {paye:.2f} $ engagés et {plan['juge']['max_price']:.0f} $ de "
+            print(f"ARRÊT : plafond {total:.0f} $ : {paye:.2f} $ engagés et {plan['juge']['max_price']:g} $ de "
                   "réserve. Prévenir Anaël.")
             return 3
         if fait.exists():  # son coût reste au cumul
