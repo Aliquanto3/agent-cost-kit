@@ -1,0 +1,305 @@
+{
+ "phase": 5,
+ "graine": 345,
+ "stories": {
+  "usine-6-12": {
+   "depot": "usine-migration-jira-demo",
+   "base": "962ff545",
+   "tete": "007e09f",
+   "spec": "_bmad-output/implementation-artifacts/spec-6-12-mode-llm-local.md",
+   "spec_lignes": 63
+  },
+  "frugal-9-3": {
+   "depot": "frugal-ai-workbench",
+   "base": "7001b34",
+   "tete": "f016867",
+   "spec": "_bmad-output/implementation-artifacts/story-9-3.md",
+   "spec_lignes": 107
+  }
+ },
+ "ordre": [
+  "P5/M12/frugal-9-3/e2",
+  "P5/M11/frugal-9-3/e1",
+  "P5/M12/frugal-9-3/e3",
+  "P5/M11/frugal-9-3/e3",
+  "P5/M12/usine-6-12/e3",
+  "P5/M12/frugal-9-3/e1",
+  "P5/M12/usine-6-12/e2",
+  "P5/M11/usine-6-12/e2",
+  "P5/M12/usine-6-12/e1",
+  "P5/M11/usine-6-12/e3",
+  "P5/M11/usine-6-12/e1",
+  "P5/M11/frugal-9-3/e2"
+ ],
+ "essais": [],
+ "r0": [
+  {
+   "id": "P2/R0/usine-6-12/e1",
+   "config": "R0",
+   "story": "usine-6-12",
+   "essai": 1,
+   "clone": "P2-R0-usine-6-12-e1"
+  },
+  {
+   "id": "P2/R0/usine-6-12/e2",
+   "config": "R0",
+   "story": "usine-6-12",
+   "essai": 2,
+   "clone": "P2-R0-usine-6-12-e2"
+  },
+  {
+   "id": "P2/R0/usine-6-12/e3",
+   "config": "R0",
+   "story": "usine-6-12",
+   "essai": 3,
+   "clone": "P2-R0-usine-6-12-e3"
+  },
+  {
+   "id": "P2/R0/frugal-9-3/e1",
+   "config": "R0",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "clone": "P2-R0-frugal-9-3-e1"
+  },
+  {
+   "id": "P2/R0/frugal-9-3/e2",
+   "config": "R0",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "clone": "P2-R0-frugal-9-3-e2"
+  },
+  {
+   "id": "P2/R0/frugal-9-3/e3",
+   "config": "R0",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "clone": "P2-R0-frugal-9-3-e3"
+  }
+ ],
+ "relus": [
+  {
+   "id": "P5/M12/frugal-9-3/e2",
+   "config": "M12",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "source": "P2/R0/frugal-9-3/e2",
+   "reserve": 3.0,
+   "clone": "P5-frugal-9-3-01"
+  },
+  {
+   "id": "P5/M11/frugal-9-3/e1",
+   "config": "M11",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "source": "P2/R0/frugal-9-3/e1",
+   "reserve": 3.6,
+   "clone": "P5-frugal-9-3-02"
+  },
+  {
+   "id": "P5/M12/frugal-9-3/e3",
+   "config": "M12",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "source": "P2/R0/frugal-9-3/e3",
+   "reserve": 3.0,
+   "clone": "P5-frugal-9-3-03"
+  },
+  {
+   "id": "P5/M11/frugal-9-3/e3",
+   "config": "M11",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "source": "P2/R0/frugal-9-3/e3",
+   "reserve": 3.6,
+   "clone": "P5-frugal-9-3-04"
+  },
+  {
+   "id": "P5/M12/usine-6-12/e3",
+   "config": "M12",
+   "story": "usine-6-12",
+   "essai": 3,
+   "source": "P2/R0/usine-6-12/e3",
+   "reserve": 3.0,
+   "clone": "P5-usine-6-12-05"
+  },
+  {
+   "id": "P5/M12/frugal-9-3/e1",
+   "config": "M12",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "source": "P2/R0/frugal-9-3/e1",
+   "reserve": 3.0,
+   "clone": "P5-frugal-9-3-06"
+  },
+  {
+   "id": "P5/M12/usine-6-12/e2",
+   "config": "M12",
+   "story": "usine-6-12",
+   "essai": 2,
+   "source": "P2/R0/usine-6-12/e2",
+   "reserve": 3.0,
+   "clone": "P5-usine-6-12-07"
+  },
+  {
+   "id": "P5/M11/usine-6-12/e2",
+   "config": "M11",
+   "story": "usine-6-12",
+   "essai": 2,
+   "source": "P2/R0/usine-6-12/e2",
+   "reserve": 3.6,
+   "clone": "P5-usine-6-12-08"
+  },
+  {
+   "id": "P5/M12/usine-6-12/e1",
+   "config": "M12",
+   "story": "usine-6-12",
+   "essai": 1,
+   "source": "P2/R0/usine-6-12/e1",
+   "reserve": 3.0,
+   "clone": "P5-usine-6-12-09"
+  },
+  {
+   "id": "P5/M11/usine-6-12/e3",
+   "config": "M11",
+   "story": "usine-6-12",
+   "essai": 3,
+   "source": "P2/R0/usine-6-12/e3",
+   "reserve": 3.6,
+   "clone": "P5-usine-6-12-10"
+  },
+  {
+   "id": "P5/M11/usine-6-12/e1",
+   "config": "M11",
+   "story": "usine-6-12",
+   "essai": 1,
+   "source": "P2/R0/usine-6-12/e1",
+   "reserve": 3.6,
+   "clone": "P5-usine-6-12-11"
+  },
+  {
+   "id": "P5/M11/frugal-9-3/e2",
+   "config": "M11",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "source": "P2/R0/frugal-9-3/e2",
+   "reserve": 3.6,
+   "clone": "P5-frugal-9-3-12"
+  }
+ ],
+ "m8_p3": [
+  {
+   "id": "P3/M8/usine-6-12/e1",
+   "config": "M8",
+   "story": "usine-6-12",
+   "essai": 1,
+   "source": "P2/R0/usine-6-12/e1",
+   "clone": "P3-M8-usine-6-12-e1",
+   "reserve": 4.2
+  },
+  {
+   "id": "P3/M8/usine-6-12/e2",
+   "config": "M8",
+   "story": "usine-6-12",
+   "essai": 2,
+   "source": "P2/R0/usine-6-12/e2",
+   "clone": "P3-M8-usine-6-12-e2",
+   "reserve": 4.2
+  },
+  {
+   "id": "P3/M8/usine-6-12/e3",
+   "config": "M8",
+   "story": "usine-6-12",
+   "essai": 3,
+   "source": "P2/R0/usine-6-12/e3",
+   "clone": "P3-M8-usine-6-12-e3",
+   "reserve": 4.2
+  },
+  {
+   "id": "P3/M8/frugal-9-3/e1",
+   "config": "M8",
+   "story": "frugal-9-3",
+   "essai": 1,
+   "source": "P2/R0/frugal-9-3/e1",
+   "clone": "P3-M8-frugal-9-3-e1",
+   "reserve": 4.2
+  },
+  {
+   "id": "P3/M8/frugal-9-3/e2",
+   "config": "M8",
+   "story": "frugal-9-3",
+   "essai": 2,
+   "source": "P2/R0/frugal-9-3/e2",
+   "clone": "P3-M8-frugal-9-3-e2",
+   "reserve": 4.2
+  },
+  {
+   "id": "P3/M8/frugal-9-3/e3",
+   "config": "M8",
+   "story": "frugal-9-3",
+   "essai": 3,
+   "source": "P2/R0/frugal-9-3/e3",
+   "clone": "P3-M8-frugal-9-3-e3",
+   "reserve": 4.2
+  }
+ ],
+ "contre_revues": [
+  "P5/M11/usine-6-12/e3",
+  "P5/M11/frugal-9-3/e3",
+  "P5/M11/usine-6-12/e2",
+  "P5/M11/frugal-9-3/e2",
+  "P5/M12/usine-6-12/e1",
+  "P5/M12/usine-6-12/e3",
+  "P5/M12/usine-6-12/e2",
+  "P5/M11/frugal-9-3/e1",
+  "P5/M12/frugal-9-3/e3",
+  "P5/M12/frugal-9-3/e1",
+  "P5/M11/usine-6-12/e1",
+  "P5/M12/frugal-9-3/e2"
+ ],
+ "clones_juge": {
+  "P5/M11/usine-6-12/e3": "J-usine-6-12-01",
+  "P5/M11/frugal-9-3/e3": "J-frugal-9-3-02",
+  "P5/M11/usine-6-12/e2": "J-usine-6-12-03",
+  "P5/M11/frugal-9-3/e2": "J-frugal-9-3-04",
+  "P5/M12/usine-6-12/e1": "J-usine-6-12-05",
+  "P5/M12/usine-6-12/e3": "J-usine-6-12-06",
+  "P5/M12/usine-6-12/e2": "J-usine-6-12-07",
+  "P5/M11/frugal-9-3/e1": "J-frugal-9-3-08",
+  "P5/M12/frugal-9-3/e3": "J-frugal-9-3-09",
+  "P5/M12/frugal-9-3/e1": "J-frugal-9-3-10",
+  "P5/M11/usine-6-12/e1": "J-usine-6-12-11",
+  "P5/M12/frugal-9-3/e2": "J-frugal-9-3-12"
+ },
+ "juge": {
+  "harnais": "vibe",
+  "modele": "deepseek-v4-1-flash-1017",
+  "effort": "high",
+  "time_limit": 1800,
+  "max_price": 1.0
+ },
+ "agy": {
+  "nom": "Helium",
+  "modele": "gemini-helium-medium",
+  "time_limit": 3600
+ },
+ "plafonds": {
+  "total": 18.0,
+  "chaines": 18.0,
+  "alerte": 12.0
+ },
+ "reference": {
+  "plugin": "0.40.1",
+  "claude_code": "2.1.354",
+  "modeles": [
+   "claude-haiku-5-5",
+   "claude-opus-5-6",
+   "claude-sonnet-5-6"
+  ],
+  "agents": {
+   "dev-story.md": "1e2c62e4b452d1f202f07ae6056d631c5410ba4e9ea514825ae42665053b39c9",
+   "lookup.md": "05d2e13ca279116553cf43ace97afae2702ac8af80ac2241d7d0cb0e37335c75",
+   "reviewer.md": "150a7f80f0940e589c9032222b247e041bd40d1b2593bee44b879c61f4058519",
+   "second-avis.md": "9f841d17785272a817ec0bfff2e0657080d637b28f4c282b7991f46e836fed39"
+  }
+ }
+}

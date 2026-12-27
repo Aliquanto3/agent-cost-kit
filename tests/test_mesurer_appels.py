@@ -313,3 +313,90 @@ def test_session_a_la_jonction_de_deux_appels_revient_au_suivant(monde, capsys):
     lancer(monde, capsys)
     par_role = {l["role"]: l["sessions"] for l in lignes_csv(monde)}
     assert par_role == {"dev-story": "0", "reviewer": "1"}
+
+
+# ---------------------------------------------------------------- Antigravity : application et CLI
+
+@pytest.fixture
+def deux_racines(monde, monkeypatch, tmp_path):
+    """Racine de l'application sous un faux home, racine de la CLI par AGY_BRAIN ; rend un lanceur sans --antigravity."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    appli, cli = home / ".gemini" / "antigravity" / "brain", tmp_path / "cli" / "brain"
+    monkeypatch.setenv("AGY_BRAIN", str(cli))
+
+    def mesurer(*extra) -> tuple[dict, str]:
+        assert mc.main(["--appels", str(monde["appels"]), "--racine", str(monde["claude"]), "--out", str(monde["out"]),
+                        *extra]) == 0
+        (ligne,) = lignes_csv(monde)
+        return ligne, (monde["out"] / "resume.md").read_text(encoding="utf-8")
+
+    return {"appli": appli, "cli": cli, "home": home, "mesurer": mesurer}
+
+
+def workspace(brain: Path, ident: str, wt: Path) -> None:
+    base = sqlite3.connect(brain.parent / "conversation_summaries.db")
+    base.execute("CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text NOT NULL)")
+    base.execute("INSERT INTO conversation_summaries VALUES (?, ?)", (ident, json.dumps([wt.as_uri()])))
+    base.commit()
+    base.close()
+
+
+@pytest.mark.parametrize("ou", ["appli", "cli"])
+def test_antigravity_trouve_dans_l_une_ou_l_autre_racine(monde, deux_racines, ou):
+    deux_racines["appli"].mkdir(parents=True)
+    deux_racines["cli"].mkdir(parents=True)
+    antigravity_conv(deux_racines[ou], "conv-1", "2026-12-21T08:50:00Z")
+    manifeste(monde["appels"], "a1", "antigravity", "second-avis", ["conv-1"], monde["worktree"])
+    ligne, resume = deux_racines["mesurer"]()
+    assert (ligne["cout_usd"], ligne["sessions"], ligne["rattachement"]) == ("4.5", "1", "manifeste")
+    assert "## Signalements" not in resume
+
+
+def test_antigravity_cli_seule_au_dossier_par_defaut(monde, deux_racines, monkeypatch):
+    monkeypatch.delenv("AGY_BRAIN")
+    antigravity_conv(deux_racines["home"] / ".gemini" / "antigravity-cli" / "brain", "conv-1", "2026-12-21T08:50:00Z")
+    manifeste(monde["appels"], "a1", "antigravity", "second-avis", ["conv-1"], monde["worktree"])
+    ligne, resume = deux_racines["mesurer"]()
+    assert ligne["cout_usd"] == "4.5" and "## Signalements" not in resume
+
+
+def test_antigravity_meme_conversation_dans_les_deux_racines_comptee_une_fois(monde, deux_racines):
+    for ou in ("appli", "cli"):
+        antigravity_conv(deux_racines[ou], "conv-1", "2026-12-21T08:50:00Z")
+    manifeste(monde["appels"], "a1", "antigravity", "second-avis", ["conv-1"], monde["worktree"])
+    ligne, _ = deux_racines["mesurer"]()
+    assert (ligne["cout_usd"], ligne["sessions"]) == ("4.5", "1")
+
+
+def test_antigravity_repli_dans_les_deux_racines_sans_double_compte(monde, deux_racines):
+    for ou in ("appli", "cli"):
+        antigravity_conv(deux_racines[ou], "conv-orpheline", "2026-12-21T08:50:00Z")
+        workspace(deux_racines[ou], "conv-orpheline", monde["worktree"])
+    manifeste(monde["appels"], "a1", "antigravity", "dev-story", [], monde["worktree"])
+    ligne, _ = deux_racines["mesurer"]()
+    assert (ligne["cout_usd"], ligne["sessions"], ligne["rattachement"]) == ("4.5", "1", "repli")
+
+
+def test_antigravity_introuvable_signale_une_seule_fois(monde, deux_racines):
+    for ou in ("appli", "cli"):
+        antigravity_conv(deux_racines[ou], "autre", "2026-12-21T08:50:00Z")
+    manifeste(monde["appels"], "a1", "antigravity", "second-avis", ["fantome"], monde["worktree"])
+    ligne, resume = deux_racines["mesurer"]()
+    assert ligne["cout_usd"] == "0.0"
+    assert resume.count("fantome") == 1 and "- Session antigravity fantome introuvable ou sans appel mesuré." in resume
+
+
+def test_antigravity_aucune_racine_signale_les_deux(monde, deux_racines):
+    manifeste(monde["appels"], "a1", "antigravity", "second-avis", ["conv-1"], monde["worktree"])
+    _, resume = deux_racines["mesurer"]()
+    assert (f"- Session antigravity conv-1 : dossier des journaux introuvable "
+            f"({deux_racines['appli']}, {deux_racines['cli']}).") in resume
+
+
+def test_option_antigravity_prioritaire_sur_les_deux_racines(monde, deux_racines):
+    antigravity_conv(deux_racines["cli"], "conv-1", "2026-12-21T08:50:00Z")
+    manifeste(monde["appels"], "a1", "antigravity", "second-avis", ["conv-1"], monde["worktree"])
+    ligne, resume = deux_racines["mesurer"]("--antigravity", str(monde["antigravity"]))
+    assert ligne["cout_usd"] == "0.0" and "- Session antigravity conv-1 introuvable" in resume
