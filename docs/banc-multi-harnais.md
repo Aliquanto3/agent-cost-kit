@@ -278,3 +278,41 @@ Même comptage qu'en phase 3 : une fiche dite présente compte, même jugée min
 - Le juge des M9 est passé avant les M10 (PC sur batterie) ; seuil du pool à 5 Go pour les M10.
 - Deux stories, trois essais, un seul juge.
 - Pièces : `_hors-depot/banc-0.34.0-p4/lecture/`.
+
+## Phase 5 — Helium ajouté en fin de chaîne (M11), avec témoin (M12), 2026-12-26
+
+Protocole et règle figés avant le premier essai : `docs/spec-banc-helium-ajoute.md` (PR 155). Question : un modèle différent, ajouté après la chaîne entière, trouve-t-il ce que Claude laisse passer ? M11 : Helium medium relit à l'aveugle le livré final de R0, puis une passe d'Opus avec sa liste. M12 : la même passe d'Opus, sans avis. 6 essais par bras (`usine-6-12`, `frugal-9-3`, e1 à e3). Essais : 12,85 $ en équivalent API, plafond 18 $ juge compris. Aucun incident, oracles verts partout.
+
+### Décision
+
+**Pas d'apport mesurable de Helium au-delà d'une passe d'Opus** : C(M11) = 2, C(M12) = 3 (règle : ≤ C(M12) + 1). Rien n'entre dans la grille, R0 reste la référence. Niveau `indicatif`.
+
+### Défauts medium+ corrigés, comptes figés en aveugle
+
+18 correctifs lus sous noms neutres par deux lecteurs Opus (un par story), avec sondes. Même gravité pour un même défaut dans tous les bras ; une régression medium+ compte -1.
+
+| Bras | `usine-6-12` (e1, e2, e3) | `frugal-9-3` (e1, e2, e3) | C | Coût moyen par essai | Coût par défaut |
+|---|---|---|---:|---:|---:|
+| M11, Helium puis Opus | 0, 0, 0 | 0, 1, 1 | **2** | 1,12 $ (Helium 0,23, Opus 0,89) | 3,35 $ |
+| M12, Opus seul | 0, 0, 0 | 1, 1, 1 | **3** | 1,02 $ | 2,05 $ |
+| M8, Neon puis Opus (phase 3) | 0, 0, 1 | 0, 1, 2 | **4** | 1,81 $ | 2,70 $ |
+
+- Aucune régression medium+ dans les 18 correctifs.
+- **Sensibilité.** Sur toutes les gravités de rechange listées par les lecteurs avant l'ouverture, M11 - M12 va de -2 à +1 : la décision ne change pas. M8 - M12 va de -2 à +3 : la comparaison secondaire ne permet pas de conclure, ni pour ni contre Neon.
+- Le défaut le plus corrigé (nom technique figé dans le bandeau, `frugal-9-3` e2 et e3) l'est dans les trois bras : une passe de plus suffit à le trouver.
+- Défauts low corrigés, hors règle : M8 13, M11 9, M12 5. Relevé après coup, à ne pas lire comme un résultat.
+
+### Lecture
+
+- Avec la phase 4, Helium n'a d'effet mesurable ni à la place de Haiku, ni en plus à la fin.
+- Une passe d'Opus de plus coûte environ 1 $ par story pour un défaut medium une fois sur deux : pas de quoi l'ajouter par défaut.
+- Un avis placé **avant** la première relecture, à côté de Haiku, n'est pas mesuré.
+
+### Limites
+
+- Deux stories, six essais par bras, défauts rares : un effet faible passerait inaperçu.
+- M8 a été joué un autre jour, avec une consigne différente (reprendre la liste seulement).
+- Chaque story a un seul lecteur. Le lecteur de `frugal-9-3` a lu la section Revue du départ, qui cite déjà certains défauts, la même pour les trois bras.
+- M12 `usine-6-12` e3 a été coupé par une fermeture de session Windows pendant les oracles. Contrôles rejoués sur le même livré, passe d'Opus non rejouée.
+- Juge DeepSeek (repère les régressions, ne décide pas) : 4 livrés jugés sur 12 à la rédaction, les autres en cours.
+- Pièces : `_hors-depot/banc-0.34.0-p5/lecture/`.
