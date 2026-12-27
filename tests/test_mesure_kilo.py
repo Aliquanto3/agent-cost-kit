@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 from argparse import Namespace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -192,7 +193,16 @@ def test_fusion_somme_les_blocs_et_unit_les_forks(tmp_path):
     assert {m["modele"] for m in c["modeles"] if m.get("source") == "kilo"} == {"claude-sonnet-4-6", "mystery-model", "inconnu"}
 
 
-def test_bilan_sans_kilo_inchange_a_l_octet(tmp_path, capsys):
+class HeureFigee(datetime):
+    """La page porte ``genere_le`` à la seconde : sans heure figée, deux collectes à cheval sur une seconde diffèrent."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 26, 11, 28, 43, tzinfo=tz)
+
+
+def test_bilan_sans_kilo_inchange_a_l_octet(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(bt, "datetime", HeureFigee)
     # Comparé à la sortie d'avant la story pendant la revue de 3.5 (même méthode) ; ici, option absente et ``--kilo``
     # non donné rendent les mêmes octets, console comprise.
     a = options(tmp_path, machine="m", out=tmp_path / "a", kilo=None, codex=str(CODEX))

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from argparse import Namespace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -139,7 +140,16 @@ def test_ligne_non_json_comptee_et_lecture_continue():
     assert [a["modele"] for a in appels] == ["mystery-model"]
 
 
-def test_bilan_sans_copilot_inchange_a_l_octet(tmp_path, capsys):
+class HeureFigee(datetime):
+    """La page porte ``genere_le`` à la seconde : sans heure figée, deux collectes à cheval sur une seconde diffèrent."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 26, 11, 28, 43, tzinfo=tz)
+
+
+def test_bilan_sans_copilot_inchange_a_l_octet(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(bt, "datetime", HeureFigee)
     # Comparé à la sortie d'avant la story pendant la revue (JSON et pages identiques, ``genere_le`` excepté) ; ici,
     # option absente et ``--copilot`` non donné rendent les mêmes octets, console comprise.
     a = options(tmp_path, machine="m", out=tmp_path / "a", copilot=None, codex=str(CODEX))
