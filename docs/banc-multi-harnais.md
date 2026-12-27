@@ -281,7 +281,7 @@ Même comptage qu'en phase 3 : une fiche dite présente compte, même jugée min
 
 ## Phase 5 — Helium ajouté en fin de chaîne (M11), avec témoin (M12), 2026-12-26
 
-Protocole et règle figés avant le premier essai : `docs/spec-banc-helium-ajoute.md` (PR 155). Question : un modèle différent, ajouté après la chaîne entière, trouve-t-il ce que Claude laisse passer ? M11 : Helium medium relit à l'aveugle le livré final de R0, puis une passe d'Opus avec sa liste. M12 : la même passe d'Opus, sans avis. 6 essais par bras (`usine-6-12`, `frugal-9-3`, e1 à e3). Essais : 12,85 $ en équivalent API, plafond 18 $ juge compris. Aucun incident, oracles verts partout.
+Protocole et règle figés avant le premier essai : `docs/spec-banc-helium-ajoute.md` (PR 155). Question : un modèle différent, ajouté après la chaîne entière, trouve-t-il ce que Claude laisse passer ? M11 : Helium medium relit à l'aveugle le livré final de R0, puis une passe d'Opus avec sa liste. M12 : la même passe d'Opus, sans avis. 6 essais par bras (`usine-6-12`, `frugal-9-3`, e1 à e3). Coût : 14,93 $ (essais 12,85 $ en équivalent API, juge 2,08 $), plafond 18 $. Aucun incident, oracles verts partout.
 
 ### Décision
 
@@ -314,5 +314,5 @@ Protocole et règle figés avant le premier essai : `docs/spec-banc-helium-ajout
 - M8 a été joué un autre jour, avec une consigne différente (reprendre la liste seulement).
 - Chaque story a un seul lecteur. Le lecteur de `frugal-9-3` a lu la section Revue du départ, qui cite déjà certains défauts, la même pour les trois bras.
 - M12 `usine-6-12` e3 a été coupé par une fermeture de session Windows pendant les oracles. Contrôles rejoués sur le même livré, passe d'Opus non rejouée.
-- Juge DeepSeek (repère les régressions, ne décide pas) : 4 livrés jugés sur 12 à la rédaction, les autres en cours.
+- Juge DeepSeek (repère les régressions, ne décide pas) : 12 livrés jugés, 1,86 $, plus 0,22 $ pour un appel arrêté au délai et rejoué. Tous « fusionnables en l'état ». Aucun constat medium+ ne vient d'un correctif de M11 ou M12 : ceux qu'il relève (garde-fou AD-19 en mode local, test qui ouvre un vrai serveur, nom de modèle local non contrôlé) portent sur du code qu'aucun de ces correctifs ne touche. Un appel coupé par la mise en veille du PC a été rejoué, son coût n'est pas mesuré.
 - Pièces : `_hors-depot/banc-0.34.0-p5/lecture/`.
