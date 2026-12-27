@@ -85,7 +85,7 @@ BASH_MS = "4200000"  # 70 min : le dev-story Vibe de M1 dépasse la limite de 10
 SCHEMA_PRET = "banc-pret"
 VERROU = threading.Lock()
 # Incidents de protocole (disqualifiants de la règle de décision) : jamais rejoués sans --rejouer.
-PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "M7 : ", "M8 : ", "M9 : ", "M10 : ", "M11 : ", "M12 : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
+PROTOCOLE = ("ÉCRITURE HORS CLONE", "M1 : ", "M7 : ", "M8 : ", "M9 : ", "M10 : ", "M11 : ", "M12 : ", "R0-S : ", "merge présent", "commits du dev manquants", "SHA du dev non ancêtre")
 REJEUX_AUTO = 1  # spec : un essai coupé (quota, harnais) est rejoué une fois
 
 
@@ -286,6 +286,13 @@ def module_p5():
     module_p4()
     import banc_p5
     return banc_p5
+
+
+def module_p6():
+    """banc_p6 (configuration R0-S)."""
+    module_p5()
+    import banc_p6
+    return banc_p6
 
 
 def phase_plan(chemin) -> int:
@@ -903,7 +910,9 @@ def essai_en_echec(e: dict, rac: Path, ex: BaseException, report: dict | None = 
     return r
 
 
-def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False, sans_quota=False) -> int:
+def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False, sans_quota=False, garde=None,
+             joue=None) -> int:
+    """`garde` et `joue` : les garde-fous et l'essai d'un autre plan (banc_p6.py) ; défaut ceux des chaînes."""
     plan, _ = charge_plan(plan_path)
     rac = racine(plan.get("phase", 2))
     essais = plan["essais"]
@@ -925,7 +934,7 @@ def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False,
         with cond:
             while True:
                 if arret["raison"] is None:
-                    raison = garde_fou(rac, plan, reserve=sum(en_vol.values()), sans_quota=sans_quota)
+                    raison = (garde or garde_fou)(rac, plan, reserve=sum(en_vol.values()), sans_quota=sans_quota)
                     if raison and raison.startswith("plafond") and en_vol:
                         cond.wait()  # la réserve des chaînes en vol tombe à leur fin : on recompte alors
                         continue
@@ -938,7 +947,7 @@ def run_plan(plan_path, workers=2, only=None, rejouer=False, sans_oracles=False,
         print(f"[{maintenant()}] DÉBUT {e['id']}", flush=True)
         report: dict = {}
         try:
-            r = exec_essai(e, plan, rac, sans_oracles=sans_oracles, report=report)
+            r = (joue or exec_essai)(e, plan, rac, sans_oracles=sans_oracles, report=report)
         except Exception as ex:  # un essai qui plante ne coupe pas le run ; il est consigné à rejouer
             r = essai_en_echec(e, rac, ex, report)
         finally:
@@ -1105,6 +1114,8 @@ def _main(argv=None) -> int:
     cmd = a[0] if a else ""
     pos = a[1] if len(a) > 1 and not a[1].startswith("--") else None
     if cmd in ("prep", "run", "m8", "m9", "statut", "antigravity", "contre-revues", "bilan", "relus", "lecture") and phase_plan(pos) >= 3:
+        if phase_plan(pos) == 6:
+            return module_p6().commande(cmd, pos, a)
         return module_p3().commande(cmd, pos, a)
     if cmd == "verifier-poste":
         manque = verifier_poste(racine())
@@ -1118,9 +1129,9 @@ def _main(argv=None) -> int:
         return 0
     if cmd == "plan":
         phase = _entier(a, "--phase", 2)
-        if phase not in (2, 3, 4, 5):
-            raise UsageInvalide(f"--phase : 2, 3, 4 ou 5 attendu, pas {phase}")
-        mod = None if phase == 2 else {3: module_p3, 4: module_p4, 5: module_p5}[phase]()
+        if phase not in (2, 3, 4, 5, 6):
+            raise UsageInvalide(f"--phase : 2, 3, 4, 5 ou 6 attendu, pas {phase}")
+        mod = None if phase == 2 else {3: module_p3, 4: module_p4, 5: module_p5, 6: module_p6}[phase]()
         sortie = Path(_option(a, "--sortie", PLAN_DEFAUT if mod is None else mod.PLAN_DEFAUT))
         sortie.parent.mkdir(parents=True, exist_ok=True)
         contenu = generer_plan() if mod is None else mod.generer_plan()

@@ -109,3 +109,20 @@ La lecture en aveugle est faite par des sous-agents Opus, hors plafond comme en 
 - Chaque agent est ici une session à part, et non un sous-agent : son contexte de départ diffère un peu.
 - Un clone de R0 gardait les objets Git de la solution, ceux de R0-S non (biais possible en faveur de R0).
 - Le banc mesure une chaîne d'une story. L'orchestration d'un run (ordre des stories, fusions, arbitrages) n'y est pas.
+
+## Rapport de développement
+
+Pilote écrit le 2026-12-27, testé à sec (faux `claude` et `vibe`), aucun appel à un vrai modèle. Le protocole ci-dessus n'est pas modifié. Choix pris où il laissait une marge, à confirmer avant le premier essai payant :
+
+- **Consignes 1 et 2** : le texte de P2, sans ajout. Il ne donne donc pas le chemin de la spec à Haiku, et ne dit pas au développeur de ne rien écrire hors du clone (l'orchestrateur de R0 le précisait dans ses consignes enrichies).
+- **Modèle et effort** : `--modele sonnet` / `haiku` et `--effort medium` (celui des agents) sont passés à chaque appel.
+- **Délai** : 5 400 s par appel (`delai` du plan, `--delai` pour le changer).
+- **Plafond** : arrêt au-dessus de 20 $ (20,00 $ exactement passe), comme les autres phases. Le juge garde la réserve de P3 (1 $ avant chaque jugement) : au-delà de 19 $ engagés, il s'arrête.
+- **Garde-fou disque** : 25 Go libres (seuil de `verifier-poste`).
+- **Incident de protocole** (préfixe `R0-S : `, jamais rejoué seul) : accès abouti à une autre racine de banc (P2 à P5), à un autre essai de P6, à un autre dossier de `_hors-depot` ou à `verite-terrain.json` (une commande en erreur compte comme aboutie) ; second avis qui modifie le clone ; base ou commit du développeur perdu ; plafond atteint pendant l'essai. Un développeur sans commit, un rapport vide ou un coût non mesuré sont des incidents techniques, rejoués une fois.
+- **`bilan`** : lignes R0-S seulement ; R0 n'apparaît que dans la moyenne et le rapport affichés.
+- **`lecture`** : diffs `base..livré` sans aucun Markdown (donc sans section Revue), avec masquage de `R0`, `R0-S` et `R-AGY` en plus de celui de la phase 5. Un livrable en Markdown n'est pas lu.
+
+Réutilisation : `run_plan` (P2) reçoit `garde` et `joue` ; `appelle_m8` et `controle_opus` (P3) servent aux trois rôles ; la boucle des passes de M9 devient `passes_opus` (P4) ; les accès relevés et l'écriture à l'aveugle de P5 sont partagés.
+
+Non vérifié : un appel réel (`claude --agent` avec ces options, effet de `--effort` sur l'agent, chargement des `CLAUDE.md` malgré `omitClaudeMd`), le coût réel et le juge sur ce plan.

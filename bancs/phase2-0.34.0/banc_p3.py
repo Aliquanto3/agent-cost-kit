@@ -113,7 +113,10 @@ def agy(plan: dict) -> dict:
 
 
 def dossiers(plan: dict) -> tuple[str, ...]:
-    propre = CLONES_RELUS[relus(plan)[0]["config"]]
+    essais = relus(plan)
+    if not essais:  # phase 6 : aucun essai ne repart d'un R0
+        return tuple(d for d in DOSSIERS if d != CLONES_M8)
+    propre = CLONES_RELUS[essais[0]["config"]]
     return tuple(propre if d == CLONES_M8 else d for d in DOSSIERS)
 
 
@@ -726,25 +729,28 @@ def consigne_opus(e: dict, plan: dict, rac: Path, exclus: list[str], constats: s
             f"{liste}")
 
 
-def appelle_m8(plan: dict, rac: Path, e: dict, role: str, consigne: str, delai: int) -> tuple[dict, int]:
+def appelle_m8(plan: dict, rac: Path, e: dict, role: str, consigne: str, delai: int,
+               claude: tuple[str, list[str]] | None = None) -> tuple[dict, int]:
     """Un appel lancer_role.py de M8 ou M9, sorties dans out/<essai>/<role> : `opus` ou `opus-N` (reviewer, claude),
-    sinon l'avis Antigravity (second-avis), `neon` ou `helium`."""
+    sinon l'avis Antigravity (second-avis), `neon` ou `helium`. `claude` (banc_p6.py) : (rôle du kit, options) d'un
+    appel Claude, `role` ne nommant alors que son dossier."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), dossier_clone(rac, e)
     fichier = rac / "prompts" / f"{out.name}__{role}.txt"
     fichier.parent.mkdir(parents=True, exist_ok=True)
     fichier.write_text(consigne, encoding="utf-8")
-    opus = role.startswith("opus")
-    harnais, nom = ("claude", "reviewer") if opus else ("antigravity", "second-avis")
+    if claude is None and role.startswith("opus"):
+        claude = ("reviewer", ["--modele", "opus", "--effort", EFFORT_OPUS, "--max-price", str(MAX_OPUS_USD)])
+    harnais, nom = ("claude", claude[0]) if claude else ("antigravity", "second-avis")
     cmd = [sys.executable, str(bp.LANCER_ROLE), "--harnais", harnais, "--role", nom, "--story", e["story"],
            "--worktree", str(clone), "--base", plan["stories"][e["story"]]["base"], "--consigne", str(fichier),
            "--rapport", str(out / role / "rapport.md"), "--time-limit", str(delai)]
     env = env_chaine()
-    if not opus:
+    if not claude:
         cmd += ["--modele", agy(plan)["modele"]]
         for p in lectures_interdites(plan, rac, clone, [*entrees_dev(e, rac), out / "entree"]):
             cmd += ["--interdire-lecture", bp.chemin_posix(p)]
     else:
-        cmd += ["--modele", "opus", "--effort", EFFORT_OPUS, "--max-price", str(MAX_OPUS_USD)]
+        cmd += claude[1]
         env.update(BASH_DEFAULT_TIMEOUT_MS="600000", BASH_MAX_TIMEOUT_MS=bp.BASH_MS)
     (out / role).mkdir(parents=True, exist_ok=True)
     rc, _, err = bp.run_cmd(cmd, cwd=bp.KIT, env=env, timeout=delai + 900,
@@ -840,8 +846,8 @@ def avis_agy(e: dict, plan: dict, rac: Path, res: dict, delai: int) -> tuple[lis
 
 
 def controle_opus(e: dict, plan: dict, rac: Path, res: dict, appel: dict, code: int, role: str = "opus",
-                  libelle: str = "Opus") -> list[str]:
-    """Rapport, modèles servis et accès d'un appel d'Opus. Rend les accès aboutis hors de son clone."""
+                  libelle: str = "Opus", de: str = "d'Opus") -> list[str]:
+    """Rapport, modèles servis et accès d'un appel d'Opus (en phase 6, de tout rôle Claude). Rend les accès aboutis hors de son clone."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), dossier_clone(rac, e)
     rapport = out / role / "rapport.md"
     reprise = bp.reprend_stdout(rapport)  # le reviewer répond sur la sortie standard
@@ -860,7 +866,7 @@ def controle_opus(e: dict, plan: dict, rac: Path, res: dict, appel: dict, code: 
     acces = acces_interdits(outils_claude(appel), zones_controle(plan, rac), [clone, *entrees_dev(e, rac)], clone)
     aboutis = [a for a in acces if not a.endswith("(refusé)")]
     if aboutis:
-        res["notes"].append("accès d'Opus hors de son clone : " + resume(aboutis))
+        res["notes"].append(f"accès {de} hors de son clone : " + resume(aboutis))
         print(f"AVIS {e['id']} : {res['notes'][-1]}", flush=True)
     for x in res["ecarts"]:
         print(f"ÉCART à soumettre à Anaël ({e['id']}) : {x}", flush=True)
@@ -872,8 +878,8 @@ def controle_livre(e: dict, plan: dict, rac: Path, res: dict, depart: str, sans_
     s = plan["stories"][e["story"]]
     out, clone = rac / "out" / e["id"].replace("/", "__"), dossier_clone(rac, e)
     if bp.git(["merge-base", "--is-ancestor", depart, "HEAD"], clone)[0] != 0:
-        quoi = "SHA du dev" if e["config"] == "M9" else "HEAD"
-        res["incidents"].append(f"{e['config']} : {quoi} de R0 non ancêtre du livré")
+        quoi = {"M9": "SHA du dev de R0", "R0-S": "SHA du dev"}.get(e["config"], "HEAD de R0")
+        res["incidents"].append(f"{e['config']} : {quoi} non ancêtre du livré")
     if bp.git(["log", "--merges", "--oneline", f"{s['base']}..HEAD"], clone)[1].strip():
         res["incidents"].append("merge présent dans l'historique")
     if bp.git(["status", "--porcelain"], clone)[1].strip():
@@ -1276,7 +1282,8 @@ def prep(plan: dict, rac: Path, sync: bool = True) -> int:
         raison = livre_pret(rac, x, demande=False)[1]
         if raison:
             print(f"AVIS {x['id']} : {raison}")
-    for avis in [agents_differents(plan), *commandes_trop_longues(plan, rac)]:
+    agy_au_plan = "neon" in plan or "agy" in plan  # phase 6 : aucun dev Antigravity, pas de commande à mesurer
+    for avis in [agents_differents(plan), *(commandes_trop_longues(plan, rac) if agy_au_plan else [])]:
         if avis:
             print("AVIS :", avis)
     return 1 if echecs else 0
