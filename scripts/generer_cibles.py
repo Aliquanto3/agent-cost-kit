@@ -37,14 +37,14 @@ AGENTS_AG: dict[str, dict] = {
     "dev-story": {
         "description": (
             "Implémente une story ou un correctif bien cadré dans un worktree, avec tests et commit, sans fusionner. "
-            "Lancer avec Model='flash' (défaut, aucune mesure de dev-story sous Google) ou Model='inherit'."
+            "Lancer avec Model='Gemini Helium (Medium)' (défaut mesuré : 0,27–0,77 $ en R-AGY/A1) ou Model='inherit' pour une story transverse à risque."
         ),
         "tools": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
     },
     "second-avis": {
         "description": (
-            "Relecture adversariale en lecture seule d'un diff de story (désactivé par défaut sous Antigravity, "
-            "exception provisoire : flash_lite 0/15 et flash au moins aussi cher que reviewer en Neon Medium, ce qui ne prouve rien contre le rôle). "
+            "Relecture adversariale en lecture seule d'un diff de story. "
+            "Lancer avec Model='Gemini Helium (Medium)' (mesuré à 0,20–0,29 $ en R-AGY/A1, actif par défaut dans story_chain.py). "
             "Ne corrige rien."
         ),
         "tools": ["read_file", "run_command"],
@@ -52,8 +52,9 @@ AGENTS_AG: dict[str, dict] = {
     "reviewer": {
         "description": (
             "Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. "
-            "Lancer avec Model='inherit' sur Neon Medium par défaut provisoire (6/6 sur 2 fiches de frugal-9-3, 0/9 sur usine-6-11 ; Carbon Medium pour les stories à risque ; "
-            "jamais 'pro', qui bascule sur Hydrogen xhigh)."
+            "En chaîne optimale (A1), lancé sous Claude Opus via story_chain.py (lancer_role.py --harnais claude) ; "
+            "en natif 100 % Antigravity (R-AGY), Model='inherit' sur Neon Medium (stories simples) ou Carbon Medium / Claude Opus 5.5 (stories à risque, quota tiers serré) ; "
+            "jamais 'pro', qui bascule sur Hydrogen xhigh."
         ),
         "tools": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
     },
@@ -99,7 +100,7 @@ REMPLACEMENTS_CORPS_AGENT = (
     ("Tu n'as pas l'outil `Skill` : si une consigne du projet impose une skill, applique sa méthode à la main ou signale-le dans ton rapport.",
      "N'invoque aucun sous-agent ni workflow : applique les méthodes demandées directement ou signale-le dans ton rapport."),
     (" : au-delà, le prix de Haiku est multiplié par 5.", " pour garder le contexte et le coût maîtrisés."),
-    ("(second-avis, puis reviewer)", "(reviewer ; second-avis optionnel sous Antigravity, désactivé par défaut, provisoire)"),
+    ("(second-avis, puis reviewer)", "(second-avis en Helium Medium, puis reviewer Opus en A1 ou Neon/Carbon en R-AGY)"),
 )
 
 REMPLACEMENTS_SKILL = (
@@ -109,10 +110,10 @@ REMPLACEMENTS_SKILL = (
     ("/agent-cost-kit:orienter", "le skill `orienter`"),
     ("`agent-cost-kit:lookup` (Haiku)", "`lookup` (`Model=\"flash_lite\"`)"),
     ("`dev-story` (Sonnet) → `second-avis` (Haiku) → `reviewer` (Opus), sans fiche de spec.",
-     "`dev-story` (`flash`) → `reviewer` (`inherit`), sans fiche de spec ; `second-avis` (`flash`) optionnel sous Antigravity, désactivé par défaut, provisoire."),
+     "`dev-story` (`Gemini Helium (Medium)`) → `second-avis` (`Gemini Helium (Medium)`) → `reviewer` (Opus via `story_chain.py` / `claude`, ou `inherit` en 100 % Antigravity), sans fiche de spec."),
     ("`dev-story` (Sonnet ; Opus seulement pour un contrat transverse critique ou un risque élevé)",
-     "`dev-story` (`flash` ; `inherit` seulement pour un contrat transverse critique ou un risque élevé)"),
-    ("→ `second-avis` → `reviewer`.", "→ `reviewer` (`second-avis` optionnel sous Antigravity, désactivé par défaut, provisoire)."),
+     "`dev-story` (`Gemini Helium (Medium)` ; `inherit` seulement pour un contrat transverse critique ou un risque élevé)"),
+    ("→ `second-avis` → `reviewer`.", "→ `second-avis` (`Gemini Helium (Medium)`) → `reviewer` (Opus en A1 ou `inherit` en R-AGY)."),
     ("`${CLAUDE_PLUGIN_ROOT}/modeles/REVIEW.md`", "`modeles/REVIEW.md` (ou `$PLUGIN_ROOT/modeles/REVIEW.md`)"),
     ("`.claude/cost-kit/`", "`.agents/cost-kit/` ou `.claude/cost-kit/`"),
     ("sinon `Glob` et `Grep`", "sinon `run_command` / `read_file`"),
@@ -310,7 +311,7 @@ def _generer_plugin_json() -> str:
         "suggestedPrompts": [
             "Oriente-moi sur ce dépôt (voie légère, fiche courte ou audit de dérive)",
             "Mesure le coût réel de mes sessions Antigravity sur ce projet",
-            "Lance le workflow de story dev-story -> reviewer (second-avis optionnel) sur la story courante",
+            "Lance le workflow de story dev-story -> second-avis -> reviewer (chaîne A1) sur la story courante",
         ],
     }
     return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
@@ -434,12 +435,12 @@ def _generer_skill_story_workflow() -> str:
         "---\n"
         "name: story-workflow\n"
         "description: >-\n"
-        "  Enchaîne une story complète (dev-story -> reviewer ; second-avis optionnel sous Antigravity, désactivé par défaut, provisoire) via run_workflow en Python "
+        "  Enchaîne une story complète (dev-story Helium Medium -> second-avis Helium Medium -> reviewer Opus via claude en mode A1, ou natif Antigravity en mode R-AGY) via run_workflow en Python "
         "(0 token d'orchestration LLM, un seul réveil de la session principale). À utiliser dès qu'une story "
         "est cadrée et prête à être développée dans un worktree hors dépôt.\n"
         "---\n\n"
         "# Enchaînement de story via `run_workflow`\n\n"
-        "Exécute la chaîne `dev-story` → `reviewer` (`second-avis` optionnel sous Antigravity, désactivé par défaut, provisoire) sans faire grossir le contexte de la session principale.\n\n"
+        "Exécute la chaîne optimisée **A1** (`dev-story` Gemini Helium Medium → `second-avis` Gemini Helium Medium → `reviewer` Claude Opus via `scripts/lancer_role.py --harnais claude`), ou le mode **100 % Antigravity (`R-AGY`)** (`reviewer_harnais: \"antigravity\"`), sans faire grossir le contexte de la session principale.\n\n"
         "## Prérequis\n\n"
         "1. Crée (ou vérifie) un worktree Git **hors du dépôt** (ex. `../wt-<story>`) sur une branche dédiée : "
         "sous Windows, un dossier `_worktrees/` non suivi à l'intérieur du dépôt casse les modes `workspace=\"branch\"` et `\"share\"`.\n"
@@ -449,17 +450,22 @@ def _generer_skill_story_workflow() -> str:
         "```json\n"
         "{\n"
         "  \"story\": \"Objectif, contraintes, critères Given/When/Then et fichiers concernés\",\n"
+        "  \"story_id\": \"story-1-1\",\n"
         "  \"worktree\": \"C:/chemin/absolu/vers/wt-story\",\n"
         "  \"base_branch\": \"master\",\n"
-        "  \"dev_model\": \"flash\",\n"
-        "  \"avec_second_avis\": false,\n"
+        "  \"dev_model\": \"Gemini Helium (Medium)\",\n"
+        "  \"avec_second_avis\": true,\n"
+        "  \"second_avis_model\": \"Gemini Helium (Medium)\",\n"
+        "  \"reviewer_harnais\": \"auto\",\n"
         "  \"reviewer_model\": \"inherit\",\n"
         "  \"max_passes\": 2\n"
         "}\n"
         "```\n\n"
-        "- `dev_model` vaut `\"flash\"` par défaut (aucune mesure de dev-story sous Google) ; `\"inherit\"` reste possible.\n"
-        "- Garde `reviewer_model` à `\"inherit\"` : **Neon Medium** est le défaut provisoire (6/6 sur 2 fiches de `frugal-9-3`, mais 0/9 sur `usine-6-11`), **Carbon Medium** pour les stories à risque (jamais `\"pro\"`, qui bascule sur Hydrogen `xhigh`).\n"
-        "- `avec_second_avis` (booléen JSON strict : `\"false\"` ou `\"true\"` entre guillemets est refusé) est `false` par défaut sous Antigravity : exception propre à Antigravity et provisoire, justifiée par `flash_lite` 0/15 et le coût de `flash` (0,82–1,19 $ par revue, au moins autant que `reviewer` Neon Medium : 0,82 $ et 0,47 $), pas par une preuve contre le rôle. Passe-le à `true` pour une passe `second-avis` ; sous Claude Code, le second avis n'est jamais sauté.\n"
+        "- `dev_model` et `second_avis_model` valent `\"Gemini Helium (Medium)\"` par défaut (mesurés en `R-AGY`/`A1` : 0,27–0,77 $ en dev et 0,20–0,29 $ en second avis, 4× moins cher que `flash`).\n"
+        "- `avec_second_avis` (booléen JSON strict : une chaîne est refusée) vaut `true` par défaut.\n"
+        "- `reviewer_harnais` vaut `\"auto\"` par défaut : si la CLI `claude` est sur le `PATH`, la revue tourne sur **Claude Opus (`medium`)** via `scripts/lancer_role.py --harnais claude` (chaîne **A1**, Q = 6 vs 13 en `R-AGY` et 11 en `R0`, pour 68–92 % du coût de `R0`) ; sinon il bascule explicitement sur le relecteur natif Antigravity (`R-AGY`). Passe `\"claude\"` pour exiger Claude (échec sans CLI, aucun repli silencieux) ou `\"antigravity\"` pour rester 100 % Antigravity.\n"
+        "- `reviewer_model` (utilisé quand le relecteur tourne sous Antigravity) vaut `\"inherit\"` (Neon Medium pour les stories simples ; Carbon Medium ou une session Claude Opus 5.5 pour les stories à risque, en surveillant le quota tiers Google AI Pro). `\"pro\"` est refusé (`ValueError`) car il bascule sur Hydrogen `xhigh`.\n"
+        "- Options avancées du mode `claude` : `reviewer_claude_model` (défaut `\"opus\"`), `reviewer_claude_effort` (défaut `\"medium\"`), `reviewer_time_limit` (défaut `1800` s), `story_id` (défaut `\"story\"`).\n"
         "- Intègre ensuite la branche validée dans la session principale après avoir vérifié le rapport retourné.\n"
     )
 
@@ -469,12 +475,13 @@ def _generer_rules_agents_md() -> str:
         "# Agent Cost Kit — règles Antigravity (voie légère + maîtrise des coûts)\n\n"
         "## Voie légère et contre-revue\n"
         "- **Lire `REVIEW.md` en priorité** : si `REVIEW.md` existe à la racine du dépôt, le lire avant toute analyse, spec ou revue de code et vérifier chacun de ses points.\n"
-        "- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `reviewer` (`second-avis` optionnel sous Antigravity, désactivé par défaut, provisoire) ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.\n"
+        "- **Aiguillage sobre** : petit besoin clair (<= 3 fichiers, ni à risque ni transverse) -> `dev-story` direct ; besoin moyen, à risque ou multi-couches -> fiche courte (40 à 60 lignes dans la conversation, pas de `.md` jetable) puis `dev-story` -> `second-avis` -> `reviewer` (via `story-workflow` / chaîne `A1`) ; démarrage flou -> skill `orienter` ; contrôle doc <-> code -> skill `audit-derive`.\n"
         "- **Contre-revue froide** : vérifier les points d'accroche partagés, la concurrence/verrous, les tests exclus de la boucle rapide (`@pytest.mark.slow`, E2E) et l'hygiène des tests (pas de mocks de modules internes, pas d'oracle qui recalcule la formule du code). Séparer `Important`, `Nit` et `Pre-existing` avec preuves (`chemin:ligne`).\n\n"
-        "## Routage des modèles, paliers et coûts (Antigravity)\n"
-        "- **Paliers mesurés (bancs 2026-12)** : `lookup` -> `Model=\"flash_lite\"` (médiane 0,0057 $/question, `bancs/README.md` §3) ; `dev-story` -> `Model=\"flash\"` par défaut (aucune mesure de dev-story sous Google), `Model=\"inherit\"` possible ; `reviewer` -> **`Model=\"inherit\"`** sur **Neon Medium**, défaut provisoire (0,47–0,82 $ par revue ; 6/6 sur 2 fiches de `frugal-9-3` mais 0/9 sur `usine-6-11`), **Carbon Medium** pour les stories à risque (2,00–2,98 $ par revue ; observation d'un essai : 3 revues ont vidé le quota 5 h Google AI Pro).\n"
-        "- **`second-avis` désactivé par défaut sous Antigravity (exception propre à Antigravity, provisoire)** : `flash_lite` trouve 0/15 en contre-revue et `flash` (Hydrogen `high`) coûte 0,82–1,19 $ par revue, au moins autant que `reviewer` en Neon Medium (0,82 $ sur `usine-6-11`, 0,47 $ sur `frugal-9-3`) ; Neon Medium trouve aussi 0/9 sur `usine-6-11`. Ce n'est pas une preuve contre le rôle : ne pas lancer `second-avis` sur `flash` par défaut, à revoir avec de nouvelles mesures. Sous Claude Code, la règle « ne jamais sauter le second avis » ne change pas.\n"
-        "- **Ne pas utiliser `Model=\"pro\"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion.\n"
+        "## Routage des modèles, paliers et coûts (Antigravity — bancs 2026-12, niveau indicatif)\n"
+        "- **Chaîne hybride optimale `A1` (recommandée dès que `claude` CLI est disponible)** : orchestration Python `story_chain.py` (0 token LLM) + `dev-story` en **`Model=\"Gemini Helium (Medium)\"`** (0,27–0,77 $) + `second-avis` en **`Model=\"Gemini Helium (Medium)\"`** (0,20–0,29 $, actif par défaut) + `reviewer` sur **Claude Opus (`medium`)** via `scripts/lancer_role.py --harnais claude` (`reviewer_harnais=\"auto\"`). Mesuré à **2,42–2,59 $** (68–92 % de `R0`, dont 0,54–0,90 $ Gemini et 1,70–1,89 $ Claude) pour **6 défauts cumulés** contre 13 en 100 % Antigravity (`R-AGY`) et 11 en tout-Claude (`R0`), en évitant de payer Neon avant Opus (`A1` bat `A2` sur coût et propreté).\n"
+        "- **Chaîne 100 % Antigravity `R-AGY` (stories simples ou poste sans Claude)** : `dev-story` et `second-avis` en **`Model=\"Gemini Helium (Medium)\"`**, `reviewer` en **`Model=\"inherit\"`** (`reviewer_harnais=\"antigravity\"`). Coût très bas (**1,66–2,06 $**, 54–63 % de `R0`), mais Neon Medium laisse passer des défauts `medium+` structurels (ex. `tool_choice`, proxy, `aria-live`), qu'une passe Neon supplémentaire (`A3`) ne rattrape pas (+2 contre +9 pour Opus en `A2`). Pour une story à risque sans `claude` CLI : **Carbon Medium** (2,00–2,98 $/revue ; observation d'un essai : 3 revues ont vidé le quota 5 h Google AI Pro) ou session principale **Claude Opus 5.5 (Medium)** dans Antigravity (`Model=\"inherit\"`, non mesuré en `A1` et **bucket tiers `Claude and GPT models` beaucoup plus serré** que Claude Max).\n"
+        "- **Recherche (`lookup`)** : `Model=\"flash_lite\"` (médiane 0,0057 $/question, `bancs/README.md` §3).\n"
+        "- **Ne pas utiliser `Model=\"pro\"`** pour la revue : il bascule sur Hydrogen en `xhigh` au lieu d'utiliser le modèle principal et multiplie les tokens de réflexion (`story_chain.py` le refuse explicitement).\n"
         "- **Ne pas changer de modèle en cours de session** : un changement de modèle invalide 100 % du cache de la conversation.\n"
         "- **Pas d'imbrication** : un sous-agent ne lance jamais de sous-agent (verrouillé par ses `tools:`).\n"
         "- **Orchestration de story et parallélisme** : préférer `run_workflow` (skill `story-workflow`) à des `invoke_subagent` échelonnés qui réveillent et relisent tout le contexte parent à chaque retour.\n"
@@ -646,31 +653,95 @@ if __name__ == "__main__":
 
 
 def _generer_workflow_story_chain() -> str:
-    return '''"""Workflow Antigravity (run_workflow) : chaîne dev-story -> reviewer (second-avis optionnel sous Antigravity, désactivé par défaut, provisoire).
+    return '''"""Workflow Antigravity (run_workflow) : chaîne A1 (dev-story Helium -> second-avis Helium -> reviewer Opus via claude) ou R-AGY (100 % Antigravity).
 
 Orchestration en Python pur (0 token LLM de coordination, un seul réveil du parent).
 Args attendus :
   - story (str, requis) : objectif, contraintes, critères d'acceptation
   - worktree (str, requis) : chemin absolu d'un worktree Git HORS dépôt
   - base_branch (str, optionnel, défaut "master") : branche de base du diff
-  - dev_model (str, optionnel, défaut "flash") : palier de dev-story ("flash" ou "inherit")
-  - avec_second_avis (bool JSON, optionnel, défaut False) : active la passe second-avis (désactivée par défaut sous Antigravity, provisoire) ; une chaîne est refusée
-  - second_avis_model (str, optionnel, défaut "flash") : palier de second-avis si activé
-  - reviewer_model (str, optionnel, défaut "inherit") : palier de reviewer (jamais "pro")
+  - dev_model (str, optionnel, défaut "Gemini Helium (Medium)") : modèle de dev-story ("Gemini Helium (Medium)", "flash" ou "inherit")
+  - avec_second_avis (bool JSON, optionnel, défaut True) : active la passe second-avis (Helium Medium) ; une chaîne est refusée
+  - second_avis_model (str, optionnel, défaut "Gemini Helium (Medium)") : modèle de second-avis si activé
+  - reviewer_harnais (str, optionnel, défaut "auto") : "auto" (claude Opus si présent sur PATH, sinon repli explicite antigravity), "claude" (exige claude CLI, chaîne A1), ou "antigravity" (100 % Antigravity, chaîne R-AGY)
+  - reviewer_model (str, optionnel, défaut "inherit") : modèle de reviewer sous Antigravity (jamais "pro")
+  - reviewer_claude_model (str, optionnel, défaut "opus") : modèle passé à lancer_role.py --harnais claude
+  - reviewer_claude_effort (str, optionnel, défaut "medium") : effort passé à lancer_role.py --harnais claude
+  - reviewer_time_limit (int, optionnel, défaut 1800) : délai max en secondes par passe de reviewer Claude (>= 60)
+  - story_id (str, optionnel, défaut "story") : identifiant court passé à lancer_role.py --story
   - max_passes (int, optionnel, défaut 2, borné entre 1 et 3) : passes max de reviewer
 """
+
+import asyncio
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
 story = args["story"]
 worktree = args["worktree"]
 base_branch = args.get("base_branch", "master")
-dev_model = args.get("dev_model", "flash")
-avec_second_avis = args.get("avec_second_avis", False)
+dev_model = args.get("dev_model", "Gemini Helium (Medium)")
+avec_second_avis = args.get("avec_second_avis", True)
 if not isinstance(avec_second_avis, bool):
     raise ValueError("avec_second_avis doit être un booléen JSON (true ou false), pas une chaîne")
-second_avis_model = args.get("second_avis_model", "flash")
+second_avis_model = args.get("second_avis_model", "Gemini Helium (Medium)")
+reviewer_harnais = args.get("reviewer_harnais", "auto")
+if reviewer_harnais not in ("auto", "claude", "antigravity"):
+    raise ValueError(f"reviewer_harnais invalide ({reviewer_harnais!r}) : attendu 'auto', 'claude' ou 'antigravity'")
 reviewer_model = args.get("reviewer_model", "inherit")
+if reviewer_model == "pro":
+    raise ValueError("reviewer_model='pro' est interdit sous Antigravity (bascule sur Hydrogen xhigh)")
+reviewer_claude_model = args.get("reviewer_claude_model", "opus")
+reviewer_claude_effort = args.get("reviewer_claude_effort", "medium")
+reviewer_time_limit = max(60, int(args.get("reviewer_time_limit", 1800)))
+story_id = re.sub(r"[^A-Za-z0-9._-]+", "-", str(args.get("story_id", "story"))).strip("-") or "story"
 # Borné des deux côtés : max_passes=0 ne doit pas sauter la revue en journalisant « aucun Important restant ».
 max_passes = max(1, min(int(args.get("max_passes", 2)), 3))
+
+_claude_dispo = shutil.which("claude") is not None
+if reviewer_harnais == "claude":
+    if not _claude_dispo:
+        raise RuntimeError("reviewer_harnais='claude' demandé mais la CLI 'claude' est introuvable sur PATH")
+    harnais_effectif = "claude"
+elif reviewer_harnais == "auto":
+    harnais_effectif = "claude" if _claude_dispo else "antigravity"
+else:
+    harnais_effectif = "antigravity"
+
+
+def _resoudre_lancer_role() -> Path:
+    explicite = args.get("lancer_role_script")
+    if explicite:
+        p = Path(explicite)
+        if p.is_file():
+            return p
+        raise FileNotFoundError(f"lancer_role_script introuvable : {p}")
+    candidats = []
+    if "__file__" in globals():
+        candidats.append(Path(__file__).resolve().parent.parent / "scripts" / "lancer_role.py")
+    candidats.append(Path.home() / ".gemini" / "config" / "plugins" / "agent-cost-kit" / "scripts" / "lancer_role.py")
+    for w in globals().get("WORKSPACES", ()):
+        candidats.append(Path(w) / "scripts" / "lancer_role.py")
+    for c in candidats:
+        if c.is_file():
+            return c
+    raise FileNotFoundError("scripts/lancer_role.py introuvable (plugin Antigravity ou dépôt agent-cost-kit)")
+
+
+def _git_stdout(wt: str, *cmd: str) -> str:
+    r = subprocess.run(["git", "-C", wt, *cmd], capture_output=True, text=True, encoding="utf-8")
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(cmd)} a échoué dans {wt} : {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def _lire_entier(texte: str, cle: str):
+    m = re.search(rf"{cle}\\s*[:=]\\s*(\\d+)", texte, re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
 
 schema_dev = {
     "type": "object",
@@ -733,31 +804,101 @@ else:
         log("second-avis:", avis)
         liste_avis = "\\n".join(f"- {c}" for c in avis.get("constats") or []) or "(aucun constat)"
 
-    phase("3. Revue et corrections (reviewer)")
-    revue = None
-    for passe in range(1, max_passes + 1):
-        revue = await agent(
-            f"Passe {passe}/{max_passes}. Worktree : {worktree}. Branche de base : {base_branch}.\\n"
-            f"Story :\\n{story}\\n\\nConstats du second avis :\\n{liste_avis}",
-            schema=schema_revue,
-            role=f"reviewer passe {passe}",
-            type_name="reviewer",
-            workspace="inherit",
-            model=reviewer_model,
-        )
-        log(f"reviewer passe {passe}:", revue)
-        # Nouvelle passe seulement après correction d'un Important et s'il en reste.
-        if revue["important_corriges"] == 0 or revue["important_restants"] == 0:
-            break
-    restants = revue["important_restants"] if revue else 0
-    if restants:
-        log(
-            f"Chaîne terminée avec {restants} constat(s) Important restant(s) : arbitrage requis, "
-            "ne pas intégrer la branche. SHA final :",
-            revue["sha_final"],
-        )
+    if harnais_effectif == "claude":
+        phase(f"3. Revue et corrections (reviewer Claude {reviewer_claude_model}, chaîne A1)")
+        log(f"reviewer_harnais={reviewer_harnais} -> claude ({reviewer_claude_model}/{reviewer_claude_effort}, chaîne A1)")
+        lancer_role = _resoudre_lancer_role()
+        base_sha = _git_stdout(worktree, "rev-parse", base_branch)
+        sha_final = _git_stdout(worktree, "rev-parse", "HEAD")
+        restants_final = 0
+        with tempfile.TemporaryDirectory(prefix="cost-kit-rev-") as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            for passe in range(1, max_passes + 1):
+                head_avant = _git_stdout(worktree, "rev-parse", "HEAD")
+                consigne_path = tmp_path / f"consigne-p{passe}.md"
+                rapport_path = tmp_path / f"rapport-p{passe}.md"
+                consigne_path.write_text(
+                    f"Passe {passe}/{max_passes}. Worktree : {worktree}. Branche de base : {base_branch} ({base_sha}).\\n"
+                    f"Story :\\n{story}\\n\\nConstats du second avis :\\n{liste_avis}\\n\\n"
+                    f"Écris ton rapport final (4 lignes au plus) dans le fichier : {rapport_path}\\n"
+                    "Termine ce rapport par ces deux lignes exactes :\\n"
+                    "IMPORTANT_CORRIGES: <entier>\\n"
+                    "IMPORTANT_RESTANTS: <entier>\\n",
+                    encoding="utf-8",
+                )
+                cmd = [
+                    sys.executable,
+                    str(lancer_role),
+                    "--harnais", "claude",
+                    "--role", "reviewer",
+                    "--story", story_id,
+                    "--worktree", worktree,
+                    "--base", base_sha,
+                    "--consigne", str(consigne_path),
+                    "--rapport", str(rapport_path),
+                    "--time-limit", str(reviewer_time_limit),
+                    "--modele", reviewer_claude_model,
+                    "--effort", reviewer_claude_effort,
+                ]
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                )
+                stdout_b, stderr_b = await proc.communicate()
+                if proc.returncode != 0:
+                    err_txt = (stderr_b.decode("utf-8", "replace") or stdout_b.decode("utf-8", "replace")).strip()
+                    raise RuntimeError(f"reviewer claude passe {passe} en échec (code {proc.returncode}) : {err_txt[:400]}")
+                rapport_txt = rapport_path.read_text(encoding="utf-8", errors="replace").strip() if rapport_path.is_file() else ""
+                sha_final = _git_stdout(worktree, "rev-parse", "HEAD")
+                modifie = sha_final != head_avant
+                corriges = _lire_entier(rapport_txt, "IMPORTANT_CORRIGES")
+                restants = _lire_entier(rapport_txt, "IMPORTANT_RESTANTS")
+                if corriges is None:
+                    corriges = 1 if modifie else 0
+                restants_final = restants if restants is not None else 0
+                log(
+                    f"reviewer passe {passe} (claude):",
+                    {"important_corriges": corriges, "important_restants": restants_final, "sha_final": sha_final, "resume": rapport_txt},
+                )
+                # En chaîne A1, une passe qui n'a rien commité ou corrigé 0 Important clôt la revue ;
+                # un correctif commité déclenche la passe suivante (jusqu'à max_passes) pour le vérifier.
+                if not modifie or corriges == 0:
+                    break
+        if restants_final:
+            log(
+                f"Chaîne terminée avec {restants_final} constat(s) Important restant(s) : arbitrage requis, "
+                "ne pas intégrer la branche. SHA final :",
+                sha_final,
+            )
+        else:
+            log("Chaîne terminée, aucun Important restant. SHA final :", sha_final)
     else:
-        log("Chaîne terminée, aucun Important restant. SHA final :", revue["sha_final"] if revue else dev["sha"])
+        phase("3. Revue et corrections (reviewer Antigravity, chaîne R-AGY)")
+        if reviewer_harnais == "auto":
+            log("reviewer_harnais=auto -> antigravity (CLI 'claude' absente sur PATH, repli R-AGY)")
+        revue = None
+        for passe in range(1, max_passes + 1):
+            revue = await agent(
+                f"Passe {passe}/{max_passes}. Worktree : {worktree}. Branche de base : {base_branch}.\\n"
+                f"Story :\\n{story}\\n\\nConstats du second avis :\\n{liste_avis}",
+                schema=schema_revue,
+                role=f"reviewer passe {passe}",
+                type_name="reviewer",
+                workspace="inherit",
+                model=reviewer_model,
+            )
+            log(f"reviewer passe {passe}:", revue)
+            # Nouvelle passe seulement après correction d'un Important et s'il en reste.
+            if revue["important_corriges"] == 0 or revue["important_restants"] == 0:
+                break
+        restants = revue["important_restants"] if revue else 0
+        if restants:
+            log(
+                f"Chaîne terminée avec {restants} constat(s) Important restant(s) : arbitrage requis, "
+                "ne pas intégrer la branche. SHA final :",
+                revue["sha_final"],
+            )
+        else:
+            log("Chaîne terminée, aucun Important restant. SHA final :", revue["sha_final"] if revue else dev["sha"])
 '''
 
 
@@ -805,7 +946,7 @@ def fichiers_antigravity() -> dict[str, str]:
     for script in (
         "mesurer_couts.py", "stats_kit.py", "retention.py", "contexte_fixe.py", "comparer_sessions.py", "mesure_opencode.py", "mesure_codex.py", "mesure_copilot.py", "mesure_kilo.py", "avancement_run.py",
         "bilan_tokens.py", "bilan_detail.py", "bilan_i18n.py",
-        "file_prs.py", "menage_run.py",
+        "file_prs.py", "menage_run.py", "lancer_role.py",
     ):
         sortie[f"scripts/{script}"] = (RACINE / "scripts" / script).read_text(encoding="utf-8").replace("\r\n", "\n")
     return sortie

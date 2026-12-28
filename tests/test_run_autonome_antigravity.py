@@ -108,16 +108,31 @@ def test_section_antigravity_du_modele_et_options_de_story_chain():
     assert "## Spécificités Google Antigravity" in modele
     section = modele.split("## Spécificités Google Antigravity", 1)[1].split("\n## ", 1)[0]
     chaine = (PLUGIN / "workflows" / "story_chain.py").read_text(encoding="utf-8")
-    for option in ("dev_model", "avec_second_avis", "second_avis_model", "reviewer_model", "max_passes", "base_branch"):
+    for option in (
+        "dev_model",
+        "avec_second_avis",
+        "second_avis_model",
+        "reviewer_harnais",
+        "reviewer_model",
+        "reviewer_claude_model",
+        "reviewer_claude_effort",
+        "reviewer_time_limit",
+        "story_id",
+        "max_passes",
+        "base_branch",
+    ):
         assert f"`{option}`" in section, option
         assert f'args.get("{option}"' in chaine, option
     # Chaque défaut écrit dans le modèle est celui du code (les défauts exécutés sont testés dans test_antigravity_plugin.py).
-    for option, defaut in re.findall(r"`([a-z_]+)` \([^)]*?défaut `?([A-Za-z0-9_]+)`?", section):
-        assert re.search(rf'args\.get\("{option}", "?{defaut}"?\)', chaine, re.IGNORECASE), (option, defaut)
+    for option, defaut in re.findall(r"`([a-z_]+)` \([^)]*?défaut `([^`]+)`", section):
+        assert re.search(rf'args\.get\("{option}", "?{re.escape(defaut)}"?\)', chaine, re.IGNORECASE), (option, defaut)
     assert "max(1, min(int(args.get(\"max_passes\", 2)), 3))" in chaine
     assert "Anaël fusionne" in section
     assert "n'a ni borne de durée ni borne de coût" in section
     assert "3 revues Carbon ont vidé le quota de 5 h" in section
+    assert (PLUGIN / "scripts" / "lancer_role.py").read_bytes().replace(b"\r\n", b"\n") == (
+        RACINE / "scripts" / "lancer_role.py"
+    ).read_bytes().replace(b"\r\n", b"\n")
 
 
 def test_avancement_run_antigravity_lit_le_meme_fichier_d_etat():

@@ -316,3 +316,15 @@ Protocole et règle figés avant le premier essai : `docs/spec-banc-helium-ajout
 - M12 `usine-6-12` e3 a été coupé par une fermeture de session Windows pendant les oracles. Contrôles rejoués sur le même livré, passe d'Opus non rejouée.
 - Juge DeepSeek (repère les régressions, ne décide pas) : 12 livrés jugés, 1,86 $, plus 0,22 $ pour un appel arrêté au délai et rejoué. Aucun rejet net : deux livrés M11 de `usine-6-12` (e1, e2) sont acceptés avec une réserve de périmètre. Aucun constat medium+ ne vient d'un correctif de M11 ou M12 : ceux qu'il relève (garde-fou AD-19 en mode local, test qui ouvre un vrai serveur, nom de modèle local non contrôlé, bandeau du juge sans rattrapage à la réouverture) portent sur du code qu'aucun de ces correctifs ne touche. Un appel coupé par la mise en veille du PC a été rejoué, son coût n'est pas mesuré.
 - Pièces : `_hors-depot/banc-0.34.0-p5/lecture/`.
+
+## Banc Antigravity (`R-AGY`) et hybrides Claude (`A1`–`A4`), 2026-12-27–28
+
+Protocole et résultats détaillés : `docs/spec-banc-r-agy.md` (PR #159). Question : une chaîne 100 % Antigravity orchestrée par script Python (`R-AGY` : Helium dev + Helium avis + Neon relecteur) tient-elle face à `R0`, et où un modèle Claude l'améliore-t-il (`A1` Opus remplace Neon, `A2` Opus ajouté après Neon, `A3` témoin Neon ajouté, `A4` Sonnet dev + Helium avis + Neon relecteur) ? Coût engagé : 12,90 $ en Étape 1 (plafond 20 $) et 28,29 $ en Étape 2 (plafond 30 $ ; `A4` limité à `usine-6-12`, 2 essais avant arrêt propre au plafond). Niveau `indicatif`.
+
+### Décision
+
+- **`R-AGY` (100 % Antigravity)** : 1,66 $ (`usine-6-12`, 63 % de `R0`) et 2,06 $ (`frugal-9-3`, 54 % de `R0`, en partie grâce à l'orchestration Python sans LLM contre un orchestrateur Opus en `R0`), mais **pas au niveau qualité** (`Q = 9` vs `6` sur `usine-6-12` ; `f04` 3/3, proxy `trust_env` 0/3, chronomètre dans `aria-live` 3/3).
+- **`A2` vs `A3` (lecture en aveugle des 12 diffs)** : **+9** vrais défauts `medium+` corrigés pour Opus (`A2`) contre **+2** pour le témoin Neon (`A3`), 0 régression (écart **+7**, seuil `>= +3`) → le gain provient de Claude Opus, pas d'une passe supplémentaire.
+- **`A1` (Helium dev + Helium avis + Opus remplace Neon) entre comme schéma optimisé pour Antigravity** : `Q = 6` cumulé (`4` sur `u612`, `2` sur `f93`, vs `13` en `R-AGY` et `11` en `R0`), **3/3** dans le code sur `f04`, `/v1`, protection proxy, anti-fuite de clé et `aria-live`, pour **2,42 $** (`u612`, 92 % de `R0`, dont 0,54 $ Gemini / 1,89 $ Claude) et **2,59 $** (`f93`, 68 % de `R0`, dont 0,90 $ Gemini / 1,70 $ Claude). `A1` domine `A2` en coût (-0,18 à -0,78 $/story) et en propreté du code en évitant les passes Neon avant Opus.
+- **`A4` (Sonnet dev + Helium avis + Neon relecteur, 2 essais `u612`)** : 1,81 $ (69 % de `R0`), `f04` évité 2/2 mais Neon laisse passer `/v1` (0/2), `f06` (0/2) et proxy sur `e3` (`Q = 5` sur 2 essais) → le levier Claude est à la relecture (`A1`), pas au dev (`A4`).
+

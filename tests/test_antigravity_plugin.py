@@ -232,7 +232,11 @@ def test_plugin_autonome_installer_local_et_mesurer_couts(tmp_path):
 
 
 def _jouer_story_chain(
-    reponses: dict[str, list[dict]], args_supp: dict | None = None, appels: list[dict] | None = None
+    reponses: dict[str, list[dict]],
+    args_supp: dict | None = None,
+    appels: list[dict] | None = None,
+    *,
+    reviewer_harnais: str = "antigravity",
 ) -> list[str]:
     """Exécute workflows/story_chain.py avec des doublures des primitives run_workflow d'Antigravity."""
     import asyncio
@@ -246,8 +250,11 @@ def _jouer_story_chain(
             appels.append({"type": type_name, "model": model, "prompt": prompt})
         return reponses[type_name].pop(0)
 
+    base_args = {"story": "S", "worktree": "W", "max_passes": 3}
+    if reviewer_harnais is not None:
+        base_args["reviewer_harnais"] = reviewer_harnais
     espace = {
-        "args": {"story": "S", "worktree": "W", "max_passes": 3, **(args_supp or {})},
+        "args": {**base_args, **(args_supp or {})},
         "agent": agent,
         "phase": lambda *a: None,
         "log": lambda *a: journal.append(" ".join(str(x) for x in a)),
@@ -260,64 +267,157 @@ def _jouer_story_chain(
 def test_story_chain_signale_les_important_restants():
     dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
     avis = {"constats": ["c1"]}
-    # Par défaut (avec_second_avis=False) : second-avis n'est pas appelé.
-    journal_sans_avis = _jouer_story_chain({
-        "dev-story": [dev],
-        "reviewer": [
-            {"important_corriges": 1, "important_restants": 1, "sha_final": "s1", "resume": ""},
-            {"important_corriges": 0, "important_restants": 1, "sha_final": "s2", "resume": ""},
-        ],
-    })
+    # Avec avec_second_avis=False : second-avis n'est pas appelé.
+    journal_sans_avis = _jouer_story_chain(
+        {
+            "dev-story": [dev],
+            "reviewer": [
+                {"important_corriges": 1, "important_restants": 1, "sha_final": "s1", "resume": ""},
+                {"important_corriges": 0, "important_restants": 1, "sha_final": "s2", "resume": ""},
+            ],
+        },
+        {"avec_second_avis": False},
+    )
     assert not any(j.startswith("second-avis:") for j in journal_sans_avis)
     assert "1 constat(s) Important restant(s)" in journal_sans_avis[-1] and journal_sans_avis[-1].endswith("s2")
 
-    # Avec avec_second_avis=True : second-avis tourne bien avant reviewer.
+    # Par défaut (avec_second_avis=True) : second-avis tourne bien avant reviewer.
     journal_ok = _jouer_story_chain(
         {
             "dev-story": [dev],
             "second-avis": [avis],
             "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
         },
-        {"avec_second_avis": True},
     )
     assert any(j.startswith("second-avis:") for j in journal_ok)
     assert "aucun Important restant" in journal_ok[-1]
 
 
-def test_story_chain_valeurs_par_defaut():
-    """Défauts : dev-story sur flash (aucune mesure sous Google), second-avis non lancé, reviewer en inherit."""
+def test_story_chain_valeurs_par_defaut_en_repli_antigravity(monkeypatch):
+    """Défauts sans CLI claude : dev-story et second-avis sur Gemini Helium (Medium), reviewer replié sur Antigravity inherit."""
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
     dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
     appels: list[dict] = []
-    _jouer_story_chain(
-        {
-            "dev-story": [dev],
-            "reviewer": [{"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": ""}],
-        },
-        appels=appels,
-    )
-    assert [(a["type"], a["model"]) for a in appels] == [("dev-story", "flash"), ("reviewer", "inherit")]
-    assert "Constats du second avis :\n(non exécuté : avec_second_avis=false)" in appels[1]["prompt"]
-
-
-def test_story_chain_transmet_la_liste_du_second_avis_au_reviewer():
-    dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
-    appels: list[dict] = []
-    _jouer_story_chain(
+    journal = _jouer_story_chain(
         {
             "dev-story": [dev],
             "second-avis": [{"constats": ["c1", "c2"]}],
             "reviewer": [{"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": ""}],
         },
-        {"avec_second_avis": True},
-        appels,
+        appels=appels,
+        reviewer_harnais=None,  # teste la valeur par défaut réelle ("auto")
     )
     assert [(a["type"], a["model"]) for a in appels] == [
-        ("dev-story", "flash"),
-        ("second-avis", "flash"),
+        ("dev-story", "Gemini Helium (Medium)"),
+        ("second-avis", "Gemini Helium (Medium)"),
         ("reviewer", "inherit"),
     ]
     assert "Constats du second avis :\n- c1\n- c2" in appels[2]["prompt"]
-    assert "non exécuté" not in appels[2]["prompt"]
+    assert any("repli R-AGY" in ligne for ligne in journal)
+
+
+def test_story_chain_sans_second_avis_transmet_mention_explicite():
+    dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
+    appels: list[dict] = []
+    _jouer_story_chain(
+        {
+            "dev-story": [dev],
+            "reviewer": [{"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+        },
+        {"avec_second_avis": False},
+        appels,
+    )
+    assert [(a["type"], a["model"]) for a in appels] == [
+        ("dev-story", "Gemini Helium (Medium)"),
+        ("reviewer", "inherit"),
+    ]
+    assert "Constats du second avis :\n(non exécuté : avec_second_avis=false)" in appels[1]["prompt"]
+
+
+def test_story_chain_mode_a1_claude_passe_et_verification(tmp_path, monkeypatch):
+    """Mode A1 (reviewer_harnais='auto' avec claude sur PATH) : lance lancer_role.py sur un vrai dépôt Git,
+    enchaîne passe 2 après un correctif commité, puis s'arrête proprement quand passe 2 ne commite rien."""
+    import shutil
+
+    depot = tmp_path / "wt"
+    depot.mkdir()
+    git = ["git", "-C", str(depot)]
+    subprocess.run([*git, "init", "-q", "-b", "master"], check=True)
+    subprocess.run([*git, "config", "user.name", "t"], check=True)
+    subprocess.run([*git, "config", "user.email", "t@example.invalid"], check=True)
+    (depot / "app.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run([*git, "add", "app.py"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "init"], check=True)
+    subprocess.run([*git, "checkout", "-q", "-b", "feat/s1"], check=True)
+    (depot / "app.py").write_text("x = 2\n", encoding="utf-8")
+    subprocess.run([*git, "add", "app.py"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "feat: dev"], check=True)
+    sha_dev = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+    trace = tmp_path / "trace.jsonl"
+    faux_lr = tmp_path / "faux_lancer_role.py"
+    faux_lr.write_text(
+        "import json, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "wt = args[args.index('--worktree') + 1]\n"
+        "rap = Path(args[args.index('--rapport') + 1])\n"
+        "cons = Path(args[args.index('--consigne') + 1]).read_text(encoding='utf-8')\n"
+        f"trace = Path({str(trace)!r})\n"
+        "n = len(trace.read_text(encoding='utf-8').splitlines()) + 1 if trace.is_file() else 1\n"
+        "with trace.open('a', encoding='utf-8') as f:\n"
+        "    f.write(json.dumps({'passe': n, 'argv': args, 'consigne': cons}) + '\\n')\n"
+        "if n == 1:\n"
+        "    (Path(wt) / 'app.py').write_text('x = 3\\n', encoding='utf-8')\n"
+        "    subprocess.run(['git', '-C', wt, 'add', 'app.py'], check=True)\n"
+        "    subprocess.run(['git', '-C', wt, 'commit', '-q', '-m', 'fix: passe 1'], check=True)\n"
+        "    rap.write_text('Passe 1 : 1 Important corrigé\\nIMPORTANT_CORRIGES: 1\\nIMPORTANT_RESTANTS: 0\\n', encoding='utf-8')\n"
+        "else:\n"
+        "    rap.write_text('Passe 2 : RAS\\nIMPORTANT_CORRIGES: 0\\nIMPORTANT_RESTANTS: 0\\n', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(shutil, "which", lambda cmd: "/fake/claude" if cmd == "claude" else None)
+    dev = {"statut": "ok", "sha": sha_dev, "tests": "ok", "fichiers": ["app.py"]}
+    appels: list[dict] = []
+    journal = _jouer_story_chain(
+        {"dev-story": [dev], "second-avis": [{"constats": ["f04 présent"]}]},
+        {
+            "worktree": str(depot),
+            "base_branch": "master",
+            "story_id": "s-1",
+            "max_passes": 3,
+            "lancer_role_script": str(faux_lr),
+        },
+        appels=appels,
+        reviewer_harnais=None,  # teste le défaut "auto" -> claude
+    )
+    assert [(a["type"], a["model"]) for a in appels] == [
+        ("dev-story", "Gemini Helium (Medium)"),
+        ("second-avis", "Gemini Helium (Medium)"),
+    ]
+    traces = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    assert len(traces) == 2
+    assert "--harnais" in traces[0]["argv"] and "claude" in traces[0]["argv"]
+    assert "opus" in traces[0]["argv"] and "medium" in traces[0]["argv"]
+    assert "- f04 présent" in traces[0]["consigne"]
+    sha_final = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert sha_final != sha_dev
+    assert "aucun Important restant" in journal[-1] and journal[-1].endswith(sha_final)
+
+
+def test_story_chain_refuse_claude_absent_et_options_invalides(monkeypatch):
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
+    with pytest.raises(RuntimeError, match="CLI 'claude' est introuvable"):
+        _jouer_story_chain({}, reviewer_harnais="claude")
+    with pytest.raises(ValueError, match="reviewer_harnais invalide"):
+        _jouer_story_chain({}, reviewer_harnais="vibe")
+    with pytest.raises(ValueError, match="reviewer_model='pro' est interdit"):
+        _jouer_story_chain({}, {"reviewer_model": "pro"})
 
 
 @pytest.mark.parametrize("valeur", ["false", "true", "", 1, None])
@@ -335,6 +435,7 @@ def test_story_chain_max_passes_zero_lance_quand_meme_une_passe():
     journal = _jouer_story_chain(
         {
             "dev-story": [dev],
+            "second-avis": [{"constats": []}],
             "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
         },
         {"max_passes": 0},
@@ -357,19 +458,19 @@ def test_cout_live_echoue_ouvert_sur_compteur_non_entier(tmp_path):
     assert json.loads(r.stdout) == {}
 
 
-def test_exception_second_avis_dite_partout_ou_la_chaine_est_decrite():
-    """Toute description de la chaîne sous Antigravity dit l'exception provisoire du second avis."""
-    exception = "optionnel sous Antigravity, désactivé par défaut, provisoire"
+def test_chaine_a1_et_second_avis_reactives_partout_sous_antigravity():
+    """Toute description de la chaîne sous Antigravity reflète Helium Medium, second-avis réactivé et le mode A1."""
     for rel in (
         "skills/orienter/SKILL.md",
         "skills/story-workflow/SKILL.md",
         "rules/AGENTS.md",
         "agents/dev-story.md",
+        "agents/second-avis.md",
         "workflows/story_chain.py",
     ):
         texte = (CIBLE / rel).read_text(encoding="utf-8")
-        assert exception in texte, f"exception du second avis absente de {rel}"
-        assert not re.search(r"second-avis`?(?: \(`?\w+`?\))? ?(?:->|→) ?`?reviewer", texte), rel
-    assert "Sous Claude Code, la règle « ne jamais sauter le second avis » ne change pas." in (
-        CIBLE / "rules" / "AGENTS.md"
-    ).read_text(encoding="utf-8")
+        assert "désactivé par défaut" not in texte, f"ancienne exception encore présente dans {rel}"
+        assert "Helium" in texte, f"Helium Medium absent de {rel}"
+    assert (CIBLE / "scripts" / "lancer_role.py").is_file()
+    regles = (CIBLE / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+    assert "A1" in regles and "R-AGY" in regles and "lancer_role.py --harnais claude" in regles

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. Lancer avec Model='inherit' sur Neon Medium par défaut provisoire (6/6 sur 2 fiches de frugal-9-3, 0/9 sur usine-6-11 ; Carbon Medium pour les stories à risque ; jamais 'pro', qui bascule sur Hydrogen xhigh).
+description: Relit un commit ou un diff de story, corrige les constats Important réels et consigne la revue. En chaîne optimale (A1), lancé sous Claude Opus via story_chain.py (lancer_role.py --harnais claude) ; en natif 100 % Antigravity (R-AGY), Model='inherit' sur Neon Medium (stories simples) ou Carbon Medium / Claude Opus 5.5 (stories à risque, quota tiers serré) ; jamais 'pro', qui bascule sur Hydrogen xhigh.
 subagent: true
 mainAgent: false
 tools:
