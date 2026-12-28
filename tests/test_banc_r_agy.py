@@ -725,6 +725,6 @@ def test_outils_agy_complets_restaure_commande_tronquee(tmp_path, monkeypatch):
         "tool_calls": [{"name": "run_command", "args": {"CommandLine": complete_ko}}],
     }) + "\n", encoding="utf-8")
     outils_ko = br.outils_agy_complets(flux, conv)
-    assert any("racine/clones/ragy-autre" in a for a in p3.acces_interdits(outils_ko, zones, [clone], clone))
+    assert any("racine/clones/ragy-autre" in a.lower() for a in p3.acces_interdits(outils_ko, zones, [clone], clone))
 
 
