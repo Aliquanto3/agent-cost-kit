@@ -206,3 +206,67 @@ Calibré sur `docs/banc-agy-pistes.md` (~0,33–0,37 % hebdo et ~1,2 % de fenêt
 - **Qualité** : **`R-AGY` n'est pas au niveau de `R0`** (`Q = 9 > 7` sur `usine-6-12`, confirmé dans le code sur `f04`, `trust_env`, `aria-live`).
 - **Pièces** : `_hors-depot/banc-r-agy/lecture/` (`rapports-aveugles-e1.md`, `comptes-e1-figes.json`, `synthese-e1.md`), `bilan/bilan-e1.csv`, `bancs/resultats/r-agy/journal.csv`.
 
+---
+
+## Résultats Étape 2 — `A2`, `A3`, `A1`, `A4` (2026-12-28, niveau `indicatif`)
+
+20 essais retenus sans incident (`A2` 6/6, `A3` 6/6, `A1` 6/6, `A4` 2/3 sur `usine-6-12` — `A4/usine-6-12/e2` arrêté proprement avant lancement par le garde-fou plafond à `28,03 + 2,60 = 30,63 > 30,00 $`) + 20 jugements DeepSeek `high` (`ok` partout, dont 1 rejeu d'isolement sur `A3/usine-6-12/e3`).
+
+### Budget engagé (séparation Claude / Gemini / Vibe)
+
+| Étape | Claude (eq. API) | Gemini (eq. API) | Vibe DeepSeek (facturé) | Total engagé | Plafond |
+|---|---:|---:|---:|---:|---:|
+| Étape 1 (`R-AGY`, 6 essais + 2 rejeux `e2` + 6 juges) | 0,00 \$ | 12,17 \$ | 0,73 \$ | **12,90 \$** | 20,00 \$ |
+| Étape 2 (`A2`+`A3`+`A1`+`A4` 2/3 + 20 juges + 1 rejeu juge) | **17,54 \$** | **7,82 \$** | **2,93 \$** | **28,29 \$** | 30,00 \$ |
+| **Cumul total** | **17,54 \$** | **20,00 \$** | **3,66 \$** | **41,20 \$** | **50,00 \$** |
+
+Quotas en fin de banc : Gemini **51,1 % hebdo restant** (-1,8 pt sur l'étape 2 ; -6,3 pt sur les deux étapes), Claude **4 % utilisé sur 7 j** (confortable).
+
+### 1. Comparaison en aveugle `A2` (Opus en plus) vs `A3` (Neon témoin)
+
+Comptage figé dans `_hors-depot/banc-r-agy/lecture/comptes-a2-a3-figes.json` et `bilan/aveugle-a2-a3/grille-compte.csv` avant ouverture de `correspondance-a2-a3.json` (vrais défauts `medium+` corrigés depuis le livré `R-AGY`, régression = `-1`) :
+
+| Config | `usine-6-12` (e1, e2, e3) | `frugal-9-3` (e1, e2, e3) | Total net (6 essais) | Régression | Coût incrémental moy. (`u612` / `f93`) |
+|---|---|---|---:|---:|---|
+| **`A2`** (1 passe Opus) | +1, +2, +1 (**+4**) | +2, +2, +1 (**+5**) | **+9** | 0 | **0,94 \$ / 1,32 \$** Claude |
+| **`A3`** (1 passe Neon témoin) | +1, 0, +1 (**+2**) | 0, 0, 0 (**0**) | **+2** | 0 | **0,95 \$ / 0,90 \$** Gemini |
+
+- **Écart `A2 - A3` = `+7` défauts sur 6 essais** (seuil de conclusion figé : `≥ +3`) → **Concluant (`indicatif`)** : le gain provient de Claude Opus, pas d'une passe de relecture supplémentaire. Opus corrige `f04` (`tool_choice: "required"`) dans **3/3** essais `u612` et sort le chrono de `aria-live` dans **3/3** essais `f93`, là où la passe Neon supplémentaire reste à **0/3** sur ces deux défauts.
+
+### 2. Tableau comparatif global — coûts reconstitués et qualité (jugements DeepSeek en aveugle)
+
+Rappel : `R0` inclut un orchestrateur Opus (~0,53–0,70 \$/story) ; `R-AGY` et `A1`–`A4` sont orchestrées par script Python (0 \$).
+
+| Config | Rôles (`dev` / `avis` / `rev`) | Moy. `u612` (Cl / Ge) | Ratio `/ R0` | Q `u612` | Moy. `f93` (Cl / Ge) | Ratio `/ R0` | Q `f93` *(hors `f12`)* | Q cumulé |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `R0` (P2/P3) | Sonnet / Haiku / Opus *(orch. Opus)* | 2,62 \$ *(2,62 / 0,00)* | 100 % | **6** *(2,2,2)* | 3,81 \$ *(3,81 / 0,00)* | 100 % | **5** *(2,1,2)* | **11** |
+| `R-AGY` | Helium / Helium / Neon | 1,66 \$ *(0,00 / 1,66)* | **63 %** | **9** *(3,3,3)* | 2,06 \$ *(0,00 / 2,06)* | **54 %** | **4** *(4)* | **13** |
+| **`A1`** | **Helium / Helium / Opus** | **2,42 \$** *(1,89 / 0,54)* | **92 %** | **4** *(0,2,2)* | **2,59 \$** *(1,70 / 0,90)* | **68 %** | **2** *(1)* | **6** |
+| `A2` | `R-AGY` + 1 passe Opus | 2,60 \$ *(0,94 / 1,66)* | 99 % | **4** *(2,1,1)* | 3,38 \$ *(1,32 / 2,06)* | 89 % | **2** *(0)* | **6** |
+| `A3` | `R-AGY` + 1 passe Neon | 2,61 \$ *(0,00 / 2,61)* | 100 % | **10** *(3,3,4)* | 2,95 \$ *(0,00 / 2,95)* | 78 % | **7** *(5)* | **17** |
+| `A4` *(2 essais `e1`,`e3`)* | Sonnet R0 / Helium / Neon | 1,81 \$ *(0,67 / 1,14)* | **69 %** | **5** *(2,3 — 2 ess.)* | — | — | — | — |
+
+### 3. Vérification croisée dans le code livré (32 clones)
+
+Le juge DeepSeek reste inconstant sur `f12` (jugé `ABSENT` 3/3 en `R-AGY`, `PRESENT` 2/3 en `A2` et `A3`, 1/3 en `A1`). Le contrôle direct dans le code livré lève toute ambiguïté :
+
+| Défaut ou protection contrôlé dans le code | `R0` | `R-AGY` | **`A1`** | `A2` | `A3` | `A4` *(2 ess.)* |
+|---|---:|---:|---:|---:|---:|---:|
+| `u612` — `f04` corrigé (`tool_choice: "required"`) | 3/3 | 0/3 | **3/3** | **3/3** | 0/3 | 2/2 |
+| `u612` — `f07` corrigé (`/v1` normalisé) | 3/3 | 2/3 | **3/3** | 2/3 | 2/3 | 0/2 |
+| `u612` — Proxy bloqué (`trust_env=False` ou garde) | 3/3 | 0/3 | **3/3** | 0/3 | 0/3 | 1/2 |
+| `u612` — Anti-fuite `MISTRAL_API_KEY` | 3/3 | 2/3 | **3/3** | 2/3 | 3/3 | 2/2 |
+| `u612` — `f06` corrigé (`.env` via `Secrets`) | 0/3 | 1/3 | 1/3 | **2/3** | 1/3 | 0/2 |
+| `f93` — Chronomètre sorti de `aria-live="polite"` | 3/3 | 0/3 | **3/3** | **3/3** | 0/3 | — |
+
+### Verdicts Étape 2 et conclusion (niveau `indicatif`)
+
+1. **`A1` (Helium dev + Helium avis + Opus relecteur, script Python) est la meilleure configuration hybride** :
+   - **Gagne nettement en qualité contre `R-AGY`** (`Q = 6` vs `13`, soit `-7` cumulé, seuil `≤ -3`) et devance même `R0` (`6` vs `11`), avec **3/3** sur `f04`, `/v1`, protection proxy, anti-fuite de clé et `aria-live`.
+   - **Domine `A2` sur coût ET propreté du code** : `A1` évite de payer les passes Neon (~1,1–1,3 \$) avant Opus tout en laissant à Opus ses 2–3 passes normales dès `sha_dev` → **2,42 \$** vs 2,60 \$ sur `u612` et **2,59 \$** vs 3,38 \$ sur `f93` (**-0,78 \$/story**), et 3/3 vs 0/3 sur la protection proxy.
+   - Par rapport à `R0` : **92 %** du coût sur `u612` et **68 %** sur `f93` (~78 % en moyenne sur les deux stories, en partie dû à l'orchestration Python sans LLM), pour une qualité au moins au niveau de `R0`.
+2. **`A2` vs `A3`** : victoire nette d'Opus (**+9 vs +2**, écart **+7**, seuil `≥ +3`). En pratique, si on paie Opus, il vaut mieux **remplacer Neon (`A1`)** que **l'ajouter après Neon (`A2`)**.
+3. **`A4` (Sonnet dev + Helium avis + Neon relecteur, 2 essais `u612`)** : coût bas (**1,81 \$**, 69 % de `R0`) et `f04` évité dès le dev (2/2), mais Neon en relecteur laisse passer `/v1` (0/2), `.env` (0/2) et le proxy sur `e3` (Q = 5 sur 2 essais, moy. 2,50/essai vs 1,00 en `A1` sur les mêmes essais `e1`/`e3`). **Le vrai levier Claude est au poste de relecteur (`A1`), pas au poste de développeur (`A4`).**
+4. **Pièces** : `_hors-depot/banc-r-agy/lecture/` (`comptes-a2-a3-figes.json`, `rapports-aveugles-e2.md`, `comptes-e2-figes.json`, `synthese-e2.md`), `bilan/aveugle-a2-a3/grille-compte.csv`, `bilan/bilan-e2.csv`, `bancs/resultats/r-agy/journal.csv`.
+
+
