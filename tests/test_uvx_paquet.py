@@ -22,6 +22,7 @@ from test_mesurer_agent import DEPOT, transcriptions  # noqa: E402
 from test_mesurer_codex import session as session_codex  # noqa: E402
 
 RACINE = Path(__file__).resolve().parent.parent
+pytestmark = pytest.mark.xdist_group("roue")  # fixture de module coûteuse : un seul processus
 UV = shutil.which("uv")
 sans_uv = pytest.mark.skipif(UV is None, reason="uv absent")
 
