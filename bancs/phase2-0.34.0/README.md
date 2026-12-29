@@ -17,6 +17,7 @@ Ce qui est joué (issue de la phase 1, `docs/banc-multi-harnais.md` sur la branc
 | `banc_p2.py` | pilote (stdlib) : `verifier-poste`, `plan`, `prep`, `run`, `statut`, `antigravity`, `contre-revues`, `bilan` |
 | `contre_revue_agy.py` | contre-revues par `agy` (commande `contre-revues`) |
 | `banc_p3.py`, `plans/P3.json` | phase 3 : chaînes M7 (Neon développeur), essais M8 (Neon relit, Opus corrige), juge DeepSeek (voir « Phase 3 ») |
+| `banc_p6.py`, `plans/P6.json` | phase 6 : R0-S, la chaîne Claude enchaînée par script (voir « Phase 6 ») |
 | `banc_p5.py`, `plans/P5.json` | phase 5 : M11 (Helium relit le livré de R0) et M12 (passe d'Opus seule), voir « Phase 5 » |
 | `banc_p4.py`, `plans/P4.json` | phase 4 : M10 (Helium développeur) et M9 (Helium second avis sur le code du dev de R0, voir « Phase 4 ») |
 | `plans/P2.json` | plan figé : 12 chaînes dans l'ordre tiré, 6 livrés R1, ordre des 18 contre-revues. `banc_p2.py plan` le régénère à l'identique (`tests/test_banc_p2.py` le vérifie) |
@@ -170,3 +171,17 @@ uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34
 ```
 
 `lecture` écrit `lecture/correctifs-aveugles.md` et `lecture/correspondance.json` (à n'ouvrir qu'après les comptes) ; elle refuse s'il manque un essai, et ne réécrit une correspondance qu'avec `--rejouer`.
+
+## Phase 6 (R0-S)
+
+Protocole : `docs/spec-banc-r0s.md`. Racine `BANC_P6_RACINE` (défaut `../_hors-depot/banc-0.34.0-p6`) ; les autres ne sont que lues. Plafond : 20 $, juge compris. `m8`, `m9` et `relus` sont refusés. Aucun essai payant sans le feu vert d'Anaël.
+
+```
+uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34.0/plans/P6.json
+... run bancs/phase2-0.34.0/plans/P6.json --only P6/R0-S/usine-6-12/e1    # un essai seul, à contrôler
+... run bancs/phase2-0.34.0/plans/P6.json                                 # les cinq autres, un à la fois
+... contre-revues bancs/phase2-0.34.0/plans/P6.json                       # puis statut, bilan
+... lecture bancs/phase2-0.34.0/plans/P6.json                             # les 12 livrés sous noms neutres
+```
+
+Un dossier de sortie par appel (`out/<essai>/dev`, `avis`, `opus-1` à `opus-3`). `lecture` écrit `lecture/livres-aveugles.md` et `lecture/correspondance.json` (à n'ouvrir qu'après les comptes).

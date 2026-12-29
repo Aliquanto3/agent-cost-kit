@@ -79,8 +79,11 @@ def transcription(dossier: Path, nom: str, role: str, modele: str, entree: int) 
             "usage": {"input_tokens": entree, "output_tokens": 0}}}) + "\n", encoding="utf-8")
 
 
+SID_R0 = "11111111-0000-4000-8000-000000000001"
+
+
 @pytest.fixture
-def b4(b3, monkeypatch):  # noqa: F811
+def b4(b3, monkeypatch, gabarit):  # noqa: F811
     """R0 de `usine-6-12` e1 : commit du dev, commit de revue (à ne jamais voir), banc-shas.txt, transcriptions."""
     plan = p4.generer_plan()
     plan["stories"], plan["reference"] = b3["plan"]["stories"], b3["plan"]["reference"]
@@ -88,23 +91,28 @@ def b4(b3, monkeypatch):  # noqa: F811
     chemin.write_text(json.dumps(plan), encoding="utf-8")
     monkeypatch.setenv("BANC_P4_RACINE", str(b3["tmp"] / "rac4"))
     r0 = b3["p2"] / "clones" / R0.replace("/", "-")
+    sous = b3["tmp"] / "claude-config" / "projects" / "r0" / SID_R0 / "subagents"
+    # les commits sont datés : sans recopie, leurs SHA changeraient et `prep` serait rejoué à chaque test
+    dev, tete = gabarit("b4", lambda: pose_r0(r0, b3["p2"] / "out" / R0.replace("/", "__"), sous))
+    return {**b3, "plan": plan, "plan_path": chemin, "rac": b3["tmp"] / "rac4", "r0": r0, "dev": dev, "tete": tete,
+            "sous": sous}
+
+
+def pose_r0(r0: Path, out: Path, sous: Path) -> tuple[str, str]:
+    """Partie sur disque de `b4`. Rend le commit du dev et la tête."""
     dev = git(["rev-parse", "HEAD"], r0)
     (r0 / "suite_r0.py").write_text("SECRET_SUITE = 1\n", encoding="utf-8")
     git(["add", "."], r0)
     git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
          "-m", "fix: SECRET-REVUE-R0"], r0)
     tete = git(["rev-parse", "HEAD"], r0)
-    out = b3["p2"] / "out" / R0.replace("/", "__")
     (out / "banc-shas.txt").write_text(f"{dev}\n{tete}\n", encoding="utf-8")
     bp.ecrit_json(out / "resultat.json", {**bp.lit_json(out / "resultat.json"), "head_apres": tete})
-    sid = "11111111-0000-4000-8000-000000000001"
-    bp.ecrit_json(out / "orchestrateur" / "appel.json", {"sessions": [{"id": sid}, {"id": "memory"}]})
-    sous = b3["tmp"] / "claude-config" / "projects" / "r0" / sid / "subagents"
+    bp.ecrit_json(out / "orchestrateur" / "appel.json", {"sessions": [{"id": SID_R0}, {"id": "memory"}]})
     transcription(sous, "a", "second-avis", "claude-haiku-5-5", 100000)
     transcription(sous, "b", "reviewer", "claude-opus-5-6", 100000)
     transcription(sous, "c", "dev-story", "claude-sonnet-5-6", 900000)  # hors de la part rejouée
-    return {**b3, "plan": plan, "plan_path": chemin, "rac": b3["tmp"] / "rac4", "r0": r0, "dev": dev, "tete": tete,
-            "sous": sous}
+    return dev, tete
 
 
 @pytest.fixture

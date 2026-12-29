@@ -362,3 +362,13 @@ def test_agy_hors_du_path_repli_localappdata_puis_code_3(agy, monkeypatch):
     assert lr.exe_agy() == str(local / "agy" / "bin" / "agy.exe")
     monkeypatch.delenv("LOCALAPPDATA")
     assert lr.exe_agy() is None
+
+
+def test_corps_agent_agy_fonctionne_depuis_plugin_installe(tmp_path, monkeypatch):
+    """Quand lancer_role.py est embarqué dans plugins/antigravity/scripts/, KIT pointe sur le plugin
+    (agents/<role>.md sans préfixe plugins/antigravity/) : corps_agent_agy doit le trouver."""
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "reviewer.md").write_text("---\nname: reviewer\n---\n\nConsigne test.\n", encoding="utf-8")
+    monkeypatch.setattr(lr, "KIT", tmp_path)
+    assert lr.corps_agent_agy("reviewer") == "Consigne test."

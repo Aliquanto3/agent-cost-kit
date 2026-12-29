@@ -494,8 +494,12 @@ def reglages_agy(role: str, worktree: Path, interdits: list[str]) -> dict:
 
 
 def corps_agent_agy(role: str) -> str:
-    """Texte de plugins/antigravity/agents/<role>.md, sans son en-tête."""
+    """Texte de plugins/antigravity/agents/<role>.md (ou agents/<role>.md dans le plugin installé), sans son en-tête."""
     chemin = KIT / "plugins" / "antigravity" / "agents" / f"{role}.md"
+    if not chemin.is_file():
+        alt = KIT / "agents" / f"{role}.md"
+        if alt.is_file():
+            chemin = alt
     try:
         lignes = chemin.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError) as e:

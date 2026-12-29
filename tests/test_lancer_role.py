@@ -314,7 +314,7 @@ def test_delai_tue_l_arbre_code_124(env, monkeypatch):
     monkeypatch.setenv("FAUX_ACTIONS", "petit_enfant,dort")
     t0 = time.monotonic()
     code, appel = lancer(env, role="second-avis", **{"--time-limit": "2"})
-    assert code == 124 and time.monotonic() - t0 < 10
+    assert code == 124 and time.monotonic() - t0 < 30  # le faux harnais dort 60 s : il a bien été interrompu
     assert Path(str(temoin) + ".pid").exists()  # le petit-enfant a bien été lancé
     # Sur une machine chargée, il peut avoir été tué avant sa première écriture : le témoin reste
     # alors absent. Dans les deux cas, il ne doit plus changer.

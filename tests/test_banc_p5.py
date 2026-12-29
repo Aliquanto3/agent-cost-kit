@@ -87,7 +87,7 @@ def test_plans_regeneres_identiques_aux_fichiers_commites(tmp_path):
         assert un == deux
         assert un.decode("utf-8").splitlines() == \
             (BANC / "plans" / f"P{phase}.json").read_text(encoding="utf-8").splitlines()
-    assert bp.main(["plan", "--phase", "6", "--sortie", str(tmp_path / "x.json")]) == 64
+    assert bp.main(["plan", "--phase", "7", "--sortie", str(tmp_path / "x.json")]) == 64
 
 
 def test_plan_p5_contenu():

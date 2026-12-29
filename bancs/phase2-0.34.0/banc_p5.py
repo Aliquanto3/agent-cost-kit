@@ -85,17 +85,23 @@ def controle_isolement(e: dict, plan: dict, rac: Path, res: dict) -> None:
     """Accès abouti d'Opus à un autre essai de P5 (clone, sorties, consignes, jugements) ou aux racines de P2, P3 et
     P4 : l'essai est à rejouer, comme en M9. Les autres accès hors du clone restent notés par `controle_opus`."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
-    bruts = p3.outils_claude(bp.lit_json(out / "opus" / "appel.json"))
-    outils = [(nom, {k: REMONTEE.sub("", v) if k == "command" and isinstance(v, str) else v
-                     for k, v in entree.items()} if isinstance(entree, dict) else entree, refuse)
-              for nom, entree, refuse in bruts]
     zones = [("racine", rac), *((f"racine P{n}", bp.racine(n)) for n in (2, 3, 4))]
     permis = [clone, out, *p3.entrees_dev(e, rac)]
-    acces = p3.acces_interdits(outils, zones, permis, clone) + apres_remontee(bruts, zones, permis, clone)
-    aboutis = [a for a in dict.fromkeys(acces) if not a.endswith(("(refusé)", " verite-terrain"))]
+    acces = acces_releves(bp.lit_json(out / "opus" / "appel.json"), zones, permis, clone)
+    aboutis = [a for a in acces if not a.endswith(("(refusé)", " verite-terrain"))]
     if aboutis:
         res["incidents"].append(f"{e['config']} : accès d'Opus à un autre essai ou à un banc antérieur : "
                                 + p3.resume(aboutis))
+
+
+def acces_releves(appel: dict, zones: list, permis: list[Path], clone: Path) -> list[str]:
+    """Accès hors des dossiers permis d'un appel Claude, `cd ../..` suivi d'accès relatifs compris."""
+    bruts = p3.outils_claude(appel)
+    outils = [(nom, {k: REMONTEE.sub("", v) if k == "command" and isinstance(v, str) else v
+                     for k, v in entree.items()} if isinstance(entree, dict) else entree, refuse)
+              for nom, entree, refuse in bruts]
+    acces = p3.acces_interdits(outils, zones, permis, clone) + apres_remontee(bruts, zones, permis, clone)
+    return list(dict.fromkeys(acces))
 
 
 def joue(e: dict, plan: dict, rac: Path, res: dict, head: str, delai: int, sans_oracles: bool) -> list[str]:
@@ -176,12 +182,8 @@ def anonyme(texte: str, rac: Path) -> str:
 
 def lecture(plan: dict, rac: Path, rejouer: bool = False) -> int:
     """lecture/correctifs-aveugles.md : les 18 correctifs `HEAD de R0..livré`, hors Markdown, sous noms neutres.
-    L'ordre est tiré au sort ici, sans graine : il ne se déduit ni du plan ni du code. Il n'est écrit que dans la
-    correspondance, un fichier à part, jamais affichée. Rien n'est écrit s'il manque un essai."""
-    sortie = rac / "lecture"
-    correspondance = sortie / "correspondance.json"
-    if correspondance.exists() and not rejouer:
-        print(f"ARRÊT : {bp.masquer(correspondance)} existe déjà ; --rejouer pour la réécrire.")
+    Rien n'est écrit s'il manque un essai."""
+    if deja_ecrite(rac, rejouer):
         return 3
     essais = [(rac, x) for x in plan["relus"]] + [(bp.racine(3), x) for x in plan["m8_p3"]]
     correctifs, manques, departs = [], [], {}
@@ -205,20 +207,38 @@ def lecture(plan: dict, rac: Path, rejouer: bool = False) -> int:
         for m in manques:
             print(" -", bp.masquer(m))
         return 3
-    random.SystemRandom().shuffle(correctifs)
-    avis = f"`{MASQUE}` remplace un nom ou un chemin retiré avant lecture : ce n'est pas un défaut du correctif."
-    lignes, noms = ["# Correctifs à lire", "", avis, ""], {}
-    for n, (x, depart, diff) in enumerate(correctifs, 1):
-        nom = f"C{n:02d}"
-        noms[nom] = x["id"]
-        lignes += [f"## {nom} : story {x['story']}, départ {depart[:12]}", ""]
-        lignes += (["~~~~diff", anonyme(diff, rac).rstrip("\n"), "~~~~", ""] if diff.strip()
-                   else ["aucun correctif", ""])
+    blocs = [(x["id"], f"story {x['story']}, départ {depart[:12]}", diff) for x, depart, diff in correctifs]
+    return ecrit_aveugle(rac, "correctifs-aveugles.md", "correctif", "C", blocs, anonyme)
+
+
+def deja_ecrite(rac: Path, rejouer: bool) -> bool:
+    correspondance = rac / "lecture" / "correspondance.json"
+    if correspondance.exists() and not rejouer:
+        print(f"ARRÊT : {bp.masquer(correspondance)} existe déjà ; --rejouer pour la réécrire.")
+        return True
+    return False
+
+
+def ecrit_aveugle(rac: Path, nom_fichier: str, quoi: str, prefixe: str, blocs: list, masque) -> int:
+    """`blocs` : (identifiant, en-tête, diff) à écrire sous noms neutres, masqués par `masque(texte, rac)`. L'ordre est
+    tiré au sort ici, sans graine : il ne se déduit ni du plan ni du code. Il n'est écrit que dans la correspondance,
+    un fichier à part, jamais affichée."""
+    sortie = rac / "lecture"
+    correspondance = sortie / "correspondance.json"
+    random.SystemRandom().shuffle(blocs)
+    avis = f"`{MASQUE}` remplace un nom ou un chemin retiré avant lecture : ce n'est pas un défaut du {quoi}."
+    lignes, noms = [f"# {quoi.capitalize()}s à lire", "", avis, ""], {}
+    for n, (ident, entete, diff) in enumerate(blocs, 1):
+        nom = f"{prefixe}{n:02d}"
+        noms[nom] = ident
+        lignes += [f"## {nom} : {entete}", ""]
+        lignes += (["~~~~diff", masque(diff, rac).rstrip("\n"), "~~~~", ""] if diff.strip()
+                   else [f"aucun {quoi}", ""])
     sortie.mkdir(parents=True, exist_ok=True)
     correspondance.unlink(missing_ok=True)  # une coupure ne laisse jamais une correspondance d'un autre tirage
-    fichier = sortie / "correctifs-aveugles.md"
+    fichier = sortie / nom_fichier
     fichier.write_text("\n".join(lignes), encoding="utf-8", newline="\n")
     bp.ecrit_json(correspondance, noms)
-    print(f"{len(noms)} correctifs : {bp.masquer(fichier)}")
+    print(f"{len(noms)} {quoi}s : {bp.masquer(fichier)}")
     print(f"correspondance (à n'ouvrir qu'après les comptes) : {bp.masquer(correspondance)}")
     return 0

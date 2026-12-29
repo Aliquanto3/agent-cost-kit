@@ -88,7 +88,7 @@ def garnir_venv(clone):
 
 
 @pytest.fixture
-def agy(banc, monkeypatch):  # noqa: F811
+def agy(banc, monkeypatch, gabarit):  # noqa: F811
     """Banc préparé (6 livrés R1, chaînes au diff vide) et faux `agy` réglable."""
     bindir = banc["tmp"] / "bin"
     (bindir / "faux_agy.py").write_text(FAUX_AGY, encoding="utf-8")
@@ -106,10 +106,14 @@ def agy(banc, monkeypatch):  # noqa: F811
     regler()
     monkeypatch.setenv("FAUX_AGY_ETAT", str(etat))
     monkeypatch.setenv("FAUX_AGY_RAPPORT", RAPPORT)
-    assert bp.prep(banc["plan_path"], sync=False) == 0
+
+    def preparer():
+        assert bp.prep(banc["plan_path"], sync=False) == 0
+        for r in banc["plan"]["r1"]:
+            garnir_venv(banc["rac"] / "clones" / r["clone"])
+
+    gabarit("contre-revues", preparer)
     r1 = [i for i in banc["plan"]["contre_revues"] if "/R1/" in i]
-    for r in banc["plan"]["r1"]:
-        garnir_venv(banc["rac"] / "clones" / r["clone"])
 
     def appels():
         p = etat / "appels.jsonl"
