@@ -13,6 +13,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import mutation_story as ms
 
+pytestmark = pytest.mark.xdist_group("mutation")  # fixture de module coûteuse : un seul processus
+
 VIEUX = "def vieux(x):\n    return x + 1\n"
 NEUF = "\ndef borne(x):\n    if x > 10:\n        return 10\n    return x\n"
 TEST_FAIBLE = (

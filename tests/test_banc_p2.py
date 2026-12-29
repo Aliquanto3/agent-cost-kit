@@ -107,7 +107,24 @@ def sans_vrai_agy(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def banc(tmp_path, monkeypatch):
+def banc(tmp_path, monkeypatch, gabarit):
+    plan = gabarit("banc", lambda: pose_banc(tmp_path))
+    bindir = tmp_path / "bin"
+    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("BANC_P2_GITHUB", (tmp_path / "gh").as_posix() + "/")
+    monkeypatch.setenv("BANC_P2_RACINE", str(tmp_path / "rac"))
+    monkeypatch.setenv("BANC_JOURNAL", str(tmp_path / "journal.csv"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
+    monkeypatch.setenv("VIBE_HOME", str(tmp_path / "vibe-home"))
+    monkeypatch.setenv("FAUX_TRACE", str(tmp_path / "trace.json"))
+    monkeypatch.setenv("FAUX_TRACE_VIBE", str(tmp_path / "trace-vibe.json"))
+    monkeypatch.setattr(bp, "pool_non_pagine_go", lambda: None)  # frontière système (PowerShell)
+    return {"plan": plan, "plan_path": tmp_path / "banc" / "plans" / "P2.json", "rac": tmp_path / "rac",
+            "tmp": tmp_path}
+
+
+def pose_banc(tmp_path: Path) -> dict:
+    """Partie sur disque de `banc` : dépôts, plan, faux harnais, quota. Rend le plan."""
     gh = tmp_path / "gh"
     ici = tmp_path / "banc"
     plan = bp.generer_plan()
@@ -124,19 +141,10 @@ def banc(tmp_path, monkeypatch):
     bindir = tmp_path / "bin"
     installer_faux(bindir, "claude")
     installer_faux(bindir, "vibe")
-    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setenv("BANC_P2_GITHUB", gh.as_posix() + "/")
-    monkeypatch.setenv("BANC_P2_RACINE", str(tmp_path / "rac"))
-    monkeypatch.setenv("BANC_JOURNAL", str(tmp_path / "journal.csv"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
-    monkeypatch.setenv("VIBE_HOME", str(tmp_path / "vibe-home"))
-    monkeypatch.setenv("FAUX_TRACE", str(tmp_path / "trace.json"))
-    monkeypatch.setenv("FAUX_TRACE_VIBE", str(tmp_path / "trace-vibe.json"))
-    monkeypatch.setattr(bp, "pool_non_pagine_go", lambda: None)  # frontière système (PowerShell)
     quota = tmp_path / "claude-config" / "cost-kit" / "quota.json"
     quota.parent.mkdir(parents=True)
     quota.write_text(json.dumps({"version": 1, "fenetres": [{"genre": "five_hour", "pct": 12}]}), encoding="utf-8")
-    return {"plan": plan, "plan_path": plan_path, "rac": tmp_path / "rac", "tmp": tmp_path}
+    return plan
 
 
 # ---------------------------------------------------------------- plan et tirage
