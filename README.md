@@ -63,7 +63,7 @@ To follow an autonomous run without re-running `/agent-cost-kit:avancement-run`,
 | Light path: `modeles/REVIEW.md`, `/agent-cost-kit:orienter`, `/agent-cost-kit:audit-derive` | Route a need to the leanest path and check the docs against the code ([doc](docs/spec-0.24.0.md)). |
 | `bancs/` | Protocols to redo the measurements when new models ship ([bancs/README.md](bancs/README.md)). |
 | 5 Mistral Vibe agents and 9 Vibe skills | The same chain as Claude Code under Vibe, routed by `cost-kit-*` aliases ([installation](docs/installation.md#mistral-vibe)). |
-| Native Google Antigravity plugin (`plugins/antigravity/`) | 4 subagents without nesting, light-path rules, 8 skills and a `story_chain.py` workflow, generated from the canonical source ([installation](docs/installation.md)). |
+| Native Google Antigravity plugin (`plugins/antigravity/`) | 4 subagents without nesting (`dev-story` and `second-avis` on Gemini Helium Medium, `lookup` on `flash_lite`, `reviewer`), light-path rules, 8 skills, embedded `lancer_role.py` and Python `story_chain.py` workflow (defaults to hybrid **A1** with `reviewer_harnais: "auto"`, calling Claude Opus when `claude` CLI is on `PATH` — **this uses your Claude quota**, with an explicit 100 % Antigravity **R-AGY** fallback if `claude` is absent; set `reviewer_harnais: "antigravity"` to avoid using Claude quota), generated from the canonical source ([installation](docs/installation.md)). |
 
 Mistral Vibe, Google Antigravity, OpenAI Codex and OpenCode sessions are measured too (`mesurer_couts.py --vibe`, `--antigravity`, `--opencode`; `bilan_tokens.py --codex`), with built-in tariffs. The mods stay specific to Claude Code.
 
