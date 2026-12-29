@@ -316,3 +316,68 @@ Protocole et règle figés avant le premier essai : `docs/spec-banc-helium-ajout
 - M12 `usine-6-12` e3 a été coupé par une fermeture de session Windows pendant les oracles. Contrôles rejoués sur le même livré, passe d'Opus non rejouée.
 - Juge DeepSeek (repère les régressions, ne décide pas) : 12 livrés jugés, 1,86 $, plus 0,22 $ pour un appel arrêté au délai et rejoué. Aucun rejet net : deux livrés M11 de `usine-6-12` (e1, e2) sont acceptés avec une réserve de périmètre. Aucun constat medium+ ne vient d'un correctif de M11 ou M12 : ceux qu'il relève (garde-fou AD-19 en mode local, test qui ouvre un vrai serveur, nom de modèle local non contrôlé, bandeau du juge sans rattrapage à la réouverture) portent sur du code qu'aucun de ces correctifs ne touche. Un appel coupé par la mise en veille du PC a été rejoué, son coût n'est pas mesuré.
 - Pièces : `_hors-depot/banc-0.34.0-p5/lecture/`.
+
+## Phase 6 — R0 sans orchestrateur, enchaîné par script (R0-S), 2026-12-29
+
+Protocole et règle figés avant le premier essai : `docs/spec-banc-r0s.md` (PR 158). Question : la session Opus qui orchestre R0 apporte-t-elle de la qualité, ou seulement un coût ? R0-S : mêmes agents, mêmes modèles (Sonnet, Haiku, Opus), lancés l'un après l'autre par un script. 6 essais (`usine-6-12`, `frugal-9-3`, e1 à e3). Coût : 14,67 $ en équivalent API (essais 13,36 $, essai coupé 0,34 $, juge 0,97 $), plafond 20 $. Oracles verts partout.
+
+### Décision
+
+**R0 garde son orchestrateur.** R0-S remplit le critère de coût sur les deux stories, mais laisse 4 défauts medium+ contre 2 sur `usine-6-12` : la règle en admettait 3. Niveau `indicatif`, rien n'entre dans la grille. **Résultat fragile** : il tient à la gravité d'un seul défaut (voir « Sensibilité »).
+
+### Coût
+
+| Story | R0-S (e1, e2, e3) | Moyenne | R0 | / R0 |
+|---|---|---:|---:|---:|
+| `usine-6-12` | 2,21 / 1,97 / 1,39 $ | 1,85 $ | 2,62 $ | 71 % |
+| `frugal-9-3` | 3,01 / 2,77 / 2,01 $ | 2,60 $ | 3,81 $ | 68 % |
+
+| Rôle, coût moyen | `usine-6-12` R0-S | R0 | `frugal-9-3` R0-S | R0 |
+|---|---:|---:|---:|---:|
+| Développeur (Sonnet) | 0,58 $ | 0,69 $ | 1,01 $ | 1,26 $ |
+| Second avis (Haiku) | 0,03 $ | 0,04 $ | 0,02 $ | 0,03 $ |
+| Relecture (Opus) | 1,24 $ | 1,36 $ | 1,57 $ | 1,81 $ |
+| Orchestration (Opus) | 0 $ | 0,53 $ | 0 $ | 0,70 $ |
+
+L'orchestration explique 0,53 $ des 0,77 $ gagnés sur `usine-6-12`, et 0,70 $ des 1,21 $ sur `frugal-9-3`. Le reste vient des autres rôles : variation entre essais, ou effet du script, non départagés.
+
+### Défauts, comptes figés en aveugle
+
+Défauts medium+ restés dans le livré, relevés à neuf dans les 12 livrés (R0 et R0-S) par deux lecteurs Opus, un par story, avec sondes. Même gravité partout.
+
+| Configuration | `usine-6-12` | Q | `frugal-9-3` | Q | Total |
+|---|---|---:|---|---:|---:|
+| R0 | 0, 0, 2 | 2 | 2, 2, 2 | 6 | 8 |
+| R0-S | 1, 2, 1 | 4 | 3, 1, 1 | 5 | 9 |
+
+Ces comptes ne se comparent pas à ceux des phases passées (Q(R0) = 11), relevés avec une autre liste et d'autres gravités. A1 et R-AGY n'ont pas été relus ici.
+
+- **`modeles_par_tache` garde un modèle Claude en mode local** : trois R0-S sur trois, un R0 sur trois (e3). La trace et la clé de cache nomment `claude-haiku-5-5`, qui n'a pas répondu.
+- **Proxy système non neutralisé** : R0-S e2 seulement. Le prompt part au proxy, constaté avec un proxy factice.
+- **`.env` ignoré et non signalé dans `config/llm.yaml`** : R0 e3 seulement.
+- `frugal-9-3` : bandeau figé avec un juge cloud (R0-S e1, e2, e3 ; R0 e2, e3), et texte faux quand rien n'est noté ou sur une comparaison antérieure à la 9.3 (R0-S e1 ; R0 e1, e2, e3).
+- Défauts low, hors règle : 78 pour R0-S, 77 pour R0.
+
+### Sensibilité
+
+Gravités de rechange listées par les lecteurs avant l'ouverture de la correspondance :
+
+- `usine-6-12`, Q(R0-S) - Q(R0) = +2 au compte retenu. Sur 12 lectures de rechange, 9 restent à +2 ou +3 ; 3 repassent sous le seuil : `modeles_par_tache` en low (0), proxy en low (+1), port d'URL invalide en medium (+1). Dans ces trois cas, R0-S aurait gagné.
+- La première est défendable : tous les livrés écrivent dans `config/llm.yaml` de retirer ou d'adapter ce réglage.
+- `frugal-9-3` : de -2 à +1, toujours sous le seuil.
+
+### Lecture
+
+- **Le défaut décisif (`modeles_par_tache`) avait été vu dans les six chaînes.** La relecture l'a classé medium et corrigé dans R0 e1 et e2, classé low et rejeté dans R0 e3 et les trois R0-S. L'écart vient donc d'un jugement de gravité du relecteur. Ce banc ne montre pas que l'orchestrateur en est la cause.
+- Le proxy de R0-S e2 n'est mentionné nulle part dans sa section Revue.
+- Avec trois essais par story et un écart de deux défauts, le banc ne sépare pas l'effet de l'orchestrateur du hasard.
+
+### Écarts et limites
+
+- `usine-6-12` e3 coupé par une panne d'Internet, rejoué en entier avec l'accord d'Anaël. L'ordre des essais en a été modifié.
+- `usine-6-12` e2 : Opus a lu le code public de llama.cpp sur GitHub, qui n'est pas la solution. Aucun accès à la solution relevé dans les six essais.
+- R0 a tourné le 22 décembre sur Claude Code 2.1.354, R0-S le 29 sur 2.1.357.
+- La liste des défauts vient des phases passées, complétée par les lecteurs. Le juge DeepSeek n'y a rien ajouté : aucun défaut nouveau medium+ certain, six livrés dits fusionnables.
+- Lecture sur des livrés privés de leurs fichiers Markdown. Aucun vrai `llama-server` ni lecteur d'écran.
+- Deux stories déjà utilisées, trois essais, un lecteur par story.
+- Pièces : `_hors-depot/banc-0.34.0-p6/lecture/` (comptes, rapports, sondes, empreintes).
