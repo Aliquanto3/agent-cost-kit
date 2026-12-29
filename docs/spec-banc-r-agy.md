@@ -1,6 +1,6 @@
 ---
 title: "Protocole R-AGY et A1–A4 — chaîne 100 % Antigravity puis apports ciblés de Claude"
-status: etape1-terminee
+status: termine
 date: 2026-12-26
 branche: feat/banc-r-agy
 prerequis: confirmation « phase 5 terminée » d'Anaël
@@ -8,7 +8,7 @@ prerequis: confirmation « phase 5 terminée » d'Anaël
 
 # Protocole `R-AGY` et `A1`–`A4` — chaîne 100 % Antigravity et places de Claude
 
-> **Statut** : **étape 1 (`R-AGY`) terminée le 2026-12-27** (6/6 essais propres, 6/6 jugements DeepSeek, 12,90 \$ engagés / 20 \$). **Étape 2** plafonnée à **30 \$** (`A4` limité à `usine-6-12`), en attente du feu vert d'Anaël après lecture des résultats de l'étape 1.
+> **Statut** : **étapes 1 (`R-AGY`, 2026-12-27) et 2 (`A1`–`A4`, 2026-12-28) terminées** (41,20 \$ engagés / 50 \$ au total : 12,90 \$ étape 1, 28,29 \$ étape 2 ; `A4/e2` arrêté proprement au plafond). **Décision d'Anaël (2026-12-29)** : `A1` reste le défaut sous Antigravity (`reviewer_harnais: "auto"`), son surcoût face à `R-AGY` est accepté.
 > **Nommage** : **`R-AGY`** (étape 1) et **`A1` à `A4`** (étape 2) — disjoints de `R0`, `R1`, `M1`–`M10` et des `M11`–`M12` de la phase 5 (Claude Code).
 
 ## Objet
@@ -263,8 +263,9 @@ Le juge DeepSeek reste inconstant sur `f12` (jugé `ABSENT` 3/3 en `R-AGY`, `PRE
 
 1. **`A1` (Helium dev + Helium avis + Opus relecteur, script Python) est la meilleure configuration hybride** :
    - **Gagne nettement en qualité contre `R-AGY`** (`Q = 6` vs `13`, soit `-7` cumulé, seuil `≤ -3`) et devance même `R0` (`6` vs `11`), avec **3/3** sur `f04`, `/v1`, protection proxy, anti-fuite de clé et `aria-live`.
-   - **Domine `A2` sur coût ET propreté du code** : `A1` évite de payer les passes Neon (~1,1–1,3 \$) avant Opus tout en laissant à Opus ses 2–3 passes normales dès `sha_dev` → **2,42 \$** vs 2,60 \$ sur `u612` et **2,59 \$** vs 3,38 \$ sur `f93` (**-0,78 \$/story**), et 3/3 vs 0/3 sur la protection proxy.
-   - Par rapport à `R0` : **92 %** du coût sur `u612` et **68 %** sur `f93` (~78 % en moyenne sur les deux stories, en partie dû à l'orchestration Python sans LLM), pour une qualité au moins au niveau de `R0`.
+   - **Surcoût face à `R-AGY`** : `A1` coûte plus cher que `R-AGY` (**+46 %** sur `usine-6-12` : 2,42 \$ vs 1,66 \$ ; **+26 %** sur `frugal-9-3` : 2,59 \$ vs 2,06 \$). Ce surcoût est **accepté par Anaël (2026-12-29)** au vu du gain qualité (`A1` retenu par défaut avec `reviewer_harnais: "auto"`).
+   - **Domine `A2` sur coût ET propreté du code** : `A1` évite de payer les passes Neon (~1,1–1,3 \$) avant Opus tout en laissant à Opus ses 2–3 passes normales dès `sha_dev` → **2,42 \$** vs 2,60 \$ sur `u612` et **2,59 \$** vs 3,38 \$ sur `f93` (**-0,18 à -0,78 \$/story**), et 3/3 vs 0/3 sur la protection proxy.
+   - **Par rapport à `R0`** : **92 %** du coût complet de `R0` sur `u612` et **68 %** sur `f93` (~78 % en moyenne sur les deux stories, en partie dû à l'orchestration Python sans LLM), pour une qualité au moins au niveau de `R0`. Hors orchestrateur Opus, `R0` sans orchestrateur est calculé à **2,09 \$** (`u612`) et **3,10 \$** (`f93`), contre **2,42 \$** et **2,59 \$** pour `A1` — comparaison à confirmer par le banc `R0-S`.
 2. **`A2` vs `A3`** : victoire nette d'Opus (**+9 vs +2**, écart **+7**, seuil `≥ +3`). En pratique, si on paie Opus, il vaut mieux **remplacer Neon (`A1`)** que **l'ajouter après Neon (`A2`)**.
 3. **`A4` (Sonnet dev + Helium avis + Neon relecteur, 2 essais `u612`)** : coût bas (**1,81 \$**, 69 % de `R0`) et `f04` évité dès le dev (2/2), mais Neon en relecteur laisse passer `/v1` (0/2), `.env` (0/2) et le proxy sur `e3` (Q = 5 sur 2 essais, moy. 2,50/essai vs 1,00 en `A1` sur les mêmes essais `e1`/`e3`). **Le vrai levier Claude est au poste de relecteur (`A1`), pas au poste de développeur (`A4`).**
 4. **Pièces** : `_hors-depot/banc-r-agy/lecture/` (`comptes-a2-a3-figes.json`, `rapports-aveugles-e2.md`, `comptes-e2-figes.json`, `synthese-e2.md`), `bilan/aveugle-a2-a3/grille-compte.csv`, `bilan/bilan-e2.csv`, `bancs/resultats/r-agy/journal.csv`.
