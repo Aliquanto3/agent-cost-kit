@@ -3,18 +3,19 @@
 Orchestration en Python pur (0 token LLM de coordination, un seul réveil du parent).
 Args attendus :
   - story (str, requis) : objectif, contraintes, critères d'acceptation
-  - worktree (str, requis) : chemin absolu d'un worktree Git HORS dépôt
-  - base_branch (str, optionnel, défaut "master") : branche de base du diff
+  - worktree (str, requis) : chemin absolu d'un worktree Git HORS dépôt (validé avant dev-story)
+  - base_branch (str, optionnel, défaut "master") : branche ou commit de base du diff (validé avant dev-story)
   - dev_model (str, optionnel, défaut "Gemini Helium (Medium)") : modèle de dev-story ("Gemini Helium (Medium)", "flash" ou "inherit")
   - avec_second_avis (bool JSON, optionnel, défaut True) : active la passe second-avis (Helium Medium) ; une chaîne est refusée
   - second_avis_model (str, optionnel, défaut "Gemini Helium (Medium)") : modèle de second-avis si activé
-  - reviewer_harnais (str, optionnel, défaut "auto") : "auto" (claude Opus si présent sur PATH, sinon repli explicite antigravity), "claude" (exige claude CLI, chaîne A1), ou "antigravity" (100 % Antigravity, chaîne R-AGY)
+  - reviewer_harnais (str, optionnel, défaut "auto") : "auto" (claude Opus si présent sur PATH, utilise le quota Claude ; sinon repli explicite antigravity), "claude" (exige claude CLI, chaîne A1), ou "antigravity" (100 % Antigravity, évite le quota Claude)
   - reviewer_model (str, optionnel, défaut "inherit") : modèle de reviewer sous Antigravity (jamais "pro")
   - reviewer_claude_model (str, optionnel, défaut "opus") : modèle passé à lancer_role.py --harnais claude
   - reviewer_claude_effort (str, optionnel, défaut "medium") : effort passé à lancer_role.py --harnais claude
+  - reviewer_claude_max_price (float, optionnel, défaut 3.0) : plafond indicatif --max-price par passe Claude
   - reviewer_time_limit (int, optionnel, défaut 1800) : délai max en secondes par passe de reviewer Claude (>= 60)
-  - story_id (str, optionnel, défaut "story") : identifiant court passé à lancer_role.py --story
-  - max_passes (int, optionnel, défaut 2, borné entre 1 et 3) : passes max de reviewer
+  - story_id (str, optionnel) : identifiant [A-Za-z0-9._-]+ figurant dans le nom du worktree ; si absent, déduit du nom du worktree avant dev-story
+  - max_passes (int, optionnel, défaut 3, borné entre 1 et 3) : passes max de reviewer (passes 2 et 3 limitées au diff du correctif précédent)
 """
 
 import asyncio
@@ -41,10 +42,12 @@ if reviewer_model == "pro":
     raise ValueError("reviewer_model='pro' est interdit sous Antigravity (bascule sur Hydrogen xhigh)")
 reviewer_claude_model = args.get("reviewer_claude_model", "opus")
 reviewer_claude_effort = args.get("reviewer_claude_effort", "medium")
+reviewer_claude_max_price = float(args.get("reviewer_claude_max_price", 3.0))
+if reviewer_claude_max_price <= 0:
+    raise ValueError("reviewer_claude_max_price doit être strictement positif")
 reviewer_time_limit = max(60, int(args.get("reviewer_time_limit", 1800)))
-story_id = re.sub(r"[^A-Za-z0-9._-]+", "-", str(args.get("story_id", "story"))).strip("-") or "story"
 # Borné des deux côtés : max_passes=0 ne doit pas sauter la revue en journalisant « aucun Important restant ».
-max_passes = max(1, min(int(args.get("max_passes", 2)), 3))
+max_passes = max(1, min(int(args.get("max_passes", 3)), 3))
 
 _claude_dispo = shutil.which("claude") is not None
 if reviewer_harnais == "claude":
@@ -84,9 +87,37 @@ def _git_stdout(wt: str, *cmd: str) -> str:
 
 
 def _lire_entier(texte: str, cle: str):
-    m = re.search(rf"{cle}\s*[:=]\s*(\d+)", texte, re.IGNORECASE)
+    m = re.search(rf"(?:^|[\r\n])\s*(?:[-*]\s+)?[*_`]*{cle}[*_`]*\s*[:=]\s*[*_`]*\s*(\d+)", texte, re.IGNORECASE)
     return int(m.group(1)) if m else None
 
+
+# Validation préalable (avant dev-story et second-avis) : worktree Git réel, base_branch, story_id et lancer_role.
+_wt_path = Path(worktree).resolve()
+if not _wt_path.is_dir():
+    raise ValueError(f"worktree introuvable ou non répertoire : {_wt_path}")
+try:
+    _base_sha = _git_stdout(str(_wt_path), "rev-parse", "--verify", "--quiet", f"{base_branch}^{{commit}}")
+except RuntimeError as _err:
+    raise ValueError(f"worktree Git ou base_branch invalide ({base_branch!r} dans {_wt_path}) : {_err}") from _err
+
+_wt_name = _wt_path.name
+_story_id_brut = args.get("story_id")
+if _story_id_brut is None or not str(_story_id_brut).strip():
+    if re.fullmatch(r"[A-Za-z0-9._-]+", _wt_name):
+        story_id = _wt_name
+    else:
+        _segments = re.findall(r"[A-Za-z0-9._-]+", _wt_name)
+        if not _segments:
+            raise ValueError(f"Impossible de déduire story_id depuis le nom du worktree ({_wt_name!r}) : fournir story_id")
+        story_id = max(_segments, key=len)
+else:
+    story_id = str(_story_id_brut).strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", story_id) or story_id not in _wt_name:
+        raise ValueError(
+            f"story_id invalide ({story_id!r}) : doit respecter [A-Za-z0-9._-]+ et figurer dans le nom du worktree ({_wt_name!r})"
+        )
+
+_lancer_role = _resoudre_lancer_role() if harnais_effectif == "claude" else None
 
 schema_dev = {
     "type": "object",
@@ -122,7 +153,7 @@ schema_revue = {
 
 phase("1. Développement (dev-story)")
 dev = await agent(
-    f"Worktree absolu : {worktree}\nBranche de base : {base_branch}\n\nStory :\n{story}",
+    f"Worktree absolu : {_wt_path}\nBranche de base : {base_branch}\n\nStory :\n{story}",
     schema=schema_dev,
     role="dev-story",
     type_name="dev-story",
@@ -138,7 +169,7 @@ else:
     if avec_second_avis:
         phase("2. Second avis (lecture seule)")
         avis = await agent(
-            f"Worktree : {worktree}\nDiff à relire : git diff {base_branch}..HEAD (commit {dev['sha']}).\n"
+            f"Worktree : {_wt_path}\nDiff à relire : git diff {base_branch}..HEAD (commit {dev['sha']}).\n"
             f"Story :\n{story}",
             schema=schema_avis,
             role="second-avis",
@@ -151,37 +182,56 @@ else:
 
     if harnais_effectif == "claude":
         phase(f"3. Revue et corrections (reviewer Claude {reviewer_claude_model}, chaîne A1)")
-        log(f"reviewer_harnais={reviewer_harnais} -> claude ({reviewer_claude_model}/{reviewer_claude_effort}, chaîne A1)")
-        lancer_role = _resoudre_lancer_role()
-        base_sha = _git_stdout(worktree, "rev-parse", base_branch)
-        sha_final = _git_stdout(worktree, "rev-parse", "HEAD")
+        log(
+            f"reviewer_harnais={reviewer_harnais} -> claude "
+            f"({reviewer_claude_model}/{reviewer_claude_effort}, max_price={reviewer_claude_max_price}$, story_id={story_id}, chaîne A1)"
+        )
+        sha_final = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
+        diff_ref = _base_sha
         restants_final = 0
+        revue_non_concluante = False
+        dernier_correctif_non_reverifie = False
+        passe_finale = 0
         with tempfile.TemporaryDirectory(prefix="cost-kit-rev-") as tmp_dir:
             tmp_path = Path(tmp_dir)
             for passe in range(1, max_passes + 1):
-                head_avant = _git_stdout(worktree, "rev-parse", "HEAD")
+                passe_finale = passe
+                head_avant = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
                 consigne_path = tmp_path / f"consigne-p{passe}.md"
                 rapport_path = tmp_path / f"rapport-p{passe}.md"
+                if passe == 1:
+                    bloc_diff = (
+                        f"Passe 1/{max_passes}. Worktree : {_wt_path}. Branche de base : {base_branch} ({_base_sha}).\n"
+                        f"Diff à relire : git diff {_base_sha}..HEAD.\n"
+                        f"Story :\n{story}\n\nConstats du second avis :\n{liste_avis}\n\n"
+                    )
+                else:
+                    bloc_diff = (
+                        f"Passe {passe}/{max_passes} (vérification du correctif de la passe {passe - 1} uniquement).\n"
+                        f"Worktree : {_wt_path}. Branche de base : {base_branch} ({_base_sha}).\n"
+                        f"Diff à relire : git diff {diff_ref}..HEAD (correctif précédent uniquement, ne rouvre pas toute la story).\n"
+                        f"Story :\n{story}\n\n"
+                    )
                 consigne_path.write_text(
-                    f"Passe {passe}/{max_passes}. Worktree : {worktree}. Branche de base : {base_branch} ({base_sha}).\n"
-                    f"Story :\n{story}\n\nConstats du second avis :\n{liste_avis}\n\n"
-                    f"Écris ton rapport final (4 lignes au plus) dans le fichier : {rapport_path}\n"
-                    "Termine ce rapport par ces deux lignes exactes :\n"
-                    "IMPORTANT_CORRIGES: <entier>\n"
-                    "IMPORTANT_RESTANTS: <entier>\n",
+                    bloc_diff
+                    + f"Écris ton rapport final (4 lignes au plus) dans le fichier : {rapport_path}\n"
+                    + "Termine ce rapport par ces deux lignes exactes :\n"
+                    + "IMPORTANT_CORRIGES: <entier>\n"
+                    + "IMPORTANT_RESTANTS: <entier>\n",
                     encoding="utf-8",
                 )
                 cmd = [
                     sys.executable,
-                    str(lancer_role),
+                    str(_lancer_role),
                     "--harnais", "claude",
                     "--role", "reviewer",
                     "--story", story_id,
-                    "--worktree", worktree,
-                    "--base", base_sha,
+                    "--worktree", str(_wt_path),
+                    "--base", _base_sha,
                     "--consigne", str(consigne_path),
                     "--rapport", str(rapport_path),
                     "--time-limit", str(reviewer_time_limit),
+                    "--max-price", str(reviewer_claude_max_price),
                     "--modele", reviewer_claude_model,
                     "--effort", reviewer_claude_effort,
                 ]
@@ -193,25 +243,45 @@ else:
                     err_txt = (stderr_b.decode("utf-8", "replace") or stdout_b.decode("utf-8", "replace")).strip()
                     raise RuntimeError(f"reviewer claude passe {passe} en échec (code {proc.returncode}) : {err_txt[:400]}")
                 rapport_txt = rapport_path.read_text(encoding="utf-8", errors="replace").strip() if rapport_path.is_file() else ""
-                sha_final = _git_stdout(worktree, "rev-parse", "HEAD")
+                sha_final = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
                 modifie = sha_final != head_avant
                 corriges = _lire_entier(rapport_txt, "IMPORTANT_CORRIGES")
                 restants = _lire_entier(rapport_txt, "IMPORTANT_RESTANTS")
-                if corriges is None:
-                    corriges = 1 if modifie else 0
+                if corriges is None or restants is None:
+                    revue_non_concluante = True
                 restants_final = restants if restants is not None else 0
                 log(
                     f"reviewer passe {passe} (claude):",
-                    {"important_corriges": corriges, "important_restants": restants_final, "sha_final": sha_final, "resume": rapport_txt},
+                    {
+                        "important_corriges": corriges,
+                        "important_restants": restants,
+                        "sha_final": sha_final,
+                        "modifie": modifie,
+                        "resume": rapport_txt,
+                    },
                 )
-                # En chaîne A1, une passe qui n'a rien commité ou corrigé 0 Important clôt la revue ;
-                # un correctif commité déclenche la passe suivante (jusqu'à max_passes) pour le vérifier.
                 if not modifie or corriges == 0:
                     break
-        if restants_final:
+                if passe == max_passes:
+                    dernier_correctif_non_reverifie = True
+                    break
+                diff_ref = head_avant
+        if revue_non_concluante:
+            log(
+                "Revue non concluante, arbitrage requis (IMPORTANT_CORRIGES ou IMPORTANT_RESTANTS illisible) : "
+                "ne pas intégrer la branche. SHA final :",
+                sha_final,
+            )
+        elif restants_final:
             log(
                 f"Chaîne terminée avec {restants_final} constat(s) Important restant(s) : arbitrage requis, "
                 "ne pas intégrer la branche. SHA final :",
+                sha_final,
+            )
+        elif dernier_correctif_non_reverifie:
+            log(
+                f"Attention : la dernière passe (passe {passe_finale}/{max_passes}) a encore corrigé du code qui "
+                "n'a pas été revérifié ; arbitrage requis avant intégration. SHA final :",
                 sha_final,
             )
         else:
@@ -221,26 +291,57 @@ else:
         if reviewer_harnais == "auto":
             log("reviewer_harnais=auto -> antigravity (CLI 'claude' absente sur PATH, repli R-AGY)")
         revue = None
+        diff_ref = _base_sha
+        dernier_correctif_non_reverifie = False
+        passe_finale = 0
         for passe in range(1, max_passes + 1):
+            passe_finale = passe
+            head_avant = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
+            if passe == 1:
+                prompt_rev = (
+                    f"Passe 1/{max_passes}. Worktree : {_wt_path}. Branche de base : {base_branch} ({_base_sha}).\n"
+                    f"Diff à relire : git diff {_base_sha}..HEAD.\n"
+                    f"Story :\n{story}\n\nConstats du second avis :\n{liste_avis}"
+                )
+            else:
+                prompt_rev = (
+                    f"Passe {passe}/{max_passes} (vérification du correctif de la passe {passe - 1} uniquement).\n"
+                    f"Worktree : {_wt_path}. Diff à relire : git diff {diff_ref}..HEAD.\n"
+                    f"Story :\n{story}"
+                )
             revue = await agent(
-                f"Passe {passe}/{max_passes}. Worktree : {worktree}. Branche de base : {base_branch}.\n"
-                f"Story :\n{story}\n\nConstats du second avis :\n{liste_avis}",
+                prompt_rev,
                 schema=schema_revue,
                 role=f"reviewer passe {passe}",
                 type_name="reviewer",
                 workspace="inherit",
                 model=reviewer_model,
             )
+            head_apres = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
+            modifie = head_apres != head_avant
             log(f"reviewer passe {passe}:", revue)
-            # Nouvelle passe seulement après correction d'un Important et s'il en reste.
             if revue["important_corriges"] == 0 or revue["important_restants"] == 0:
+                if passe == max_passes and modifie:
+                    dernier_correctif_non_reverifie = True
                 break
+            if passe == max_passes:
+                if modifie:
+                    dernier_correctif_non_reverifie = True
+                break
+            diff_ref = head_avant
         restants = revue["important_restants"] if revue else 0
+        sha_final = revue["sha_final"] if revue else dev["sha"]
         if restants:
             log(
                 f"Chaîne terminée avec {restants} constat(s) Important restant(s) : arbitrage requis, "
                 "ne pas intégrer la branche. SHA final :",
-                revue["sha_final"],
+                sha_final,
+            )
+        elif dernier_correctif_non_reverifie:
+            log(
+                f"Attention : la dernière passe (passe {passe_finale}/{max_passes}) a encore corrigé du code qui "
+                "n'a pas été revérifié ; arbitrage requis avant intégration. SHA final :",
+                sha_final,
             )
         else:
-            log("Chaîne terminée, aucun Important restant. SHA final :", revue["sha_final"] if revue else dev["sha"])
+            log("Chaîne terminée, aucun Important restant. SHA final :", sha_final)

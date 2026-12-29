@@ -116,6 +116,7 @@ def test_section_antigravity_du_modele_et_options_de_story_chain():
         "reviewer_model",
         "reviewer_claude_model",
         "reviewer_claude_effort",
+        "reviewer_claude_max_price",
         "reviewer_time_limit",
         "story_id",
         "max_passes",
@@ -126,7 +127,7 @@ def test_section_antigravity_du_modele_et_options_de_story_chain():
     # Chaque défaut écrit dans le modèle est celui du code (les défauts exécutés sont testés dans test_antigravity_plugin.py).
     for option, defaut in re.findall(r"`([a-z_]+)` \([^)]*?défaut `([^`]+)`", section):
         assert re.search(rf'args\.get\("{option}", "?{re.escape(defaut)}"?\)', chaine, re.IGNORECASE), (option, defaut)
-    assert "max(1, min(int(args.get(\"max_passes\", 2)), 3))" in chaine
+    assert "max(1, min(int(args.get(\"max_passes\", 3)), 3))" in chaine
     assert "Anaël fusionne" in section
     assert "n'a ni borne de durée ni borne de coût" in section
     assert "3 revues Carbon ont vidé le quota de 5 h" in section

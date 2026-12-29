@@ -20,21 +20,22 @@ Appelle `run_workflow` avec `ScriptPath` pointant sur `workflows/story_chain.py`
 ```json
 {
   "story": "Objectif, contraintes, critères Given/When/Then et fichiers concernés",
-  "story_id": "story-1-1",
-  "worktree": "C:/chemin/absolu/vers/wt-story",
+  "worktree": "C:/chemin/absolu/vers/wt-story-1-1",
   "base_branch": "master",
   "dev_model": "Gemini Helium (Medium)",
   "avec_second_avis": true,
   "second_avis_model": "Gemini Helium (Medium)",
   "reviewer_harnais": "auto",
   "reviewer_model": "inherit",
-  "max_passes": 2
+  "max_passes": 3
 }
 ```
 
+- `worktree`, `base_branch` et `story_id` sont validés **avant** `dev-story`. Si `story_id` est omis, il est déduit du nom du dossier `worktree` (pour satisfaire la règle de `lancer_role.py` : `[A-Za-z0-9._-]+` présent dans le nom du worktree).
 - `dev_model` et `second_avis_model` valent `"Gemini Helium (Medium)"` par défaut (mesurés en `R-AGY`/`A1` : 0,27–0,77 $ en dev et 0,20–0,29 $ en second avis, 4× moins cher que `flash`).
 - `avec_second_avis` (booléen JSON strict : une chaîne est refusée) vaut `true` par défaut.
-- `reviewer_harnais` vaut `"auto"` par défaut : si la CLI `claude` est sur le `PATH`, la revue tourne sur **Claude Opus (`medium`)** via `scripts/lancer_role.py --harnais claude` (chaîne **A1**, Q = 6 vs 13 en `R-AGY` et 11 en `R0`, pour 68–92 % du coût de `R0`) ; sinon il bascule explicitement sur le relecteur natif Antigravity (`R-AGY`). Passe `"claude"` pour exiger Claude (échec sans CLI, aucun repli silencieux) ou `"antigravity"` pour rester 100 % Antigravity.
+- `reviewer_harnais` vaut `"auto"` par défaut : si la CLI `claude` est sur le `PATH`, la revue tourne sur **Claude Opus (`medium`)** via `scripts/lancer_role.py --harnais claude --max-price 3.0` (chaîne **A1**, utilise le quota Claude ; `Q = 6` vs `13` en `R-AGY` et `11` en `R0`) ; sinon repli explicite sur Antigravity (`R-AGY`). Passe `"antigravity"` pour éviter d'utiliser le quota Claude, ou `"claude"` pour l'exiger sans repli.
+- `max_passes` vaut `3` par défaut (borné entre 1 et 3) ; les passes 2 et 3 ne relisent que le diff du correctif précédent. Si la dernière passe corrige encore du code ou si le compte `IMPORTANT_CORRIGES`/`IMPORTANT_RESTANTS` est illisible, le workflow signale explicitement qu'un arbitrage est requis.
 - `reviewer_model` (utilisé quand le relecteur tourne sous Antigravity) vaut `"inherit"` (Neon Medium pour les stories simples ; Carbon Medium ou une session Claude Opus 5.5 pour les stories à risque, en surveillant le quota tiers Google AI Pro). `"pro"` est refusé (`ValueError`) car il bascule sur Hydrogen `xhigh`.
-- Options avancées du mode `claude` : `reviewer_claude_model` (défaut `"opus"`), `reviewer_claude_effort` (défaut `"medium"`), `reviewer_time_limit` (défaut `1800` s), `story_id` (défaut `"story"`).
+- Options avancées du mode `claude` : `reviewer_claude_model` (défaut `"opus"`), `reviewer_claude_effort` (défaut `"medium"`), `reviewer_claude_max_price` (défaut `3.0`), `reviewer_time_limit` (défaut `1800` s), `story_id` (optionnel, déduit du nom du worktree sinon).
 - Intègre ensuite la branche validée dans la session principale après avoir vérifié le rapport retourné.
