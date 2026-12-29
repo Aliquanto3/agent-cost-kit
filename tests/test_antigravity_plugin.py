@@ -322,19 +322,29 @@ def _jouer_story_chain(
     source = (CIBLE / "workflows" / "story_chain.py").read_text(encoding="utf-8")
     journal: list[str] = []
 
-    async def agent(prompt, *, schema, role, type_name, workspace, model):
-        if appels is not None:
-            appels.append({"type": type_name, "model": model, "prompt": prompt})
-        return reponses[type_name].pop(0)
-
     def _executer(wt_str: str) -> None:
+        async def agent_wt(prompt, *, schema, role, type_name, workspace, model):
+            if appels is not None:
+                appels.append({"type": type_name, "model": model, "prompt": prompt})
+            rep = dict(reponses[type_name].pop(0))
+            if rep.pop("_commit", False):
+                p = Path(wt_str) / "app.py"
+                ancien = p.read_text(encoding="utf-8") if p.is_file() else ""
+                p.write_text(ancien + f"# fix {role}\n", encoding="utf-8")
+                subprocess.run(["git", "-C", wt_str, "add", "app.py"], check=True)
+                subprocess.run(["git", "-C", wt_str, "commit", "-q", "-m", f"fix: {role}"], check=True)
+                rep["sha_final"] = subprocess.run(
+                    ["git", "-C", wt_str, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+                ).stdout.strip()
+            return rep
+
         base_args: dict = {"story": "S", "worktree": wt_str, "max_passes": 3}
         if reviewer_harnais is not None:
             base_args["reviewer_harnais"] = reviewer_harnais
         espace = {
             "__file__": str(CIBLE / "workflows" / "story_chain.py"),
             "args": {**base_args, **(args_supp or {})},
-            "agent": agent,
+            "agent": agent_wt,
             "phase": lambda *a: None,
             "log": lambda *a: journal.append(" ".join(str(x) for x in a)),
         }
@@ -356,13 +366,14 @@ def _jouer_story_chain(
 def test_story_chain_signale_les_important_restants(tmp_path):
     dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
     avis = {"constats": ["c1"]}
-    # Avec avec_second_avis=False : second-avis n'est pas appelé.
+    # Avec avec_second_avis=False : second-avis n'est pas appelé ; passe 1 commite et laisse 1 restant,
+    # passe 2 ne commite pas et garde 1 restant -> arbitrage requis.
     journal_sans_avis = _jouer_story_chain(
         {
             "dev-story": [dev],
             "reviewer": [
-                {"important_corriges": 1, "important_restants": 1, "sha_final": "s1", "resume": ""},
-                {"important_corriges": 0, "important_restants": 1, "sha_final": "s2", "resume": ""},
+                {"_commit": True, "important_corriges": 1, "important_restants": 1, "sha_final": "s1", "resume": "Reste bug X"},
+                {"important_corriges": 0, "important_restants": 1, "sha_final": "s2", "resume": "Bug X toujours ouvert"},
             ],
         },
         {"avec_second_avis": False},
@@ -371,12 +382,16 @@ def test_story_chain_signale_les_important_restants(tmp_path):
     assert not any(j.startswith("second-avis:") for j in journal_sans_avis)
     assert "1 constat(s) Important restant(s)" in journal_sans_avis[-1] and journal_sans_avis[-1].endswith("s2")
 
-    # Par défaut (avec_second_avis=True) : second-avis tourne bien avant reviewer.
+    # Par défaut (avec_second_avis=True) : second-avis tourne avant reviewer ; passe 1 commite un correctif,
+    # passe 2 revérifie ce correctif sans nouveau commit -> aucun Important restant.
     journal_ok = _jouer_story_chain(
         {
             "dev-story": [dev],
             "second-avis": [avis],
-            "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+            "reviewer": [
+                {"_commit": True, "important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": "Corrigé"},
+                {"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": "RAS"},
+            ],
         },
         tmp_path=tmp_path / "avec-avis",
     )
@@ -552,6 +567,113 @@ def test_story_chain_refuse_un_second_avis_non_booleen(valeur, tmp_path):
     assert appels == []
 
 
+def test_story_chain_vrai_lancer_role_restants_passe_precedente_non_perdus(tmp_path, monkeypatch):
+    """Bloquant : passe 1 CORRIGES: 1, RESTANTS: 2 + commit, puis passe 2 0 / 0 sans levée explicite
+    -> le rapport passe 1 est transmis et la chaîne exige un arbitrage (jamais « aucun Important restant ») ;
+    si passe 2 statue RESTANTS_PRECEDENTS_LEVES: oui, alors seulement « aucun Important restant »."""
+    # Cas A : passe 2 répond 0 / 0 sans lever explicitement les 2 restants de passe 1 -> arbitrage requis.
+    depot_a, _, sha_dev_a = _creer_worktree_git(tmp_path / "cas-a", "wt-restants-a")
+    trace_a = _installer_faux_claude(
+        tmp_path / "cas-a",
+        monkeypatch,
+        [
+            {"commit": True, "rapport": "Passe 1 : bug A corrigé, restent bug B et bug C.\nIMPORTANT_CORRIGES: 1\nIMPORTANT_RESTANTS: 2\n"},
+            {"commit": False, "rapport": "Passe 2 : correctif propre.\nIMPORTANT_CORRIGES: 0\nIMPORTANT_RESTANTS: 0\n"},
+        ],
+    )
+    journal_a = _jouer_story_chain(
+        {"dev-story": [{"statut": "ok", "sha": sha_dev_a, "tests": "ok", "fichiers": ["app.py"]}], "second-avis": [{"constats": []}]},
+        {"worktree": str(depot_a), "base_branch": "master"},
+        reviewer_harnais=None,
+    )
+    traces_a = [json.loads(line) for line in trace_a.read_text(encoding="utf-8").splitlines()]
+    assert len(traces_a) == 2
+    assert "restent bug B et bug C" in traces_a[1]["consigne"]
+    assert "RESTANTS_PRECEDENTS_LEVES" in traces_a[1]["consigne"]
+    assert not any("aucun Important restant" in ligne for ligne in journal_a)
+    assert "2 constat(s) Important restant(s) non levé(s)" in journal_a[-1] and "arbitrage requis" in journal_a[-1]
+
+    # Cas B : passe 2 lève explicitement les restants précédents (en gras) -> aucun Important restant.
+    depot_b, _, sha_dev_b = _creer_worktree_git(tmp_path / "cas-b", "wt-restants-b")
+    _installer_faux_claude(
+        tmp_path / "cas-b",
+        monkeypatch,
+        [
+            {"commit": True, "rapport": "Passe 1 : restent bug B et bug C.\nIMPORTANT_CORRIGES: 1\nIMPORTANT_RESTANTS: 2\n"},
+            {
+                "commit": False,
+                "rapport": "Passe 2 : bug B et bug C vérifiés résolus.\nIMPORTANT_CORRIGES: 0\nIMPORTANT_RESTANTS: 0\n**RESTANTS_PRECEDENTS_LEVES :** oui\n",
+            },
+        ],
+    )
+    journal_b = _jouer_story_chain(
+        {"dev-story": [{"statut": "ok", "sha": sha_dev_b, "tests": "ok", "fichiers": ["app.py"]}], "second-avis": [{"constats": []}]},
+        {"worktree": str(depot_b), "base_branch": "master"},
+        reviewer_harnais=None,
+    )
+    assert "aucun Important restant" in journal_b[-1]
+
+
+def test_story_chain_repli_antigravity_relance_passe_sur_correctif_et_signale_derniere_passe(tmp_path):
+    """En repli Antigravity, un correctif commité en passe 1 avec important_restants == 0 relance bien
+    une passe 2 sur ce correctif (comme Claude), ou signale qu'il n'a pas été revérifié si max_passes=1."""
+    depot, _, sha_dev = _creer_worktree_git(tmp_path / "multi", "wt-ag-multi")
+    appels: list[dict] = []
+    journal = _jouer_story_chain(
+        {
+            "dev-story": [{"statut": "ok", "sha": sha_dev, "tests": "ok", "fichiers": ["app.py"]}],
+            "second-avis": [{"constats": []}],
+            "reviewer": [
+                {"_commit": True, "important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": "Corrigé f04"},
+                {"important_corriges": 0, "important_restants": 0, "sha_final": "s2", "resume": "Correctif f04 vérifié"},
+            ],
+        },
+        {"worktree": str(depot), "base_branch": "master", "max_passes": 3},
+        appels=appels,
+        reviewer_harnais="antigravity",
+    )
+    rev_appels = [a for a in appels if a["type"] == "reviewer"]
+    assert len(rev_appels) == 2
+    assert f"git diff {sha_dev}..HEAD" in rev_appels[1]["prompt"]
+    assert "Corrigé f04" in rev_appels[1]["prompt"]
+    assert "aucun Important restant" in journal[-1]
+
+    # Avec max_passes=1 et un correctif commité en passe 1 -> signalé non revérifié.
+    depot_1, _, sha_dev_1 = _creer_worktree_git(tmp_path / "une-passe", "wt-ag-one")
+    journal_1 = _jouer_story_chain(
+        {
+            "dev-story": [{"statut": "ok", "sha": sha_dev_1, "tests": "ok", "fichiers": ["app.py"]}],
+            "second-avis": [{"constats": []}],
+            "reviewer": [
+                {"_commit": True, "important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": "Corrigé f04"},
+            ],
+        },
+        {"worktree": str(depot_1), "base_branch": "master", "max_passes": 1},
+        reviewer_harnais="antigravity",
+    )
+    assert not any("aucun Important restant" in ligne for ligne in journal_1)
+    assert "n'a pas été revérifié" in journal_1[-1]
+
+
+def test_story_chain_vrai_lancer_role_corriges_sans_commit_non_concluant(tmp_path, monkeypatch):
+    """Avec Claude, si IMPORTANT_CORRIGES > 0 sans nouveau commit, signaler « revue non concluante »
+    au lieu de « aucun Important restant »."""
+    depot, _, sha_dev = _creer_worktree_git(tmp_path, "wt-sans-commit")
+    _installer_faux_claude(
+        tmp_path,
+        monkeypatch,
+        [{"commit": False, "rapport": "Passe 1 : 1 Important corrigé (oubli de commit).\nIMPORTANT_CORRIGES: 1\nIMPORTANT_RESTANTS: 0\n"}],
+    )
+    journal = _jouer_story_chain(
+        {"dev-story": [{"statut": "ok", "sha": sha_dev, "tests": "ok", "fichiers": ["app.py"]}], "second-avis": [{"constats": []}]},
+        {"worktree": str(depot), "base_branch": "master"},
+        reviewer_harnais=None,
+    )
+    assert not any("aucun Important restant" in ligne for ligne in journal)
+    assert "Revue non concluante, arbitrage requis" in journal[-1]
+    assert "IMPORTANT_CORRIGES > 0 sans nouveau commit" in journal[-1]
+
+
 def test_story_chain_max_passes_zero_lance_quand_meme_une_passe(tmp_path):
     """max_passes=0 est borné à 1 : la revue a lieu, et le SHA final est celui du reviewer, pas celui de dev."""
     dev = {"statut": "ok", "sha": "abc", "tests": "ok", "fichiers": []}
@@ -559,7 +681,7 @@ def test_story_chain_max_passes_zero_lance_quand_meme_une_passe(tmp_path):
         {
             "dev-story": [dev],
             "second-avis": [{"constats": []}],
-            "reviewer": [{"important_corriges": 1, "important_restants": 0, "sha_final": "s1", "resume": ""}],
+            "reviewer": [{"important_corriges": 0, "important_restants": 0, "sha_final": "s1", "resume": ""}],
         },
         {"max_passes": 0},
         tmp_path=tmp_path,

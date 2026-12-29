@@ -91,6 +91,17 @@ def _lire_entier(texte: str, cle: str):
     return int(m.group(1)) if m else None
 
 
+def _lire_booleen(texte: str, cle: str):
+    m = re.search(
+        rf"(?:^|[\r\n])\s*(?:[-*]\s+)?[*_`]*{cle}[*_`]*\s*[:=]\s*[*_`]*\s*(oui|non|yes|no|true|false)\b",
+        texte,
+        re.IGNORECASE,
+    )
+    if not m:
+        return None
+    return m.group(1).lower() in ("oui", "yes", "true")
+
+
 # Validation préalable (avant dev-story et second-avis) : worktree Git réel, base_branch, story_id et lancer_role.
 _wt_path = Path(worktree).resolve()
 if not _wt_path.is_dir():
@@ -145,6 +156,7 @@ schema_revue = {
     "properties": {
         "important_corriges": {"type": "integer"},
         "important_restants": {"type": "integer"},
+        "restants_precedents_leves": {"type": "boolean"},
         "sha_final": {"type": "string"},
         "resume": {"type": "string"},
     },
@@ -188,8 +200,9 @@ else:
         )
         sha_final = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
         diff_ref = _base_sha
-        restants_final = 0
-        revue_non_concluante = False
+        rapport_precedent = ""
+        restants_en_suspens = 0
+        motifs_non_concluants: list[str] = []
         dernier_correctif_non_reverifie = False
         passe_finale = 0
         with tempfile.TemporaryDirectory(prefix="cost-kit-rev-") as tmp_dir:
@@ -199,6 +212,7 @@ else:
                 head_avant = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
                 consigne_path = tmp_path / f"consigne-p{passe}.md"
                 rapport_path = tmp_path / f"rapport-p{passe}.md"
+                exiger_statut_restants = restants_en_suspens > 0
                 if passe == 1:
                     bloc_diff = (
                         f"Passe 1/{max_passes}. Worktree : {_wt_path}. Branche de base : {base_branch} ({_base_sha}).\n"
@@ -210,14 +224,22 @@ else:
                         f"Passe {passe}/{max_passes} (vérification du correctif de la passe {passe - 1} uniquement).\n"
                         f"Worktree : {_wt_path}. Branche de base : {base_branch} ({_base_sha}).\n"
                         f"Diff à relire : git diff {diff_ref}..HEAD (correctif précédent uniquement, ne rouvre pas toute la story).\n"
-                        f"Story :\n{story}\n\n"
+                        f"Rapport de la passe {passe - 1} :\n{rapport_precedent or '(vide)'}\n\n"
                     )
+                    if exiger_statut_restants:
+                        bloc_diff += (
+                            f"La passe précédente laissait {restants_en_suspens} constat(s) Important restant(s). "
+                            "Statue explicitement sur chacun d'eux dans ton rapport et ajoute la ligne exacte :\n"
+                            "RESTANTS_PRECEDENTS_LEVES: oui (uniquement si tous sont résolus ou écartés avec preuve) ou non\n\n"
+                        )
+                    bloc_diff += f"Story :\n{story}\n\n"
                 consigne_path.write_text(
                     bloc_diff
                     + f"Écris ton rapport final (4 lignes au plus) dans le fichier : {rapport_path}\n"
                     + "Termine ce rapport par ces deux lignes exactes :\n"
                     + "IMPORTANT_CORRIGES: <entier>\n"
-                    + "IMPORTANT_RESTANTS: <entier>\n",
+                    + "IMPORTANT_RESTANTS: <entier>\n"
+                    + ("RESTANTS_PRECEDENTS_LEVES: <oui|non>\n" if exiger_statut_restants else ""),
                     encoding="utf-8",
                 )
                 cmd = [
@@ -247,35 +269,47 @@ else:
                 modifie = sha_final != head_avant
                 corriges = _lire_entier(rapport_txt, "IMPORTANT_CORRIGES")
                 restants = _lire_entier(rapport_txt, "IMPORTANT_RESTANTS")
+                leves = _lire_booleen(rapport_txt, "RESTANTS_PRECEDENTS_LEVES") if exiger_statut_restants else None
                 if corriges is None or restants is None:
-                    revue_non_concluante = True
-                restants_final = restants if restants is not None else 0
+                    motifs_non_concluants.append("IMPORTANT_CORRIGES ou IMPORTANT_RESTANTS illisible")
+                elif corriges > 0 and not modifie:
+                    motifs_non_concluants.append("IMPORTANT_CORRIGES > 0 sans nouveau commit")
+                if exiger_statut_restants:
+                    if leves is True and restants is not None:
+                        restants_en_suspens = restants
+                    else:
+                        restants_en_suspens = max(restants_en_suspens, restants or 0)
+                elif restants is not None:
+                    restants_en_suspens = restants
                 log(
                     f"reviewer passe {passe} (claude):",
                     {
                         "important_corriges": corriges,
                         "important_restants": restants,
+                        "restants_en_suspens": restants_en_suspens,
                         "sha_final": sha_final,
                         "modifie": modifie,
                         "resume": rapport_txt,
                     },
                 )
+                rapport_precedent = rapport_txt
                 if not modifie or corriges == 0:
                     break
                 if passe == max_passes:
                     dernier_correctif_non_reverifie = True
                     break
                 diff_ref = head_avant
-        if revue_non_concluante:
+        if motifs_non_concluants:
+            details = "; ".join(dict.fromkeys(motifs_non_concluants))
             log(
-                "Revue non concluante, arbitrage requis (IMPORTANT_CORRIGES ou IMPORTANT_RESTANTS illisible) : "
+                f"Revue non concluante, arbitrage requis ({details}) : "
                 "ne pas intégrer la branche. SHA final :",
                 sha_final,
             )
-        elif restants_final:
+        elif restants_en_suspens:
             log(
-                f"Chaîne terminée avec {restants_final} constat(s) Important restant(s) : arbitrage requis, "
-                "ne pas intégrer la branche. SHA final :",
+                f"Chaîne terminée avec {restants_en_suspens} constat(s) Important restant(s) non levé(s) : "
+                "arbitrage requis, ne pas intégrer la branche. SHA final :",
                 sha_final,
             )
         elif dernier_correctif_non_reverifie:
@@ -292,11 +326,15 @@ else:
             log("reviewer_harnais=auto -> antigravity (CLI 'claude' absente sur PATH, repli R-AGY)")
         revue = None
         diff_ref = _base_sha
+        rapport_precedent = ""
+        restants_en_suspens = 0
+        motifs_non_concluants_ag: list[str] = []
         dernier_correctif_non_reverifie = False
         passe_finale = 0
         for passe in range(1, max_passes + 1):
             passe_finale = passe
             head_avant = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
+            exiger_statut_restants = restants_en_suspens > 0
             if passe == 1:
                 prompt_rev = (
                     f"Passe 1/{max_passes}. Worktree : {_wt_path}. Branche de base : {base_branch} ({_base_sha}).\n"
@@ -307,8 +345,14 @@ else:
                 prompt_rev = (
                     f"Passe {passe}/{max_passes} (vérification du correctif de la passe {passe - 1} uniquement).\n"
                     f"Worktree : {_wt_path}. Diff à relire : git diff {diff_ref}..HEAD.\n"
-                    f"Story :\n{story}"
+                    f"Rapport de la passe {passe - 1} :\n{rapport_precedent or '(vide)'}\n"
                 )
+                if exiger_statut_restants:
+                    prompt_rev += (
+                        f"La passe précédente laissait {restants_en_suspens} constat(s) Important restant(s) : "
+                        "statue sur chacun d'eux et mets restants_precedents_leves=true uniquement s'ils sont tous levés.\n"
+                    )
+                prompt_rev += f"Story :\n{story}"
             revue = await agent(
                 prompt_rev,
                 schema=schema_revue,
@@ -319,22 +363,40 @@ else:
             )
             head_apres = _git_stdout(str(_wt_path), "rev-parse", "HEAD")
             modifie = head_apres != head_avant
+            corriges = revue["important_corriges"]
+            restants = revue["important_restants"]
+            leves = revue.get("restants_precedents_leves") is True if exiger_statut_restants else None
+            if corriges > 0 and not modifie:
+                motifs_non_concluants_ag.append("important_corriges > 0 sans nouveau commit")
+            if exiger_statut_restants:
+                if leves is True:
+                    restants_en_suspens = restants
+                else:
+                    restants_en_suspens = max(restants_en_suspens, restants)
+            else:
+                restants_en_suspens = restants
             log(f"reviewer passe {passe}:", revue)
-            if revue["important_corriges"] == 0 or revue["important_restants"] == 0:
-                if passe == max_passes and modifie:
-                    dernier_correctif_non_reverifie = True
+            rapport_precedent = revue.get("resume") or ""
+            # Même règle qu'avec Claude : si du code a été commité pour corriger un Important,
+            # relancer une passe sur ce correctif (jusqu'à max_passes) ou signaler qu'il n'a pas été revérifié.
+            if not modifie or corriges == 0:
                 break
             if passe == max_passes:
-                if modifie:
-                    dernier_correctif_non_reverifie = True
+                dernier_correctif_non_reverifie = True
                 break
             diff_ref = head_avant
-        restants = revue["important_restants"] if revue else 0
         sha_final = revue["sha_final"] if revue else dev["sha"]
-        if restants:
+        if motifs_non_concluants_ag:
+            details = "; ".join(dict.fromkeys(motifs_non_concluants_ag))
             log(
-                f"Chaîne terminée avec {restants} constat(s) Important restant(s) : arbitrage requis, "
+                f"Revue non concluante, arbitrage requis ({details}) : "
                 "ne pas intégrer la branche. SHA final :",
+                sha_final,
+            )
+        elif restants_en_suspens:
+            log(
+                f"Chaîne terminée avec {restants_en_suspens} constat(s) Important restant(s) non levé(s) : "
+                "arbitrage requis, ne pas intégrer la branche. SHA final :",
                 sha_final,
             )
         elif dernier_correctif_non_reverifie:
