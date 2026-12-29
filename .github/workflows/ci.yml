@@ -20,7 +20,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40  # Windows : 27 min 50 avec les tests de la phase 3 du banc
+    timeout-minutes: 25  # Windows : 9 min 44 en 4 processus (38 min 12 avant)
     strategy:
       fail-fast: false
       matrix:
@@ -48,8 +48,9 @@ jobs:
           if [ -d venv-roue/Scripts ]; then BIN=venv-roue/Scripts; else BIN=venv-roue/bin; fi
           "./$BIN/agent-cost-kit-mesurer" --help
       # cosmic-ray (test_mutation_story.py) est installé à la demande par 'uv run --with'.
+      # 4 processus = les 4 cœurs des machines de CI ; loadgroup : les tests marqués xdist_group restent ensemble.
       - name: Suite complète
-        run: uv run --no-project --with pytest python -m pytest -q --tb=short
+        run: uv run --no-project --with pytest --with pytest-xdist python -m pytest -n 4 --dist loadgroup -q --tb=short --durations=15
 
   validation:
     name: validation

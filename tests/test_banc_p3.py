@@ -187,15 +187,20 @@ def tag(d: Path, nom: str, sha: str) -> None:
 
 
 @pytest.fixture
-def b3(banc, monkeypatch):  # noqa: F811
+def b3(banc, monkeypatch, gabarit):  # noqa: F811
     """Racine de P2 avec un livré R0 joué, racine de P3 vide, plan P3 calé sur les faux dépôts."""
     tmp = banc["tmp"]
-    for s in banc["plan"]["stories"].values():
-        tag(tmp / "gh" / s["depot"], "v0.1.0", s["base"])
-        tag(tmp / "gh" / s["depot"], "v2.0.0", s["tete"])
-    assert bp.prep_sources(banc["plan"], banc["rac"]) == []
-    for sid in banc["plan"]["stories"]:
-        bp.prep_spec(banc["plan"], banc["rac"], sid)
+
+    def preparer():
+        for s in banc["plan"]["stories"].values():
+            tag(tmp / "gh" / s["depot"], "v0.1.0", s["base"])
+            tag(tmp / "gh" / s["depot"], "v2.0.0", s["tete"])
+        assert bp.prep_sources(banc["plan"], banc["rac"]) == []
+        for sid in banc["plan"]["stories"]:
+            bp.prep_spec(banc["plan"], banc["rac"], sid)
+        livrer_r0({"p2": banc["rac"], "plan": banc["plan"]}, R0)
+
+    gabarit("b3", preparer)
     plan = p3.generer_plan()
     plan["stories"] = banc["plan"]["stories"]
     agents = tmp / "plugin" / "agents"
@@ -236,8 +241,7 @@ def b3(banc, monkeypatch):  # noqa: F811
         return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
     b = {**banc, "p2": banc["rac"], "rac": tmp / "rac3", "plan": plan, "plan_path": plan_path, "regler": regler,
-         "appels": appels, "etat": etat}
-    livrer_r0(b, R0)
+         "appels": appels, "etat": etat, "gabarit": gabarit}
     return b
 
 
@@ -258,7 +262,15 @@ def lance(b, cmd, *options) -> int:
 
 
 def prepare(b) -> None:
-    assert lance(b, "prep", "--sans-sync") == 0
+    """Commande `prep` ; la première du test est recopiée si elle a déjà été jouée depuis le même état."""
+    def jouer():
+        assert lance(b, "prep", "--sans-sync") == 0
+
+    etape = b.pop("gabarit", None)
+    if etape:
+        etape(f"prep-{b['plan_path'].stem}", jouer)
+    else:
+        jouer()
 
 
 def juge(b, *options) -> int:

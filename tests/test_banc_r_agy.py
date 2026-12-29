@@ -173,7 +173,7 @@ if p.get("important") is not None:
 
 
 @pytest.fixture
-def env_ragy(b4, monkeypatch):  # noqa: F811
+def env_ragy(b4, monkeypatch, gabarit):  # noqa: F811
     """Environnement complet isolé sous tmp_path, avec vrais lancer_role.py et mesurer_couts.py."""
     plan = br.generer_plan()
     plan["stories"], plan["reference"] = b4["plan"]["stories"], b4["plan"]["reference"]
@@ -209,7 +209,11 @@ def env_ragy(b4, monkeypatch):  # noqa: F811
             (b4["etat"] / nom).unlink(missing_ok=True)
 
     regler()
-    assert br.main(["prep", str(plan_path), "--sans-sync"]) == 0
+
+    def preparer():
+        assert br.main(["prep", str(plan_path), "--sans-sync"]) == 0
+
+    gabarit("r-agy", preparer)
     return {
         **b4,
         "plan": plan,
