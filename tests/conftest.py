@@ -76,7 +76,8 @@ class Gabarits:
     def etape(self, nom: str, construire):
         """Joue `construire()`, ou recopie ce qu'il avait écrit sous la racine. Rend sa valeur, copiée.
 
-        Elle est rejouée pour de vrai dès que le contenu de départ diffère."""
+        Elle est rejouée pour de vrai dès que le contenu de départ diffère. Variables d'environnement et
+        monkeypatch n'entrent pas dans la clé : un test qui les change avant l'étape appelle le code directement."""
         avant = _etat(self.racine)
         cle = (nom, _empreinte(self.racine, avant))
         fait = self.faits.get(cle)
@@ -130,5 +131,6 @@ def tmp_path(request, tmp_path):
 
 
 @pytest.fixture
-def gabarit(_gabarits, tmp_path):
+def gabarit(request, _gabarits, tmp_path):
+    assert "banc" in request.fixturenames, "`gabarit` suppose la racine vidée pour `banc`"
     return _gabarits.etape
