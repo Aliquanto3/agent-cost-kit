@@ -108,9 +108,11 @@ def depart_m9(rac: Path, plan: dict, source: dict, head: str) -> tuple[str, str 
     return sha, None
 
 
-def consigne_opus(e: dict, plan: dict, rac: Path, passe: int, depuis: str, exclus: list[str], constats: str) -> str:
+def consigne_opus(e: dict, plan: dict, rac: Path, passe: int, depuis: str, exclus: list[str], constats: str,
+                  points: str | None = None) -> str:
     """Passe 1 : ce que les six consignes de R0 à son relecteur ont en commun (transcriptions de P2), points du dev
-    compris, sans les conseils propres à une story. Passes suivantes : limitées au correctif de la précédente, comme dans R0."""
+    compris, sans les conseils propres à une story. Passes suivantes : limitées au correctif de la précédente, comme dans R0.
+    `points` (banc_p6.py) : ce texte à la place de `POINTS_DEV`."""
     s, sid = plan["stories"][e["story"]], e["story"]
     dossier = p3.dossier_clone(rac, e)
     clone, spec = bp.chemin_posix(dossier), bp.chemin_posix(rac / "specs" / f"{sid}.md")
@@ -131,7 +133,8 @@ def consigne_opus(e: dict, plan: dict, rac: Path, passe: int, depuis: str, exclu
                 "un test, et consigne la revue.\n\n"
                 f"Spec d'entrée : {spec}. Ne la modifie JAMAIS (elle appartient au harnais). {revue}\n{interdits}\n\n"
                 f"Liste du second avis (à vérifier, pas à croire) :\n\n{constats.strip()}\n\n"
-                f"Points signalés par le dev, à examiner aussi :\n{POINTS_DEV[(sid, e['essai'])]}\n\n"
+                f"Points signalés par le dev, à examiner aussi :\n"
+                f"{POINTS_DEV[(sid, e['essai'])] if points is None else points}\n\n"
                 "Si tu modifies du code : tests ciblés (E2E compris si tu touches au front), puis les commandes de "
                 "vérification du projet (CLAUDE.md, AGENTS.md ou CI du clone), au premier plan. Commit (message "
                 f"terminé par le trailer Co-Authored-By d'usage).\n{fin}\n")
@@ -163,7 +166,7 @@ def correctif_code(clone: Path, avant: str) -> bool:
 
 def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, sans_oracles: bool) -> list[str]:
     """Avis de Helium à l'aveugle, puis les passes d'Opus. Rend les harnais effectivement appelés."""
-    out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
+    out = rac / "out" / e["id"].replace("/", "__")
     res.update(passes=0, detail_passes=[], couts={"helium": None, "opus": []}, cout_reserve_usd=MAX_HELIUM_USD)
     exclus, constats, appeles = p3.avis_agy(e, plan, rac, res, delai)
     depense = 0.0
@@ -175,16 +178,26 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
         res["cout_reserve_usd"] = round(depense, 4)
     if res["incidents"]:  # avis absent ou essai non retenu : Opus n'est pas payé
         return appeles
+    appeles = passes_opus(e, plan, rac, res, sha_dev, delai, depense, appeles, exclus, constats)
+    p3.controle_livre(e, plan, rac, res, sha_dev, sans_oracles)
+    return appeles
 
+
+def passes_opus(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, depense: float,
+                appeles: list[str], exclus: list[str], constats: str, points: str | None = None,
+                reserve: float = 0.0, isolement=None) -> list[str]:
+    """Les passes d'Opus depuis `sha_dev`, `depense` étant celle de l'essai avant elles. `reserve` : montant à garder
+    sous le plafond ; `isolement(role, aboutis)` : contrôle des accès d'une passe (défaut : celui de M9)."""
+    out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
     total, avant, depuis = plan["plafonds"]["total"], sha_dev, sha_dev
     for passe in range(1, PASSES_MAX + 1):
         # l'essai en cours n'a pas de resultat.json : engage() ne le compte pas
-        prevu = p3.engage(rac, plan) + depense + p3.MAX_OPUS_USD
+        prevu = p3.engage(rac, plan) + depense + p3.MAX_OPUS_USD + reserve
         if prevu > total:
             res["incidents"].append(f"{e['config']} : plafond : passe {passe} d'Opus non lancée ({prevu:.2f} $ avec "
                                     f"elle, plafond {total:.0f} $)")
             break
-        consigne = consigne_opus(e, plan, rac, passe, depuis, exclus, constats)
+        consigne = consigne_opus(e, plan, rac, passe, depuis, exclus, constats, points)
         # pilote coupé pendant la passe : le coût mesuré des appels finis, et cette passe au plus cher
         res["cout_reserve_usd"] = round(depense + p3.MAX_OPUS_USD, 4)
         p3.note_lancement(out, res, None)
@@ -204,7 +217,9 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
         aboutis = p3.controle_opus(e, plan, rac, res, appel, code, role, f"Opus passe {passe}")
         # les racines de P2 et P3 portent la suite de R0 : y lire annule la comparaison
         anciens = [a for a in aboutis if "racine P2" in a or "racine P3" in a]
-        if anciens:
+        if isolement:
+            isolement(role, aboutis)
+        elif anciens:
             res["incidents"].append(f"{e['config']} : accès d'Opus à un banc antérieur : " + p3.resume(anciens))
         head = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
         annonce = important(p3.lit_rapport(out / role / "rapport.md"))
@@ -220,7 +235,6 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
         elif not (code_commite and annonce):
             break
         depuis, avant = avant, head
-    p3.controle_livre(e, plan, rac, res, sha_dev, sans_oracles)
     return appeles
 
 
