@@ -1,6 +1,6 @@
 ---
 title: "Bancs de conclusion : A1 contre R0, relecteur 5.6, consigne du relecteur, stories hors échantillon"
-status: proposé
+status: phase 7 jouée (2026-12-30), phase 10 non lancée, phases 8 et 9 en attente d'accord
 date: 2026-12-30
 prerequis: phases 2 à 6 et R-AGY closes (docs/banc-multi-harnais.md)
 ---
@@ -74,6 +74,8 @@ Demandé par Anaël le 2026-12-30 : conclure sur les points en suspens du kit 0.
 
 **Contrôle de la méthode.** Si les deux lecteurs s'écartent de plus de 2 au total sur une même configuration et une même story, le comptage n'est pas assez stable pour un seuil de 3 : le dire, et doubler les lecteurs en phase 10.
 
+**Résultat (2026-12-30).** Q : `R0` 8, `R0-S` 9, `A1` 15. `R0` reste, l'orchestrateur est gardé, phase 10 non lancée. Lecteurs sans désaccord medium+. Lecture : 9,43 $. Détail : `docs/banc-multi-harnais.md`, « Phase 7 ».
+
 ## Phase 8 — réglage du relecteur sur les modèles 5.6
 
 **Question.** Le relecteur Opus medium vient de mesures sur les 5.5. Tient-il sur les 5.6, et un avis de Helium **avant** la première relecture apporte-t-il quelque chose ?
@@ -131,7 +133,7 @@ Texte ajouté, figé :
 
 **Matière.** `usine-6-13` et `frugal-9-4`, 3 essais. Configurations : `R0`, plus `R0-S` et `A1` si la phase 7 les garde. Au plus 18 chaînes. Coût attendu par chaîne : 3,2 $, 2,2 $ et 2,5 $. Toutes rejouées, avec les mêmes versions de Claude Code et du plugin. `R0` prend l'orchestrateur de P2, `R0-S` le script de P6, `A1` les rôles de `banc_r_agy.py` : Helium medium développeur et second avis, Opus medium relecteur.
 
-**Non lancée** si la phase 7 écarte `A1` et `R0-S`.
+**Non lancée** si la phase 7 écarte `A1` et `R0-S`. C'est le cas depuis le 2026-12-30.
 
 **Lecture.** Comme en phase 7, avec deux lecteurs par story. La liste de défauts part des fiches ; les lecteurs l'établissent ensemble avant de compter.
 

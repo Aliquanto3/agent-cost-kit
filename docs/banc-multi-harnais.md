@@ -325,6 +325,7 @@ Protocole et résultats détaillés : `docs/spec-banc-r-agy.md` (PR #159). Quest
 
 - **`R-AGY` (100 % Antigravity)** : 1,66 $ (`usine-6-12`, 63 % de `R0`) et 2,06 $ (`frugal-9-3`, 54 % de `R0`, en partie grâce à l'orchestration Python sans LLM contre un orchestrateur Opus en `R0`), mais **pas au niveau qualité** (`Q = 9` vs `6` sur `usine-6-12` ; `f04` 3/3, proxy `trust_env` 0/3, chronomètre dans `aria-live` 3/3).
 - **`A2` vs `A3` (lecture en aveugle des 12 diffs)** : **+9** vrais défauts `medium+` corrigés pour Opus (`A2`) contre **+2** pour le témoin Neon (`A3`), 0 régression (écart **+7**, seuil `>= +3`) → le gain provient de Claude Opus, pas d'une passe supplémentaire.
+- *(Le `Q = 6` contre `11` en `R0` ci-dessous est corrigé en phase 7 : 15 contre 8 avec la même grille.)*
 - **`A1` (Helium dev + Helium avis + Opus remplace Neon) entre comme schéma optimisé pour Antigravity** : `Q = 6` cumulé (`4` sur `u612`, `2` sur `f93`, vs `13` en `R-AGY` et `11` en `R0`), **3/3** dans le code sur `f04`, `/v1`, protection proxy, anti-fuite de clé et `aria-live`, pour **2,42 $** (`u612`, +46 % vs `R-AGY`, 92 % de `R0`, dont 0,54 $ Gemini / 1,89 $ Claude) et **2,59 $** (`f93`, +26 % vs `R-AGY`, 68 % de `R0`, dont 0,90 $ Gemini / 1,70 $ Claude) ; surcoût face à `R-AGY` accepté par Anaël (2026-12-29). `R0` sans orchestrateur est calculé à **2,09 $** et **3,10 $**, contre 2,42 $ et 2,59 $ pour `A1`, à confirmer par le banc `R0-S`. `A1` domine `A2` en coût (-0,18 à -0,78 $/story) et en propreté du code en évitant les passes Neon avant Opus.
 - **`A4` (Sonnet dev + Helium avis + Neon relecteur, 2 essais `u612`)** : 1,81 $ (69 % de `R0`), `f04` évité 2/2 mais Neon laisse passer `/v1` (0/2), `f06` (0/2) et proxy sur `e3` (`Q = 5` sur 2 essais) → le levier Claude est à la relecture (`A1`), pas au dev (`A4`).
 
@@ -363,7 +364,7 @@ Défauts medium+ restés dans le livré, relevés à neuf dans les 12 livrés (R
 | R0 | 0, 0, 2 | 2 | 2, 2, 2 | 6 | 8 |
 | R0-S | 1, 2, 1 | 4 | 3, 1, 1 | 5 | 9 |
 
-Ces comptes ne se comparent pas à ceux des phases passées (Q(R0) = 11), relevés avec une autre liste et d'autres gravités. A1 et R-AGY n'ont pas été relus ici.
+Ces comptes ne se comparent pas à ceux des phases passées (Q(R0) = 11), relevés avec une autre liste et d'autres gravités. A1 et R-AGY n'ont pas été relus ici ; A1 l'a été en phase 7.
 
 - **`modeles_par_tache` garde un modèle Claude en mode local** : trois R0-S sur trois, un R0 sur trois (e3). La trace et la clé de cache nomment `claude-haiku-5-5`, qui n'a pas répondu.
 - **Proxy système non neutralisé** : R0-S e2 seulement. Le prompt part au proxy, constaté avec un proxy factice.
@@ -394,3 +395,56 @@ Gravités de rechange listées par les lecteurs avant l'ouverture de la correspo
 - Lecture sur des livrés privés de leurs fichiers Markdown. Aucun vrai `llama-server` ni lecteur d'écran.
 - Deux stories déjà utilisées, trois essais, un lecteur par story.
 - Pièces : `_hors-depot/banc-0.34.0-p6/lecture/` (comptes, rapports, sondes, empreintes).
+
+## Phase 7 — relecture croisée de R0, R0-S et A1, 2026-12-30
+
+Protocole : `docs/spec-bancs-conclusion.md`. Les 18 livrés déjà payés de `R0` (phase 2), `R0-S` (phase 6) et `A1` (banc Antigravity) sont relus en aveugle avec une seule grille. Deux lecteurs Opus indépendants par story. Aucune chaîne rejouée. Niveau `indicatif`.
+
+### Décision
+
+- **`R0` reste la référence sous Claude Code.** `A1` laisse 15 défauts medium+, contre 8 pour `R0`, et dépasse le seuil (+1) sur les deux stories. `A1` ne sert que sous Antigravity.
+- **L'orchestrateur est gardé.** `R0-S` dépasse sur `usine-6-12` (4 contre 2) chez les deux lecteurs. Fragile : voir « Sensibilité ».
+- **Phase 10 non lancée** : aucune configuration n'est gardée pour elle.
+
+### Défauts medium+ restés dans le livré, comptes figés en aveugle
+
+| Configuration | `usine-6-12` | Q | `frugal-9-3` | Q | Total | Coût des 6 chaînes |
+|---|---|---:|---|---:|---:|---:|
+| R0 | 0, 0, 2 | 2 | 2, 2, 2 | 6 | 8 | 19,28 $ |
+| R0-S | 1, 2, 1 | 4 | 3, 1, 1 | 5 | 9 | 13,36 $ |
+| A1 | 1, 2, 2 | 5 | 4, 2, 4 | 10 | 15 | 15,06 $ |
+
+Aucun défaut high. Les comptes de `R0` et `R0-S` sont ceux de la phase 6, essai par essai.
+
+**Correction.** Le « 6 contre 11 » en faveur d'`A1` (banc Antigravity) ne tient pas : ces deux comptes venaient d'un juge inconstant et de lectures différentes. Avec la même grille, l'écart s'inverse.
+
+Ce qui reste dans `A1` :
+
+- `usine-6-12` : `modeles_par_tache` garde un modèle Claude en mode local (3 essais sur 3) ; `USINE_LLM_LOCAL_URL` posée dans `.env` est ignorée sans que ce soit signalé (e2, e3).
+- `frugal-9-3` : chronomètre qui continue après une panne ou une sortie invalide (3 sur 3), bandeau figé avec un juge cloud (3 sur 3), bandeau resté sur « chargement » quand rien n'est noté, ou sur une comparaison antérieure à la 9.3 (e1, e3).
+
+### Stabilité de la lecture
+
+Aucun désaccord medium+ entre les deux lecteurs, sur 18 livrés. Quatre désaccords low, tranchés par sonde ou par le code avant d'ouvrir la correspondance. Le contrôle de la méthode est donc passé. Les deux lecteurs partagent toutefois la même grille : leur accord montre qu'elle s'applique de façon stable, pas qu'elle est complète.
+
+### Sensibilité
+
+Deux gravités discutables, notées avant d'ouvrir la correspondance :
+
+| Changement | `A1` contre `R0` | `R0-S` contre `R0` |
+|---|---|---|
+| Compte retenu | 5 / 2 et 10 / 6 : dépasse | 4 / 2 et 5 / 6 : dépasse |
+| Chronomètre (F06c) en low | 5 / 2 et 7 / 6 : dépasse | inchangé : dépasse |
+| `modeles_par_tache` (U10a) en low | 2 / 1 et 10 / 6 : dépasse | 1 / 1 et 5 / 6 : **tiendrait** |
+| Les deux en low | 2 / 1 et 7 / 6 : au niveau, jamais mieux | 1 / 1 et 5 / 6 : **tiendrait** |
+
+- `A1` n'est mieux que `R0` dans aucun cas.
+- Le verdict sur `R0-S` tient à une seule gravité, comme en phase 6. Cette lecture confirme les faits, pas cette gravité.
+
+### Coût et limites
+
+- Lecture : **9,43 $** en équivalent API pour quatre lecteurs (2,18 à 2,62 $ chacun), borne basse de `mesurer_couts.py`, sur le quota Claude. Orchestration non comptée.
+- La grille vient de la phase 6, établie sur `R0` et `R0-S`. Les lecteurs pouvaient l'étendre : aucun ajout medium+.
+- Deux stories, trois essais. Livrés lus sans leurs fichiers Markdown. Tests E2E navigateur non lancés, aucun vrai `llama-server`.
+- `R-AGY` n'a pas été relu : son écart avec `A1` (13 contre 6) repose toujours sur l'ancienne lecture.
+- Pièces : `_hors-depot/banc-0.34.0-p7/lecture/` (comptes, preuves, arbitrage, sondes, empreintes).
