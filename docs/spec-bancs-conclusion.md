@@ -184,3 +184,25 @@ Le dernier cas ferme la question exprès : un troisième banc coûterait plus qu
 9. **Given** un incident, **then** la série s'arrête et l'essai n'est rejoué qu'avec `--only <id> --rejouer`.
 10. **Given** des comptes figés d'exemple, **then** `decision` rend chaque ligne des tableaux ci-dessus, cas limites compris (valeurs attendues écrites en dur). Un fichier modifié après `figer` est refusé.
 11. Les tests des autres phases passent sans changement d'attente. Aucun test n'appelle un vrai modèle.
+
+## Rapport de développement
+
+Pilote : `bancs/phase2-0.34.0/banc_conclusion.py` ; tests : `tests/test_banc_conclusion.py`. Règles et plafonds inchangés. Aucun modèle réel lancé.
+
+**Écarts et choix, du plus au moins important**
+
+1. **Phase 9, cas absent du tableau** : un gain d'au moins 4, mais avec plus de 2 faux constats en plus ou plus de 130 % du coût. `decision` rend « gain sous réserve : rien ne change ».
+2. **Phase 9, relecteur Vibe** : lancer_role.py lit d'abord le `reviewer.toml` installé dans `~/.vibe`. `verifier` et `run` refusent s'il diffère de celui du plugin 0.42.0.
+3. **Phase 9, passe unique** : la consigne est la relecture complète de la phase 5 et sa phrase d'isolement, car les specs de `tete` contiennent déjà une section Revue. La lecture ne garde que les constats étiquetés ; une réponse aux trois questions sans étiquette n'est donc pas comptée.
+4. **Phase 7, deux exclusions** : si `A1` et `R0-S` sont tous deux écartés, la phase 10 n'a plus rien à comparer. `decision` l'annonce et `run` refuse.
+5. **« Doubler les lecteurs »** : 4 lecteurs au lieu de 2 en phase 10, puis l'arbitrage.
+6. **Venv** : `prep` clone sans venv ; il est créé au début de l'essai et supprimé à la fin. Le disque ne tient pas 24 venv.
+7. **Plafonds non donnés par la spec** : 1 $ par relecture Vibe, 0,60 $ par avis de Helium, 6 $ par essai `R0` ou `R0-S`, 4,60 $ pour lancer un essai `A1`. Un coût non mesuré compte au plafond de l'appel.
+8. **Phase 8, grille** : la lecture inclut les six relectures de la phase 6, pour la clause du témoin (30 correctifs au lieu de 24).
+9. **Phases 7 et 8, grille** : le rapport de la phase 6 mêle définitions et résultats par livré. Les précisions des défauts dédoublés (`U03a`, `F07b`...) sont réécrites sans les résultats, dans `PRECISIONS`.
+10. **Coût de `A1` en phase 7** : le développeur et le second avis de R-AGY y sont ajoutés (2,42 et 2,59 $ en moyenne).
+11. **Noms de modèles dans les paquets** : ceux qui font partie du code livré (`claude-haiku-5-5`, `mistral-large-latest`) restent ; ils ne disent rien de la configuration.
+
+**Fichiers d'autres phases touchés**, par paramètre optionnel ou valeur par défaut : `banc_p4.passes_opus` (`claude`, `plafond`, `consigne_passe`), `banc_p5.ecrit_aveugle` (`nom_correspondance`), `banc_p6.reserve_juge` (plan sans juge), `banc_r_agy.dossier_clone` et `lectures_interdites` (configuration inconnue).
+
+**À faire avant de payer** : libérer du disque (seuil de 25 Go), réinstaller les agents Vibe et valider les fiches f01, f03, f09, f10 et f13 (phase 9), rendre la décision de la phase 7 (phase 10).
