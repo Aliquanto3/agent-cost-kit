@@ -232,3 +232,14 @@ Ni règle de décision ni plafond changés. Aucun modèle lancé.
 - Complexité : 0 constat.
 
 Proposé pour REVIEW.md : « Banc à plusieurs bras : le modèle et l'effort servis se vérifient dans la transcription, jamais dans la commande seule. »
+
+### Passe 2 (2026-12-30, SHA revu f5e424d38c92be0d8501b0078a3dc296d077e11c, CI Ubuntu et validations vertes, Windows en cours)
+
+Relu : `e9d2811..f5e424d`. Aucun constat Important, aucun code changé, aucun modèle lancé.
+
+- Réglage servi, sans défaut : la même lecture (`mc.appels`, hors `subagents`) sur les transcriptions réelles des phases 4 à 6 rend `claude-opus-5-6/medium`, et rien d'autre, pour les 31 appels du relecteur. Aucun effort absent, aucun Haiku auxiliaire dans ces sessions. `high` et Sonnet relecteur restent à constater au premier essai `H` et `S`.
+- Travail non commité, sans défaut : tous les clones gardés des phases 2 à 6 sont propres. `uv.lock` est à jour aux trois têtes de la phase 9 (`uv lock --check`) : `uv sync` ne le modifiera pas.
+- Revue non consignée, sans défaut pour Claude : les 12 relecteurs de la phase 5, même consigne, ont tous commité un Markdown. Aucun essai passé n'a de relecteur Vibe : s'il ne commite pas, la série s'arrête au premier essai `vibe`, comme voulu.
+- Plan figé, sans défaut : les quatre plans commités passent `controle_plan` sans écart ni avis.
+- **Nit**, low, noté : phase 9, l'effort servi à Vibe n'est pas lu, seul son modèle l'est. `T` et `Q` reçoivent la même option : la comparaison n'est pas biaisée.
+- Complexité : 0 constat.
