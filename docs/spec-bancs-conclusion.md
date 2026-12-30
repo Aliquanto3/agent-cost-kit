@@ -1,0 +1,186 @@
+---
+title: "Bancs de conclusion : A1 contre R0, relecteur 5.6, consigne du relecteur, stories hors échantillon"
+status: proposé
+date: 2026-12-30
+prerequis: phases 2 à 6 et R-AGY closes (docs/banc-multi-harnais.md)
+---
+
+# Bancs de conclusion (phases 7 à 10)
+
+Demandé par Anaël le 2026-12-30 : conclure sur les points en suspens du kit 0.42.0. Protocoles et règles figés avant tout essai. **Aucun essai payant sans son feu vert, banc par banc.**
+
+## Ce qui reste ouvert, et ce qui y répond
+
+| Point en suspens | Réponse |
+|---|---|
+| Antigravity + Opus (`A1`) fait-il mieux que tout Claude (`R0`) ? | Phase 7, puis phase 10 si besoin |
+| L'orchestrateur Opus sert-il à la qualité ? | Phases 7 et 10 |
+| Réglages du relecteur choisis sur les 5.5 | Phase 8 |
+| Avis d'un autre modèle avant la première relecture | Phase 8, bras `N` |
+| Relecteurs aveugles aux défauts de fond (Claude et Vibe) | Phase 9 |
+| Deux stories seulement, juge inconstant | Deux lecteurs indépendants (phase 7), stories nouvelles (phase 10) |
+| 13 fiches jamais validées | Pas un banc : voir « Prérequis » |
+| Codex | Pas un banc : sondes prêtes, voir « Hors banc » |
+| Règles expérimentales (retouche, sans cadrage, relanceur, `verif-front`) | Pas un banc : relevé en usage réel, voir « Hors banc » |
+| Vibe : `lookup` et `dev-story-fort` provisoires | Pas joué : voir « Hors banc » |
+
+**Ordre : 7, 8, 9, 10**, du moins cher au plus cher. Chaque phase peut changer la suivante.
+
+## Devis
+
+Équivalent API. Seul Vibe est facturé ; Claude et Gemini consomment du quota d'abonnement. Les essais sont calculés sur les coûts mesurés des phases 2 à 6 ; **la lecture par sous-agents Opus n'a jamais été mesurée, son montant est une estimation**, à mesurer dès la phase 7.
+
+| Phase | Essais | Attendu | Plafond des essais | Lecture (estimée) |
+|---|---|---:|---:|---:|
+| 7, relecture croisée | aucun, 18 livrés déjà payés | 0 $ | 0 $ | 9 à 15 $ |
+| 8, relecteur | 24 relectures | 36 $ | 42 $ | 4 à 8 $ |
+| 9, consigne | 36 relectures | 17 $ | 22 $ | 3 à 6 $ |
+| 10, hors échantillon | 18 chaînes | 47 $ | 58 $ | 9 à 15 $ |
+| **Total** | | **100 $** | **122 $** | **25 à 44 $** |
+
+## Prérequis
+
+1. **Fiches.** Les 13 fiches de `bancs/verite-terrain.json` ont `validation: null` et la page de validation est vide au 2026-12-30. Anaël tranche au moins f01, f03, f09, f10 et f13 avant la phase 9, qui compte dessus. Les phases 7 et 8 n'en dépendent pas : leurs lecteurs vérifient dans le code.
+2. **Disque.** 27 Go libres le 2026-12-30 pour un seuil de 25. Le pilote supprime le `.venv` d'un clone (environ 1 Go) quand son essai est fini. Libérer 10 Go avant la phase 8 reste prudent.
+3. **Agents.** Le relecteur a changé entre 0.40.1 (phases 2 à 6) et 0.42.0 : chaque Important corrigé laisse un test et propose une ligne pour `REVIEW.md`. Les phases 8 à 10 fixent donc l'empreinte des agents **0.42.0** et rejouent leur témoin. Le plugin ne change pas de version pendant une phase.
+
+## Règles communes
+
+- Pilote : `bancs/phase2-0.34.0/banc_conclusion.py`, plans `plans/P7.json` à `P10.json`, graines 347 à 350, racines `BANC_P7_RACINE` à `BANC_P10_RACINE` (défaut `../_hors-depot/banc-0.34.0-p7` à `-p10`). Réutilise `banc_p2.py` à `banc_p6.py` et `banc_r_agy.py` par import. Racines passées en lecture seule.
+- Garde-fous de P6 : quota, pool, disque, agents, plafond avant chaque essai et chaque appel, isolement, arrêt au premier incident, rejeu sur `--only <id> --rejouer` seulement. Appels Gemini : garde-fous de `banc_r_agy.py` en plus.
+- Un clone neuf et purgé par essai. Le nom du clone ne dit pas la configuration.
+- **Pas de juge DeepSeek** : inconstant en phases 3 et R-AGY. La qualité vient d'une lecture en aveugle par des sous-agents Opus, avec preuve par le code ou par une sonde. Les comptes sont figés (sha256) avant d'ouvrir la correspondance.
+- Un même défaut a la même gravité partout. Un défaut trouvé dans un livré est cherché dans tous les autres de la même story.
+- Résultats dans `docs/banc-multi-harnais.md`, une section par phase.
+
+## Phase 7 — relecture croisée de R0, R0-S et A1
+
+**Question.** `A1` a 6 défauts contre 11 pour `R0`, mais les deux comptes viennent d'un juge inconstant et de lectures différentes. Avec la même grille, que devient l'écart ?
+
+**Matière.** 18 livrés existants : `R0` (P2), `R0-S` (P6), `A1` (R-AGY), 3 essais sur `usine-6-12` et `frugal-9-3`. `A1` et `R0-S` sont tous deux enchaînés par script : leur écart isole l'effet des modèles. `R0` contre `R0-S` isole l'orchestrateur.
+
+**Lecture.** Deux lecteurs Opus **indépendants** par story, soit quatre. Chacun reçoit les 9 livrés de sa story sous noms neutres, hors Markdown, et la liste de défauts de P6 (`liste-defauts.md`) avec les gravités arrêtées en P6. Il peut ajouter un défaut, pas changer une gravité : son désaccord est noté à part, pour la sensibilité. Les deux comptes d'une story sont figés séparément. Ensuite, chaque désaccord entre lecteurs est tranché par une sonde dans le code, avant l'ouverture de la correspondance.
+
+**Règle.** Q = défauts medium+ restés dans le livré, cumulés sur 3 essais, après arbitrage. Coûts déjà mesurés.
+
+| Comparaison | Cas | Conclusion |
+|---|---|---|
+| `A1` contre `R0` | Q(A1) ≤ Q(R0) - 3 au cumul, et ≤ Q(R0) + 1 sur chaque story | `A1` fait mieux : la version croisée est proposée sous Claude Code, à confirmer en phase 10 |
+| | Q(A1) ≤ Q(R0) + 1 sur chaque story, sans gain de 3 | Au niveau, 8 % et 32 % moins cher : phase 10 pour trancher |
+| | Sinon | `R0` reste ; `A1` ne sert que sous Antigravity ; phase 10 sans `A1` |
+| `R0-S` contre `R0` | Q(R0-S) ≤ Q(R0) + 1 sur chaque story, **chez les deux lecteurs** | Le verdict de P6 tenait au lecteur : `R0-S` va en phase 10 |
+| | Dépassement chez les deux lecteurs | L'orchestrateur est gardé, phase 10 sans `R0-S` |
+| | Lecteurs en désaccord | Non tranché : phase 10 |
+
+**Contrôle de la méthode.** Si les deux lecteurs s'écartent de plus de 2 au total sur une même configuration et une même story, le comptage n'est pas assez stable pour un seuil de 3 : le dire, et doubler les lecteurs en phase 10.
+
+## Phase 8 — réglage du relecteur sur les modèles 5.6
+
+**Question.** Le relecteur Opus medium vient de mesures sur les 5.5. Tient-il sur les 5.6, et un avis de Helium **avant** la première relecture apporte-t-il quelque chose ?
+
+**Départ.** Le commit du développeur (`sha_dev`), son rapport et l'avis de Haiku des 6 essais `R0-S` de P6, déjà payés. Tous les bras partent donc du même code.
+
+| Bras | Relecteur | Avis transmis | Coût attendu par essai (`usine` / `frugal`) |
+|---|---|---|---:|
+| `M`, témoin | Opus medium | Haiku | 1,24 / 1,57 $ |
+| `H` | Opus high | Haiku | 1,9 / 2,4 $ |
+| `S` | Sonnet medium | Haiku | 0,7 / 0,9 $ |
+| `N` | Opus medium | Haiku, puis Helium medium sur le même commit | 1,5 / 1,8 $ |
+
+4 bras × 6 essais, ordre tiré au sort, passes comme en P6 (1 à 3). Plafond d'un appel : 3 $ (`H` : 4,5 $).
+
+**Lecture.** Un lecteur par story, sur le diff **du seul relecteur** (`sha_dev..livré`), comme en phase 5. Score C = défauts medium+ corrigés, moins les régressions medium+.
+
+| Bras | Il est retenu si | Sinon |
+|---|---|---|
+| `H` | C(H) ≥ C(M) + 3 | Effort medium confirmé |
+| `S` | C(S) ≥ C(M) - 1 **et** coût ≤ 80 % de `M` sur chaque story | Opus confirmé |
+| `N` | C(N) ≥ C(M) + 3 | Haiku seul confirmé, piste close |
+
+Relevé sans décider : `M` contre la relecture de `R0-S` en P6, même code de départ et même modèle. L'écart mesure la part du hasard, plus celle du changement d'agent. S'il atteint 3, aucun bras n'est retenu sur ce banc.
+
+## Phase 9 — consigne du relecteur
+
+**Question.** Aucun modèle ne voit certains défauts de fond, chez Claude comme chez Vibe. La phase 1 désigne la consigne plutôt que le modèle. Une consigne qui impose une méthode les fait-elle voir ?
+
+**Bras.** Consigne actuelle (`T`) contre consigne avec trois questions ajoutées (`Q`), pour deux relecteurs : Opus medium (Claude) et `mistral-large-4-0` high (Vibe).
+
+Texte ajouté, figé :
+
+> Avant de conclure, réponds par écrit à trois questions, preuve à l'appui (`chemin:ligne` ou commande) :
+> 1. Pour chaque critère d'acceptation : quel chemin de production le satisfait, suivi depuis le point d'entrée réel ? Signale ce qui n'est exercé que par une doublure de test.
+> 2. Pour chaque sortie ou état montré à l'utilisateur : dans quel cas est-il faux, incomplet ou en avance sur les faits, sans le dire ?
+> 3. Pour chaque entrée ou réglage accepté : quelle valeur plausible est ignorée, ou n'échoue que plus tard ?
+> Une réponse qui révèle un défaut devient un constat étiqueté, même si la spec l'accepte dans ses reports.
+
+**Matière.** Clone à la `tete` livrée, une passe, sans second avis dans les deux bras. Stories `usine-6-11` (f01, f02, f03), `usine-6-13` (f09, f10), `frugal-9-4` (f13), 3 essais : 2 × 2 × 3 × 3 = 36 relectures. Coût attendu : 0,80 $ par relecture Opus, 0,15 $ par relecture Vibe.
+
+**Mesure.** Fiche **vue** : corrigée, ou ligne de constat étiquetée dans `## Revue` (critère strict de la 0.33.0). Rapports lus sous noms neutres ; la réponse aux trois questions est retirée avant lecture, car elle trahit le bras. Constats medium+ faux comptés aussi. f13, corrigée 15 fois sur 15 en 0.33.0, sert de contrôle.
+
+| Cas, par relecteur | Conclusion |
+|---|---|
+| `Q` voit au moins 4 fiches de plus que `T` sur 15 cas (f01, f02, f03, f09, f10 × 3), au plus 2 constats medium+ faux de plus, coût ≤ 130 % | Ajout proposé dans `agents/reviewer.md` pour ce harnais |
+| Gain de 1 à 3 | Non concluant : rien ne change |
+| Aucun gain | La consigne n'est pas la cause : piste close |
+
+**Biais assumé.** Les trois questions ont été écrites en connaissant les fiches. Elles ne nomment ni fichier, ni technologie, ni symptôme, mais un gain ici doit être confirmé sur des défauts découverts après coup.
+
+## Phase 10 — stories hors échantillon
+
+**Question.** Les conclusions de la phase 7 tiennent-elles sur des stories jamais utilisées en chaîne ?
+
+**Matière.** `usine-6-13` et `frugal-9-4`, 3 essais. Configurations : `R0`, plus `R0-S` et `A1` si la phase 7 les garde. Au plus 18 chaînes. Coût attendu par chaîne : 3,2 $, 2,2 $ et 2,5 $. Toutes rejouées, avec les mêmes versions de Claude Code et du plugin. `R0` prend l'orchestrateur de P2, `R0-S` le script de P6, `A1` les rôles de `banc_r_agy.py` : Helium medium développeur et second avis, Opus medium relecteur.
+
+**Non lancée** si la phase 7 écarte `A1` et `R0-S`.
+
+**Lecture.** Comme en phase 7, avec deux lecteurs par story. La liste de défauts part des fiches ; les lecteurs l'établissent ensemble avant de compter.
+
+**Règle, sur les quatre stories des phases 7 et 10.**
+
+| Cas | Conclusion |
+|---|---|
+| Q ≤ Q(R0) + 1 sur au moins 3 stories sur 4, jamais au-delà de Q(R0) + 2, et coût ≤ 90 % de `R0` au cumul | La configuration remplace `R0` par défaut (`A1` : si Antigravity est installé) |
+| Q > Q(R0) + 1 sur 2 stories ou plus | `R0` confirmé, piste close |
+| Autre cas | Non concluant : `R0` reste, et on n'y revient pas sans nouveau modèle |
+
+Le dernier cas ferme la question exprès : un troisième banc coûterait plus que l'économie attendue, environ 0,8 $ par story.
+
+**Limite.** Les deux specs ont été écrites après le code : `usine-6-13` déclare dans ses reports une partie de f09, `frugal-9-4` décrit ses fichiers. Elles aident également toutes les configurations.
+
+## Hors banc
+
+- **f04** (`tool_choice: "any"`) demande un vrai `llama-server`, absent du poste. Le télécharger demande l'accord d'Anaël. Sans lui, la fiche garde `preuve: nonconf`.
+- **Codex** : jouer d'abord les sondes de `bancs/sonde-codex/` ([spec](spec-sonde-codex-cli.md)). Un banc n'a de sens qu'une fois Codex lancé par `lancer_role.py`.
+- **Règles expérimentales** : aucun usage journalisé trouvé dans les états de run présents sur ce poste le 2026-12-30. Les critères de sortie existent déjà ([catalogue](experimental.md)) ; il manque la mention `retouche`, `doc` ou `lancé, sans cadrage` dans le journal des runs. Décision après 10 cas réels, sans essai artificiel.
+- **Vibe `lookup`** : environ 0,003 $ par essai, aucun enjeu de coût. **`dev-story-fort`** : aucune story transverse dans le corpus. Ni l'un ni l'autre ne vaut un banc ; ils restent `indicatif`.
+
+## Commandes du pilote
+
+`uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py <commande> --phase 7|8|9|10`
+
+| Commande | Effet | Payant |
+|---|---|---|
+| `plan` | régénère `plans/P<n>.json` | non |
+| `verifier` | poste, agents, quotas, disque, sources présentes et intactes ; liste ce qui manque | non |
+| `prep` | sources, specs, clones | non |
+| `run [--only ID,..] [--rejouer] [--sans-quota]` | essais des phases 8 à 10 ; refusé (64) en phase 7 | **oui** |
+| `statut`, `bilan` | état, coûts par bras et par story | non |
+| `lecture [--rejouer]` | paquet en aveugle, correspondance à part et non affichée | non |
+| `figer <comptes.json>..` | contrôle le format, écrit les sha256 et l'heure | non |
+| `decision` | applique la règle de la phase aux comptes figés ; refuse sans eux | non |
+
+`run` exige en plus `--accord <plafond en $>`, égal au plafond du plan : garde contre un lancement par erreur.
+
+## Critères d'acceptation
+
+1. **Given** chaque plan généré deux fois, **then** il est identique au fichier commité ; P2 à P6 et R-AGY restent inchangés à l'octet.
+2. **Given** les racines réelles de P2, P6 et R-AGY, **when** `lecture --phase 7` tourne, **then** 18 livrés sortent en deux fichiers (9 par story) sans nom de configuration, de clone ni de modèle, et aucune racine passée n'est modifiée. Elle refuse si un livré manque.
+3. **Given** un essai de phase 8, **then** le clone part de `sha_dev` de P6, sans la suite de l'essai source ; la consigne est celle de P6 au modèle et à l'effort près ; celle de `N` contient les deux avis sans nommer leurs modèles.
+4. **Given** la phase 9, **then** les consignes `T` et `Q` ne diffèrent que du texte figé ci-dessus, et Vibe reçoit la même consigne qu'Opus, chemins exceptés.
+5. **Given** la phase 10, **then** les configurations viennent de `--configs`, `R0` toujours présent ; aucune fiche ni solution n'est accessible depuis un clone.
+6. **Given** une dépense engagée trop haute, avant un essai ou entre deux appels, **then** arrêt avant l'appel, total sous le plafond même si chaque appel coûte son maximum.
+7. **Given** `run` sans `--accord` ou avec un autre montant, ou en phase 7, **then** code 64, rien n'est lancé.
+8. **Given** un essai terminé, **then** son `.venv` est supprimé, et lui seul ; `resultat.json`, clone Git et patch restent.
+9. **Given** un incident, **then** la série s'arrête et l'essai n'est rejoué qu'avec `--only <id> --rejouer`.
+10. **Given** des comptes figés d'exemple, **then** `decision` rend chaque ligne des tableaux ci-dessus, cas limites compris (valeurs attendues écrites en dur). Un fichier modifié après `figer` est refusé.
+11. Les tests des autres phases passent sans changement d'attente. Aucun test n'appelle un vrai modèle.
