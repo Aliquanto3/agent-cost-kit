@@ -219,12 +219,13 @@ def deja_ecrite(rac: Path, rejouer: bool) -> bool:
     return False
 
 
-def ecrit_aveugle(rac: Path, nom_fichier: str, quoi: str, prefixe: str, blocs: list, masque) -> int:
+def ecrit_aveugle(rac: Path, nom_fichier: str, quoi: str, prefixe: str, blocs: list, masque,
+                  nom_correspondance: str = "correspondance.json") -> int:
     """`blocs` : (identifiant, en-tête, diff) à écrire sous noms neutres, masqués par `masque(texte, rac)`. L'ordre est
     tiré au sort ici, sans graine : il ne se déduit ni du plan ni du code. Il n'est écrit que dans la correspondance,
     un fichier à part, jamais affichée."""
     sortie = rac / "lecture"
-    correspondance = sortie / "correspondance.json"
+    correspondance = sortie / nom_correspondance
     random.SystemRandom().shuffle(blocs)
     avis = f"`{MASQUE}` remplace un nom ou un chemin retiré avant lecture : ce n'est pas un défaut du {quoi}."
     lignes, noms = [f"# {quoi.capitalize()}s à lire", "", avis, ""], {}

@@ -93,7 +93,9 @@ def consignes_etapes(e: dict, plan: dict, rac: Path) -> tuple[str, str]:
 # ---------------------------------------------------------------- garde-fous
 
 def reserve_juge(rac: Path, plan: dict) -> float:
-    """0,15 $ par livré pas encore jugé, l'essai en cours compris."""
+    """0,15 $ par livré pas encore jugé, l'essai en cours compris ; 0 pour un plan sans juge."""
+    if "clones_juge" not in plan:
+        return 0.0
     restants = 0
     for e in plan["essais"]:
         r = p3.resultat(rac, e)

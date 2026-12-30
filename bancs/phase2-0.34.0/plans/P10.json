@@ -1,0 +1,217 @@
+{
+ "phase": 10,
+ "graine": 350,
+ "stories": {
+  "usine-6-13": {
+   "depot": "usine-migration-jira-demo",
+   "base": "962ff545",
+   "tete": "1e91512",
+   "spec": "_bmad-output/implementation-artifacts/spec-6-13-observabilite-externe.md",
+   "spec_lignes": 55
+  },
+  "frugal-9-4": {
+   "depot": "frugal-ai-workbench",
+   "base": "4472c5c",
+   "tete": "b6c442e",
+   "spec": "_bmad-output/implementation-artifacts/story-9-4.md",
+   "spec_lignes": 122
+  }
+ },
+ "essais": [
+  {
+   "id": "P10/R0-S/usine-6-13/e3",
+   "config": "R0-S",
+   "bras": "R0-S",
+   "story": "usine-6-13",
+   "essai": 3,
+   "reserve": 6.0,
+   "clone": "P10-usine-6-13-01"
+  },
+  {
+   "id": "P10/R0/usine-6-13/e1",
+   "config": "R0-P10",
+   "bras": "R0",
+   "story": "usine-6-13",
+   "essai": 1,
+   "reserve": 6.0,
+   "clone": "P10-usine-6-13-02"
+  },
+  {
+   "id": "P10/R0-S/frugal-9-4/e1",
+   "config": "R0-S",
+   "bras": "R0-S",
+   "story": "frugal-9-4",
+   "essai": 1,
+   "reserve": 6.0,
+   "clone": "P10-frugal-9-4-03"
+  },
+  {
+   "id": "P10/R0/frugal-9-4/e1",
+   "config": "R0-P10",
+   "bras": "R0",
+   "story": "frugal-9-4",
+   "essai": 1,
+   "reserve": 6.0,
+   "clone": "P10-frugal-9-4-04"
+  },
+  {
+   "id": "P10/R0/usine-6-13/e2",
+   "config": "R0-P10",
+   "bras": "R0",
+   "story": "usine-6-13",
+   "essai": 2,
+   "reserve": 6.0,
+   "clone": "P10-usine-6-13-05"
+  },
+  {
+   "id": "P10/R0-S/usine-6-13/e1",
+   "config": "R0-S",
+   "bras": "R0-S",
+   "story": "usine-6-13",
+   "essai": 1,
+   "reserve": 6.0,
+   "clone": "P10-usine-6-13-06"
+  },
+  {
+   "id": "P10/A1/frugal-9-4/e3",
+   "config": "A1-P10",
+   "bras": "A1",
+   "story": "frugal-9-4",
+   "essai": 3,
+   "reserve": 4.6,
+   "clone": "P10-frugal-9-4-07"
+  },
+  {
+   "id": "P10/R0-S/usine-6-13/e2",
+   "config": "R0-S",
+   "bras": "R0-S",
+   "story": "usine-6-13",
+   "essai": 2,
+   "reserve": 6.0,
+   "clone": "P10-usine-6-13-08"
+  },
+  {
+   "id": "P10/R0/usine-6-13/e3",
+   "config": "R0-P10",
+   "bras": "R0",
+   "story": "usine-6-13",
+   "essai": 3,
+   "reserve": 6.0,
+   "clone": "P10-usine-6-13-09"
+  },
+  {
+   "id": "P10/R0/frugal-9-4/e2",
+   "config": "R0-P10",
+   "bras": "R0",
+   "story": "frugal-9-4",
+   "essai": 2,
+   "reserve": 6.0,
+   "clone": "P10-frugal-9-4-10"
+  },
+  {
+   "id": "P10/A1/frugal-9-4/e1",
+   "config": "A1-P10",
+   "bras": "A1",
+   "story": "frugal-9-4",
+   "essai": 1,
+   "reserve": 4.6,
+   "clone": "P10-frugal-9-4-11"
+  },
+  {
+   "id": "P10/A1/usine-6-13/e3",
+   "config": "A1-P10",
+   "bras": "A1",
+   "story": "usine-6-13",
+   "essai": 3,
+   "reserve": 4.6,
+   "clone": "P10-usine-6-13-12"
+  },
+  {
+   "id": "P10/A1/frugal-9-4/e2",
+   "config": "A1-P10",
+   "bras": "A1",
+   "story": "frugal-9-4",
+   "essai": 2,
+   "reserve": 4.6,
+   "clone": "P10-frugal-9-4-13"
+  },
+  {
+   "id": "P10/R0-S/frugal-9-4/e2",
+   "config": "R0-S",
+   "bras": "R0-S",
+   "story": "frugal-9-4",
+   "essai": 2,
+   "reserve": 6.0,
+   "clone": "P10-frugal-9-4-14"
+  },
+  {
+   "id": "P10/A1/usine-6-13/e2",
+   "config": "A1-P10",
+   "bras": "A1",
+   "story": "usine-6-13",
+   "essai": 2,
+   "reserve": 4.6,
+   "clone": "P10-usine-6-13-15"
+  },
+  {
+   "id": "P10/A1/usine-6-13/e1",
+   "config": "A1-P10",
+   "bras": "A1",
+   "story": "usine-6-13",
+   "essai": 1,
+   "reserve": 4.6,
+   "clone": "P10-usine-6-13-16"
+  },
+  {
+   "id": "P10/R0/frugal-9-4/e3",
+   "config": "R0-P10",
+   "bras": "R0",
+   "story": "frugal-9-4",
+   "essai": 3,
+   "reserve": 6.0,
+   "clone": "P10-frugal-9-4-17"
+  },
+  {
+   "id": "P10/R0-S/frugal-9-4/e3",
+   "config": "R0-S",
+   "bras": "R0-S",
+   "story": "frugal-9-4",
+   "essai": 3,
+   "reserve": 6.0,
+   "clone": "P10-frugal-9-4-18"
+  }
+ ],
+ "plafonds": {
+  "total": 58.0,
+  "alerte": 46.4
+ },
+ "configs": {
+  "R0": {
+   "config": "R0-P10",
+   "reserve": 6.0
+  },
+  "R0-S": {
+   "config": "R0-S",
+   "reserve": 6.0
+  },
+  "A1": {
+   "config": "A1-P10",
+   "reserve": 4.6
+  }
+ },
+ "reference": {
+  "plugin": "0.42.0",
+  "claude_code": "2.1.354",
+  "modeles": [
+   "claude-haiku-5-5",
+   "claude-opus-5-6",
+   "claude-sonnet-5-6"
+  ],
+  "agents": {
+   "dev-story.md": "1e2c62e4b452d1f202f07ae6056d631c5410ba4e9ea514825ae42665053b39c9",
+   "lookup.md": "05d2e13ca279116553cf43ace97afae2702ac8af80ac2241d7d0cb0e37335c75",
+   "reviewer.md": "f1412dd1dbe81c9003180330e2e5db97223d5ff81afba51f2b228602bccfee55",
+   "second-avis.md": "9f841d17785272a817ec0bfff2e0657080d637b28f4c282b7991f46e836fed39"
+  }
+ }
+}
