@@ -98,6 +98,8 @@ NOMS_REVELATEURS = re.compile(
     r"(?<![A-Za-z0-9_])(?:RAGY|R0-P10|A1(?:-P10)?)(?![A-Za-z0-9_])"
     r"|(?i:\b(?:relu|relue|relecture|revue|signalée?|trouvée?|corrigée?|passe)\s+(?:par |de |d')?"
     r"(?:opus|sonnet|haiku|claude|vibe|mistral)\b)")
+# Un avis de Haiku qui se nomme, sans toucher à un identifiant du code relu (`claude-haiku-5-5`).
+NOM_HAIKU = re.compile(r"(?i)(?<![\w:/.-])haiku(?![\w:/-]|\.\w)")
 REPONSE_P9 = re.compile(r"(?i)\bquestions?\s*(?:n°\s*)?[1-3]\b|\bQ[1-3]\b|\b(?:les\s+)?trois\s+questions\b")
 # Défauts que la lecture de la phase 6 a dédoublés ou ajoutés : son rapport les définit à côté de ses résultats, que le
 # lecteur ne doit pas voir. Repris ici sans eux.
@@ -123,7 +125,7 @@ PRECISIONS = {
         "F11b": "nom du juge jamais rafraîchi (visible seulement sans notation)",
         "F13a": "bandeau « chargement » sur une comparaison finie et notée",
         "F13b": "« aucune réponse notée » alors que les notes sont affichées",
-        "N01": "la fin d'une colonne arrête le chronomètre d'une autre : durée fausse",
+        "N01": "la panne d'une colonne arrête le chronomètre d'une autre, encore notée : durée fausse si celle-ci réussit",
         "N02": "en parallèle, compte final inférieur au nombre de colonnes notées"},
 }
 ETIQUETTE = re.compile(r"(?i)\b(?:important|nit|pre-existing|pr[ée]-?existant)\b")
@@ -447,6 +449,18 @@ def isolement(e: dict, plan: dict, rac: Path, res: dict, dossier: str, de: str, 
     p6.controle_ecritures(rac, res, avant_essai)
 
 
+def controle_reglage(e: dict, rac: Path, res: dict, dossier: str, reglage: dict) -> None:
+    """Modèle et effort servis au relecteur Claude, lus dans sa transcription : l'en-tête de l'agent (`opus`, `medium`)
+    ne doit pas l'emporter sur les options de l'appel. Un autre réglage, ou illisible, est un incident."""
+    vus = set()
+    for p in p3.transcriptions_claude(bp.lit_json(dossier_out(rac, e) / dossier / "appel.json")):
+        if p.parent.name != "subagents":
+            vus |= {(a["modele"], a["effort"] or "inconnu") for a in p3.mc.appels(p, details=True)}
+    if not vus or any(f"-{reglage['modele']}-" not in modele or effort != reglage["effort"] for modele, effort in vus):
+        lus = ", ".join(f"{modele}/{effort}" for modele, effort in sorted(vus)) or "inconnu"
+        res["incidents"].append(f"{e['bras']} : réglage servi {lus} au lieu de {reglage['modele']}/{reglage['effort']}")
+
+
 def lance_role(e: dict, plan: dict, rac: Path, dossier: str, harnais: str, role: str, cmd: list[str], env: dict,
                delai: int) -> tuple[dict, int]:
     """`p3.appelle_m8` pour les rôles qu'elle ne sait pas lancer : orchestrateur, Vibe, développeur Antigravity."""
@@ -478,6 +492,7 @@ def relit(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, d
     """Les passes du relecteur (1 à 3) par `p4.passes_opus`, puis les contrôles du livré. Rend la dépense."""
     def controle(dossier: str, _aboutis: list) -> None:
         p3.note_lancement(dossier_out(rac, e), res, None)  # la passe finie est comptée à son coût mesuré
+        controle_reglage(e, rac, res, dossier, reglage)
         isolement(e, plan, rac, res, dossier, "du relecteur", avant_essai)
 
     res["couts"]["opus"] = []
@@ -492,6 +507,10 @@ def relit(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, d
 
 
 def controle_livre(e: dict, plan: dict, rac: Path, res: dict, depart: str, sans_oracles: bool) -> None:
+    etat = bp.git(["status", "--porcelain"], p3.dossier_clone(rac, e))[1].splitlines()  # avant les oracles
+    if plan["phase"] in (8, 9) and any(x[3:].split("/")[0] != ".venv" for x in etat):
+        # la lecture ne voit que le livré commité : un correctif ou une fiche passerait pour manqué
+        res["incidents"].append(f"{e['bras']} : travail du relecteur non commité, la lecture ne le verrait pas")
     p3.controle_livre(e, plan, rac, res, depart, sans_oracles)
     res["incidents"] = [i.replace("HEAD de R0 non ancêtre", "commit de départ non ancêtre") for i in res["incidents"]]
 
@@ -534,7 +553,8 @@ def joue_p8(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_o
         p6.controle_ecritures(rac, res, avant)
         if res["incidents"]:
             return depense
-        helium = p5.NOMS_REVELATEURS.sub("un relecteur", recu["avis"])
+        constats, helium = (NOM_HAIKU.sub("un relecteur", p5.NOMS_REVELATEURS.sub("un relecteur", t))
+                            for t in (constats, recu["avis"]))
         constats = f"Premier avis :\n\n{constats.strip()}\n\nDeuxième avis, d'un autre relecteur :\n\n{helium.strip()}"
     return relit(e, plan, rac, res, sha_dev, delai or DELAIS["claude"], depense, exclus, constats, points, reglage,
                  avant, sans_oracles)
@@ -586,6 +606,8 @@ def joue_p9(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_o
             "reviewer", options_claude(r["modele"], r["effort"], r["plafond"])))
         res["code"] = code
         p3.controle_opus(e, plan, rac, res, appel, code, dossier, "Relecteur", "du relecteur")
+        if code not in (3, 64):
+            controle_reglage(e, rac, res, dossier, r)
         isolement(e, plan, rac, res, dossier, "du relecteur", avant)
         return code not in (3, 64)
 
@@ -611,6 +633,10 @@ def joue_p9(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_o
                          claude if r["harnais"] == "claude" else vibe)
     res["passes"] = int(dossier in res["couts"])
     controle_livre(e, plan, rac, res, depart, sans_oracles)
+    revue = bp.git(["diff", "--name-only", depart, "HEAD", "--", ":(icase,glob)**/*.md"], clone)[1]
+    if not res["incidents"] and not revue.strip():
+        res["incidents"].append(f"{e['bras']} : revue non consignée (aucun Markdown commité), la lecture compterait ses "
+                                "fiches comme non vues")
     return depense
 
 
@@ -1034,6 +1060,10 @@ def valide_comptes(plan: dict, rac: Path, d: dict, autres: dict) -> None:
         ecarts = sorted(i for i in gravites if connues.get(i, gravites[i]) != gravites[i])
         if ecarts:
             raise Refus(f"gravité différente de celle de {origine} : {', '.join(ecarts)}")
+    desaccords = d.get("desaccords", {})  # facultatif : la gravité que le lecteur aurait donnée, sans effet sur le compte
+    if not isinstance(desaccords, dict) or not all(
+            i in gravites and g in GRAVITES and g != gravites[i] for i, g in desaccords.items()):
+        raise Refus("« desaccords » : {défaut de « gravites » : autre gravité} attendu")
     for cle in (("corriges", "regressions") if phase == 8 else ("presents",)):
         table(cle, liste_de(gravites), "liste sans doublon de défauts de « gravites » attendue")
     if lecteur != "arbitrage":
@@ -1113,7 +1143,7 @@ def comptes_complets(plan: dict, rac: Path) -> dict:
             raise Refus(f"correspondance de {sid} absente ou d'un autre tirage")
         for n, d in comptes[sid].items():
             sortie.setdefault(n, {})[sid] = {
-                cle: {noms[k]: x for k, x in v.items()} if cle != "gravites" and isinstance(v, dict) and set(v) == set(noms)
+                cle: {noms[k]: x for k, x in v.items()} if cle not in ("gravites", "desaccords") and isinstance(v, dict) and set(v) == set(noms)
                 else v for cle, v in d.items()}
     return sortie
 
@@ -1228,6 +1258,10 @@ def decision(plan: dict, rac: Path, essais: list[dict]) -> int:
                 cout[b] = sum(couts[f"{b}-{r}"].values())
             d["cas"][r], texte = regle_p9(vues, faux, cout)
             d["conclusions"].append(f"{r} : {texte}")
+            absents = [b for b, n in controle.items() if not n]
+            if absents:
+                d["conclusions"].append(f"ATTENTION, {r} : le contrôle {CONTROLE_P9} n'est jamais vu ({', '.join(absents)}) ; "
+                                        "vérifier la relecture et la lecture avant de conclure")
             d["vues"][r], d["faux"][r], d["controle"][r] = vues, faux, controle
     else:
         p7 = bp.lit_json(bp.racine(7) / "decision.json")
@@ -1239,6 +1273,9 @@ def decision(plan: dict, rac: Path, essais: list[dict]) -> int:
         for cfg in (c for c in q if c != "R0"):
             d["cas"][cfg], texte = regle_p10(q, couts, cfg)
             d["conclusions"].append(f"{cfg} : {texte}")
+    d["desaccords"] = [f"lecteur {n}, {sid} : {i} {lu['gravites'][i]} -> {g}" for n, par_story in comptes.items()
+                       for sid, lu in par_story.items() for i, g in lu.get("desaccords", {}).items()]
+    d["conclusions"] += [f"Désaccord de gravité, sans effet sur le compte : {x}" for x in d["desaccords"]]
     bp.ecrit_json(rac / "decision.json", {"phase": phase, "decide_le": bp.maintenant(), **d, "couts": couts})
     for cle in ("q", "c", "c_p6", "ecart_temoin", "vues", "faux", "controle"):
         if cle in d:
@@ -1272,6 +1309,17 @@ def configs_retenues(a: list[str], cmd: str, plan: dict, rac: Path) -> list[str]
     if cmd in ("prep", "run"):
         bp.ecrit_json(rac / "configs.json", {"configs": configs})
     return configs
+
+
+def controle_plan(phase: int, plan: dict) -> None:
+    """`--plan` ne change ni plafond, ni bras, ni essai : `run` et `decision` les veulent tels que figés."""
+    fige = json.loads(json.dumps(generer_plan(phase)))
+    ecarts = sorted(c for c in {*fige, *plan} if plan.get(c) != fige.get(c))
+    libres = [c for c in ecarts if c in ("stories", "reference")]  # corpus et agents : dits, pas refusés (tests à sec)
+    if ecarts != libres:
+        raise bp.UsageInvalide(f"plan différent de celui du protocole : {', '.join(c for c in ecarts if c not in libres)}")
+    if libres:
+        print(f"AVIS : plan différent de celui du protocole : {', '.join(libres)}")
 
 
 def controle_accord(a: list[str], phase: int, plan: dict) -> None:
@@ -1311,6 +1359,8 @@ def commande(cmd: str, phase: int, a: list[str]) -> int:
     plan, rac = bp.lit_json(chemin), bp.racine(phase)
     if plan.get("phase") != phase:
         raise bp.UsageInvalide(f"plan de la phase {phase} attendu : {bp.masquer(chemin)}")
+    if cmd in ("run", "decision"):
+        controle_plan(phase, plan)
     if cmd == "run":
         controle_accord(a, phase, plan)
     if racine_mal_placee(phase, plan, rac):

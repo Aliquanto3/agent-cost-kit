@@ -79,6 +79,10 @@ CLONES_CFG = {
     "A2": "clones-a2",
     "A3": "clones-a3",
     "A4": "clones-a4",
+    # phase 10 (banc_conclusion.py) : un seul dossier
+    "R0-P10": "clones",
+    "R0-S": "clones",
+    "A1-P10": "clones",
 }
 ENTREE_AVIS = "entree-avis"
 DOSSIERS = (
@@ -306,7 +310,7 @@ def charge_plan(chemin=None) -> dict:
 def dossier_clone(rac: Path, x: dict) -> Path:
     if x["config"] == "R0":
         return bp.racine(2) / "clones" / x["clone"]
-    return rac / CLONES_CFG.get(x["config"], "clones") / x["clone"]
+    return rac / CLONES_CFG[x["config"]] / x["clone"]
 
 
 def dossier_out(rac: Path, x: dict) -> Path:
@@ -421,7 +425,7 @@ def lectures_interdites(plan: dict, rac: Path, clone: Path, entrees: list[Path])
     """Dossiers refusés à Antigravity : voisins dans _hors-depot, voisins dans rac, et zones interdites."""
     connus: dict[Path, set[str]] = {rac: set(DOSSIERS)}
     for e in tous_essais(plan):
-        connus.setdefault(rac / CLONES_CFG.get(e["config"], "clones"), set()).add(e["clone"])
+        connus.setdefault(rac / CLONES_CFG[e["config"]], set()).add(e["clone"])
     gardes = [clone, *entrees]
 
     def voisins(dossier: Path):

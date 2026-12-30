@@ -46,9 +46,15 @@ if r.get("venv"):
 else:
     n = sum(''', 1)
 assert CLAUDE.count("orchestrateur") == 2
+CLAUDE = CLAUDE.replace('[arg("--model")]', '[r.get("modele_servi") or arg("--model")]').replace(
+    '"requestId": sid,', '"requestId": sid, "effort": r.get("effort_servi") or ("--effort" in sys.argv and arg("--effort")),')
+CLAUDE = CLAUDE.replace('    if p.get("corrige"):', '''    if p.get("ecrit"):
+        Path(p["ecrit"]).write_text("x", encoding="utf-8")
+    if p.get("corrige"):''')
+assert CLAUDE.count("_servi") == 2 and CLAUDE.count('p["ecrit"]') == 1
 VIBE = FAUX_VIBE.replace("if reglage.get(\"ecrit\"):", '''if reglage.get("commite"):
     import subprocess
-    Path("fix_vibe.py").write_text("v = 1\\n", encoding="utf-8")
+    Path(reglage["commite"]).write_text("v = 1\\n", encoding="utf-8")
     for a in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
                              "commit", "-q", "-m", "fix: vibe"]):
         subprocess.run(["git", *a], check=True, stdout=subprocess.DEVNULL)
@@ -87,7 +93,8 @@ def c(b6, monkeypatch):  # noqa: F811
         return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
     regler_agy()
-    (etat / "vibe.json").write_text(json.dumps({"modele": "mistral-large-4-0"}), encoding="utf-8")
+    (etat / "vibe.json").write_text(json.dumps({"modele": "mistral-large-4-0", "commite": "revue.md"}),
+                                    encoding="utf-8")
     return {**b6, "plans": plans, "regler_agy": regler_agy, "agy": lambda: lus("agy"), "vibe": lambda: lus("vibe")}
 
 
@@ -341,6 +348,52 @@ def test_p8_n_transmet_les_deux_avis_sans_nommer_leurs_modeles(c8):
     assert not re.search(r"(?i)haiku|helium|gemini|antigravity", opus["consigne"])
 
 
+def test_p8_n_masque_aussi_l_avis_de_haiku_sans_toucher_au_code_cite(c8):
+    p = rac(6) / "out" / "P6__R0-S__usine-6-12__e1" / "avis" / "rapport.md"
+    p.write_text("Avis de Haiku : `local:claude-haiku-5-5` accepté", encoding="utf-8")
+    assert run(c8, 8, N1) == 0
+    [opus] = c8["claude"]()
+    assert "Avis de un relecteur : `local:claude-haiku-5-5` accepté" in opus["consigne"]
+
+
+@pytest.mark.parametrize("ident, servi, vu", [
+    (H1, {"effort_servi": "medium"}, "claude-opus-5-6/medium au lieu de opus/high"),    # l'en-tête de l'agent l'emporte
+    (S1, {"modele_servi": "opus"}, "claude-opus-5-6/medium au lieu de sonnet/medium"),
+    (M1, {"modele_servi": "sonnet"}, "claude-sonnet-5-6/medium au lieu de opus/medium"),
+])
+def test_p8_reglage_servi_different_de_celui_du_bras(c8, ident, servi, vu):
+    c8["regler"](**servi)
+    assert run(c8, 8, ident) == 3
+    assert res(8, ident)["incidents"] == [f"{ident.split('/')[1]} : réglage servi {vu}"]
+
+
+def test_p8_correctif_non_commite_est_un_incident(c8):
+    c8["regler"](passes=[{"important": 1, "ecrit": "fix.py"}])
+    assert run(c8, 8, M1) == 3
+    assert res(8, M1)["incidents"] == ["M : travail du relecteur non commité, la lecture ne le verrait pas"]
+
+
+def test_pilote_coupe_pendant_un_appel_compte_a_son_plafond(c8, monkeypatch, capsys):
+    """Coupure au lancement du processus du relecteur, avis de Helium déjà payé, puis pendant le rejeu."""
+    vrai, plan = bp.run_cmd, c8["plans"][8]
+
+    def coupe(cmd, *a, **k):
+        if "reviewer" in cmd:
+            raise KeyboardInterrupt
+        return vrai(cmd, *a, **k)
+
+    engages = []
+    for options in ((), ("--rejouer",)):
+        monkeypatch.setattr(bp, "run_cmd", coupe)  # frontière externe : le processus du harnais
+        with pytest.raises(KeyboardInterrupt):
+            run(c8, 8, N1, *options)
+        monkeypatch.setattr(bp, "run_cmd", vrai)
+        assert run(c8, 8, N1) == 1 and "pilote coupé" in capsys.readouterr().out  # repris, pas rejoué
+        engages.append(p3.engage(rac(8), plan))
+    assert c8["claude"]() == [] and len(c8["agy"]()) == 2
+    assert 3.0 < engages[0] < 3.6 and engages[1] == pytest.approx(2 * engages[0], abs=1e-3)
+
+
 def test_p8_points_du_developpeur_transposes(c8):
     assert run(c8, 8, M1) == 0
     [opus] = c8["claude"]()
@@ -364,10 +417,12 @@ def c9(c, monkeypatch):
     for f in fiches["fiches"]:
         f["validation"] = "confirmé"
     (kit / "bancs" / "verite-terrain.json").write_text(json.dumps(fiches), encoding="utf-8")
+    shutil.copyfile(bp.KIT / "bancs" / "corpus.json", kit / "bancs" / "corpus.json")
     git(["init", "-q"], kit)
     commit(kit, {"README.md": "kit\n"})
     monkeypatch.setattr(bp, "KIT", kit)
     assert lance(c, "prep", 9, "--sans-sync") == 0
+    c["regler"](passes=[{"corrige": "md", "important": 0}])
     return c
 
 
@@ -383,7 +438,8 @@ def test_p9_consignes_identiques_au_texte_fige_pres(c9):
     assert textes[2:] == textes[:2]
     assert "Liste" not in textes[0] and "Relève tes constats sur tout ce diff" in textes[0]
     s = c9["plans"][9]["stories"]["usine-6-11"]
-    assert git(["rev-parse", "HEAD"], clone(c9, 9, ids[0])) == s["tete"] == git(["rev-parse", "HEAD"], clone(c9, 9, ids[2]))
+    assert git(["rev-parse", "HEAD~1"], clone(c9, 9, ids[0])) == s["tete"] == \
+        git(["rev-parse", "HEAD~1"], clone(c9, 9, ids[2]))  # la revue commitée part de la livraison
     [t, _] = c9["vibe"]()
     assert [t["argv"][t["argv"].index(o) + 1] for o in ("--model", "--thinking", "--max-price")] == \
         ["relecteur-large", "high", "1.0"]
@@ -392,7 +448,7 @@ def test_p9_consignes_identiques_au_texte_fige_pres(c9):
 
 def test_p9_modele_vibe_inattendu_et_acces_interdit(c9):
     etat = c9["etat"] / "vibe.json"
-    etat.write_text(json.dumps({"modele": "autre"}), encoding="utf-8")
+    etat.write_text(json.dumps({"modele": "autre", "commite": "revue.md"}), encoding="utf-8")
     assert run(c9, 9, "P9/T-vibe/usine-6-11/e1") == 3
     assert res(9, "P9/T-vibe/usine-6-11/e1")["incidents"] == ["T : modèle réel autre au lieu de mistral-large-4-0"]
     etat.write_text(json.dumps({"modele": "mistral-large-4-0", "outils": [
@@ -400,6 +456,20 @@ def test_p9_modele_vibe_inattendu_et_acces_interdit(c9):
     assert run(c9, 9, "P9/T-vibe/usine-6-11/e2") == 3
     [incident] = res(9, "P9/T-vibe/usine-6-11/e2")["incidents"]
     assert incident.startswith("T : accès du relecteur à un banc") and "verite-terrain" in incident
+
+
+@pytest.mark.parametrize("claude, vibe, attendu", [
+    ([{"important": 1}], {}, "revue non consignée"),                                        # constats dans le rapport seul
+    ([{"important": 1, "corrige": "code"}], {"commite": "fix.py"}, "revue non consignée"),  # code commité, pas la revue
+    ([{"important": 1, "ecrit": "revue.md"}], {"ecrit": True}, "non commité"),
+])
+def test_p9_relecture_que_la_lecture_ne_verrait_pas(c9, claude, vibe, attendu):
+    c9["regler"](passes=claude)
+    (c9["etat"] / "vibe.json").write_text(json.dumps({"modele": "mistral-large-4-0", **vibe}), encoding="utf-8")
+    for ident in ("P9/Q-opus/usine-6-11/e1", "P9/Q-vibe/usine-6-11/e1"):
+        assert run(c9, 9, ident) == 3
+        [incident] = res(9, ident)["incidents"]
+        assert attendu in incident
 
 
 def test_p9_refuse_des_fiches_non_validees(c, capsys):
@@ -574,6 +644,18 @@ def test_run_exige_l_accord_exact_et_refuse_la_phase_7(c8, capsys):
     assert c8["claude"]() == [] == c8["agy"]() and not (rac(8) / "out").exists()
 
 
+def test_plan_modifie_refuse_par_run_et_decision(c8, capsys):
+    p = c8["tmp"] / "banc" / "plans" / "P8.json"
+    plan = json.loads(p.read_text(encoding="utf-8"))
+    for cle, valeur, accord in (("plafonds", {"total": 90.0, "alerte": 72.0}, "90"), ("essais", plan["essais"][:3], "42"),
+                                ("bras", {**plan["bras"], "H": plan["bras"]["M"]}, "42")):
+        p.write_text(json.dumps({**plan, cle: valeur}), encoding="utf-8")
+        assert lance(c8, "run", 8, "--accord", accord, "--sans-sync", "--sans-oracles") == 64
+        assert lance(c8, "decision", 8) == 64
+        assert capsys.readouterr().out.count(f"plan différent de celui du protocole : {cle}\n") == 2
+    assert c8["claude"]() == [] == c8["agy"]()
+
+
 def test_usages_invalides(c, capsys):
     assert bc.main([]) == 64 and bc.main(["lecture"]) == 64 and bc.main(["lecture", "--phase", "6"]) == 64
     assert lance(c, "lecture", 7, "--rejour") == 64
@@ -669,7 +751,8 @@ GRAV_X = {"U02": "low", **{f"X{i:02d}": "medium" for i in range(12)}}
 
 def fige_story(c, phase, sid, un, deux, arbitre) -> None:
     for lecteur, q in ((1, un), (2, deux), ("arbitrage", arbitre)):
-        p = ecrit_comptes(phase, sid, lecteur, gravites=GRAV_X, presents=presents(phase, sid, q))
+        p = ecrit_comptes(phase, sid, lecteur, gravites=GRAV_X, presents=presents(phase, sid, q),
+                          **({"desaccords": {"X01": "low"}} if lecteur == 1 else {}))
         assert lance(c, "figer", phase, p) == 0
 
 
@@ -685,6 +768,7 @@ def test_decision_p7_de_bout_en_bout(c7, capsys):
     d = bp.lit_json(rac(7) / "decision.json")
     assert d["q"] == {"R0": {u: 4, f: 3}, "R0-S": {u: 5, f: 3}, "A1": {u: 2, f: 2}}
     assert d["cas"] == {"A1": "A1 mieux", "R0-S": "R0-S non tranché"}
+    assert d["desaccords"] == [f"lecteur 1, {sid} : X01 medium -> low" for sid in (u, f)]  # sans effet sur q
     assert d["instables"] == ["A1, frugal-9-3"] and d["lecteurs_phase10"] == 4  # 2 contre 5
     assert d["configs_phase10"] == ["R0", "R0-S", "A1"] and d["couts"]["A1"][u] == 4.8
     assert "doubler les lecteurs en phase 10" in capsys.readouterr().out
@@ -711,6 +795,8 @@ def test_figer_refuse_un_format_invalide(c7, capsys):
     refuse("une entrée par nom du paquet attendue (9)", presents={"L01": []})
     refuse("gravité différente de celle de la phase 6 : U01", gravites={**GRAV_X, "U01": "low"})
     refuse("high, medium, low attendus", gravites={"U02": "grave"})
+    for faux in ({"U02": "low"}, {"INCONNU": "high"}, {"U02": "grave"}, ["U02"]):
+        refuse("« desaccords »", desaccords=faux)
     refuse("liste sans doublon", presents={**bons["presents"], "L01": ["INCONNU"]})
     refuse("liste sans doublon", presents={**bons["presents"], "L01": ["U02", "U02"]})
     refuse("figer d'abord les comptes de chaque lecteur", lecteur="arbitrage")
@@ -845,15 +931,17 @@ def test_decision_p9_de_bout_en_bout(c9, capsys):
         table = {}
         for nom, ident in correspondance(9, sid).items():
             cfg = ident.split("/")[1]
-            table[nom] = (vues[sid] if cfg == "Q-opus" else []) + (["f13"] if sid == "frugal-9-4" else [])
+            table[nom] = (vues[sid] if cfg == "Q-opus" else []) + (["f13"] if sid == "frugal-9-4" and cfg != "T-vibe" else [])
         p = ecrit_comptes(9, sid, 1, vues=table, faux=dict.fromkeys(table, 0))
         assert lance(c9, "figer", 9, p) == 0
     assert lance(c9, "decision", 9) == 0
     d = bp.lit_json(rac(9) / "decision.json")
     assert d["vues"] == {"opus": {"T": 0, "Q": 9}, "vibe": {"T": 0, "Q": 0}}  # f13 ne compte pas
-    assert d["controle"] == {"opus": {"T": 3, "Q": 3}, "vibe": {"T": 3, "Q": 3}}
+    assert d["controle"] == {"opus": {"T": 3, "Q": 3}, "vibe": {"T": 0, "Q": 3}}
     assert d["cas"] == {"opus": "gain", "vibe": "aucun gain"}
-    assert "opus : Ajout proposé dans `agents/reviewer.md` pour ce harnais" in capsys.readouterr().out
+    sortie = capsys.readouterr().out
+    assert "opus : Ajout proposé dans `agents/reviewer.md` pour ce harnais" in sortie
+    assert "ATTENTION, vibe : le contrôle f13 n'est jamais vu (T)" in sortie and "ATTENTION, opus" not in sortie
 
 
 def test_decision_p10_sur_quatre_stories(c, capsys):

@@ -206,3 +206,29 @@ Pilote : `bancs/phase2-0.34.0/banc_conclusion.py` ; tests : `tests/test_banc_con
 **Fichiers d'autres phases touchés**, par paramètre optionnel ou valeur par défaut : `banc_p4.passes_opus` (`claude`, `plafond`, `consigne_passe`), `banc_p5.ecrit_aveugle` (`nom_correspondance`), `banc_p6.reserve_juge` (plan sans juge), `banc_r_agy.dossier_clone` et `lectures_interdites` (configuration inconnue).
 
 **À faire avant de payer** : libérer du disque (seuil de 25 Go), réinstaller les agents Vibe et valider les fiches f01, f03, f09, f10 et f13 (phase 9), rendre la décision de la phase 7 (phase 10).
+
+## Revue
+
+### Passe 1 (2026-12-30, SHA revu e9d281110275bcdc58475a6d38c25e9722221920, CI rouge sur ce SHA, corrigée ci-dessous)
+
+Ni règle de décision ni plafond changés. Aucun modèle lancé.
+
+- **Important**, medium, second avis 1, corrigé : `--plan` avec un plafond relevé et `--accord` égal contournait le plafond figé. `run` et `decision` refusent (64) un plan dont un champ autre que `stories` ou `reference` diffère de `generer_plan` ; un écart sur ces deux champs est affiché, car les tests à sec en dépendent.
+- **Important**, medium, second avis 2, corrigé : phase 9, une relecture non commitée, ou sans Markdown commité, comptait ses fiches comme non vues, sans incident. C'est maintenant un incident. Phase 8 : même risque pour un correctif non commité, même incident ; une passe sans aucun changement y reste valide (score 0).
+- **Important**, medium, liste de l'orchestrateur, corrigé : phase 8, rien ne vérifiait le réglage servi. L'en-tête de l'agent dit `opus` et `medium` ; s'il l'emportait sur `--effort high` ou `--model sonnet`, `H` ou `S` valait `M` sans que rien ne le dise. Le modèle et l'effort sont lus dans la transcription du relecteur Claude (phases 8 et 9, `A1` en phase 10) et un écart est un incident. Les options sont bien passées à `claude`, mais aucun essai passé ne prouve que `high` est servi : le premier essai `H` le dira.
+- **Important**, medium, CI, corrigé : `test_docs_vibe.py` attendait 11 questions dans `bancs/README.md`, la branche en ajoute une douzième. Attente portée à 12.
+- **Nit**, low, second avis 3, corrigé : champ facultatif `desaccords` dans les comptes, affiché par `decision`, sans effet sur le compte.
+- **Nit**, low, second avis 4, rejeté : cas de la phase 9 hors tableau, déjà déclaré (écart 1) et prudent (rien ne change).
+- **Nit**, low, second avis 5, corrigé : `decision` avertit si f13 n'est jamais vue par un bras.
+- **Nit**, low, second avis 6, corrigé : l'avis de Haiku est masqué comme celui de Helium dans le bras `N`, sans toucher à `claude-haiku-5-5`, qui est du code relu. Les six avis réels ne se nomment pas : `M` et `N` reçoivent le même texte de Haiku.
+- **Nit**, low, second avis 7, rejeté : `--max-budget-usd` peut être dépassé par le dernier tour d'un appel. Le coût mesuré est compté avant l'appel suivant : le dépassement se limite à un appel, comme dans les phases 2 à 6.
+- **Nit**, low, second avis 8, rejeté : `bp.KIT` et `bp.MESURER` sont des chemins, remplacés pour simuler un dépôt et une mesure absente ; le code du projet est exécuté.
+- **Nit**, low, second avis 9, corrigé : `CLONES_CFG` nomme les trois configurations de la phase 10 ; une configuration inconnue lève de nouveau.
+- **Nit**, low, liste de l'orchestrateur, corrigé : `PRECISIONS`, `N01` de `frugal-9-3` disait « la fin d'une colonne », le rapport de P6 dit « la panne ». Paquet de la phase 7 régénéré. Les autres définitions suivent les rapports.
+- **Nit**, low, liste de l'orchestrateur, noté : phase 9, la spec du clone porte déjà une section Revue. Elle ne cite aucune des six fiches, et les reports de `usine-6-13` touchent f09 (limite déjà écrite en phase 10). L'entrée est la même pour `T` et `Q`.
+- **Nit**, low, liste de l'orchestrateur, sans défaut : phase 10, les motifs de masquage couvrent les cinq stories ; seul `POINTS_DEV` (phase 4) est propre à une story, et il n'est pas utilisé ici.
+- **Nit**, low, liste de l'orchestrateur, test ajouté : pilote coupé pendant un appel, puis pendant son rejeu : l'essai compte le coût mesuré et l'appel en cours à son plafond, les deux fois.
+- **Pre-existing**, low : `test_banc_p3.py::test_commande_du_dev_porte_tous_les_refus_et_tient_dans_le_shell` échoue sur ce poste parce qu'un worktree du kit est dans le dépôt lui-même (`.claude/worktrees/`) : son dossier parent est déjà refusé, il n'est donc pas répété. Non corrigé.
+- Complexité : 0 constat.
+
+Proposé pour REVIEW.md : « Banc à plusieurs bras : le modèle et l'effort servis se vérifient dans la transcription, jamais dans la commande seule. »

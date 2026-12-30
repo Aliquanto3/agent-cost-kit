@@ -213,3 +213,5 @@ Un JSON par story et par lecteur, sous `lecture/`. Chaque table a une entrée pa
 | 9 | `1` | `{"phase": 9, "story": "usine-6-11", "lecteur": 1, "vues": {"V01": ["f01"]}, "faux": {"V01": 0}}` |
 
 `presents` : défauts qui restent dans le livré. `corriges`, `regressions` : ce que le correctif répare ou casse. `vues` : fiches relevées par un constat étiqueté ; `faux` : nombre de constats medium ou plus qui sont faux. L'arbitrage se fige après les lecteurs et ne change que leurs désaccords.
+
+Phases 7, 8 et 10 : `desaccords`, facultatif, donne la gravité que le lecteur aurait choisie, par exemple `"desaccords": {"U01": "low"}`. Il n'entre dans aucun compte ; `decision` l'affiche pour la sensibilité.
