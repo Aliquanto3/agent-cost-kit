@@ -40,7 +40,7 @@ import banc_r_agy as ra  # noqa: E402
 
 PHASES = (7, 8, 9, 10)
 GRAINES = {7: 347, 8: 348, 9: 349, 10: 350}
-TOTAUX = {7: 0.0, 8: 46.0, 9: 22.0, 10: 58.0}
+TOTAUX = {7: 0.0, 8: 50.0, 9: 22.0, 10: 58.0}
 STORIES = {7: bp.STORIES, 8: bp.STORIES, 9: ("usine-6-11", "usine-6-13", "frugal-9-4"), 10: ("usine-6-13", "frugal-9-4")}
 # Agents du plugin 0.42.0 (SHA-256 du texte en fins de ligne LF) ; `vibe` : TOML du relecteur que lit lancer_role.py.
 REFERENCE = {

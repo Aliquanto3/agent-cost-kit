@@ -33,12 +33,12 @@ Demandé par Anaël le 2026-12-30 : conclure sur les points en suspens du kit 0.
 | Phase | Essais | Attendu | Plafond des essais | Lecture (estimée) |
 |---|---|---:|---:|---:|
 | 7, relecture croisée | aucun, 18 livrés déjà payés | 0 $ | 0 $ | 9 à 15 $ |
-| 8, relecteur | 24 relectures | 36 $ | 46 $ (42 $ avant le 2026-12-31) | 4 à 8 $ |
+| 8, relecteur | 24 relectures | 36 $ | 50 $ (42 $ avant le 2026-12-31) | 4 à 8 $ |
 | 9, consigne | 36 relectures | 17 $ | 22 $ | 3 à 6 $ |
 | 10, hors échantillon | 18 chaînes | 47 $ | 58 $ | 9 à 15 $ |
-| **Total** | | **100 $** | **126 $** | **25 à 44 $** |
+| **Total** | | **100 $** | **130 $** | **25 à 44 $** |
 
-Le 2026-12-31, en cours de phase 8, Anaël a relevé son plafond de 42 à 46 $ : deux essais coupés par un arrêt du PC, comptés à leur réserve (6,25 $), et des rejeux après incident. Ni les règles de décision, ni les bras, ni les essais ne changent.
+Le 2026-12-31, en cours de phase 8, Anaël a relevé son plafond de 42 à 46 $, puis à 50 $ : essais coupés par un arrêt du PC, dont deux comptés à leur réserve (6,25 $), et rejeux après incident. Ni les règles de décision, ni les bras, ni les essais ne changent.
 
 ## Prérequis
 
