@@ -188,7 +188,7 @@ Un dossier de sortie par appel (`out/<essai>/dev`, `avis`, `opus-1` à `opus-3`)
 
 ## Phases 7 à 10 (bancs de conclusion)
 
-Protocoles et règles : `docs/spec-bancs-conclusion.md`. Un seul pilote, `banc_conclusion.py`, racines `BANC_P7_RACINE` à `BANC_P10_RACINE` (défaut `../_hors-depot/banc-0.34.0-p7` à `-p10`). Plafonds : 0, 42, 22 et 58 $. Aucun essai payant sans le feu vert d'Anaël.
+Protocoles et règles : `docs/spec-bancs-conclusion.md`. Un seul pilote, `banc_conclusion.py`, racines `BANC_P7_RACINE` à `BANC_P11_RACINE` (défaut `../_hors-depot/banc-0.34.0-p7` à `-p11`). Plafonds : 0, 50, 22, 58 et 36 $. Aucun essai payant sans le feu vert d'Anaël.
 
 ```
 uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py verifier --phase 8
