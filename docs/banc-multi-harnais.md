@@ -448,3 +448,41 @@ Deux gravités discutables, notées avant d'ouvrir la correspondance :
 - Deux stories, trois essais. Livrés lus sans leurs fichiers Markdown. Tests E2E navigateur non lancés, aucun vrai `llama-server`.
 - `R-AGY` n'a pas été relu : son écart avec `A1` (13 contre 6) repose toujours sur l'ancienne lecture.
 - Pièces : `_hors-depot/banc-0.34.0-p7/lecture/` (comptes, preuves, arbitrage, sondes, empreintes).
+
+## Phase 8 — réglage du relecteur sur les modèles 5.6, 2026-12-31
+
+Protocole : `docs/spec-bancs-conclusion.md`. Quatre réglages du relecteur repartent des mêmes 6 commits de développeur (phase 6), trois essais par story. Un lecteur Opus par story compte en aveugle, sur le diff du seul relecteur, les défauts medium+ corrigés moins les régressions medium+ (score C). Niveau `indicatif`.
+
+### Décision
+
+- **Effort `medium` confirmé** : `high` corrige autant (11 contre 11) pour 24 % de plus.
+- **Avis de Helium en plus de Haiku : écarté** (7 contre 11), piste close.
+- **Sonnet medium retenu sur ce banc** : même score qu'Opus medium (11), pour 57 % du coût sur `usine-6-12` et 49 % sur `frugal-9-3`. La marge n'est que d'un point : voir « Sensibilité ». Le relecteur par défaut du kit reste Opus tant qu'Anaël n'a pas tranché.
+- Témoin : Opus medium 11, relecture de la phase 6 au même réglage 9. L'écart (2) reste sous la limite de 3 qui aurait annulé le banc.
+
+### Score C par essai, comptes figés en aveugle
+
+| Bras | `usine-6-12` (e1, e2, e3) | `frugal-9-3` (e1, e2, e3) | C | Coût des 6 relectures |
+|---|---|---|---:|---:|
+| `M`, Opus medium | 1, 1, 2 | 3, 1, 3 | 11 | 8,84 $ |
+| `H`, Opus high | 1, 1, 1 | 2, 2, 4 | 11 | 10,98 $ |
+| `S`, Sonnet medium | 1, 2, 2 | 0, 2, 4 | 11 | 4,68 $ |
+| `N`, Opus medium, avis Haiku puis Helium | 1, 2, 2 | 1, 0, 1 | 7 | 10,29 $ |
+| Relecture de P6, Opus medium | 1, 2, 1 | 0, 2, 3 | 9 | déjà payée |
+
+Une seule régression medium+ sur les 30 correctifs, chez `S` (`frugal-9-3` e2) : une comparaison ancienne déjà notée affiche « aucune réponse notée ». Aucun défaut high au départ.
+
+### Sensibilité
+
+- `S` doit atteindre 10. Avec un point de moins il passe encore, avec deux il échoue.
+- D'un essai à l'autre, à réglage égal, le score va de 0 à 4. Un écart d'un ou deux points entre deux bras ne prouve rien : le banc dit que Sonnet n'est pas visiblement moins bon ici, pas qu'il vaut Opus.
+- Une mesure antérieure va dans l'autre sens : sur 10 stories, en contre-revue avec les modèles 5.5, Sonnet manquait la plupart des défauts qu'Opus trouvait (`docs/mesures.md`). Modèles, stories et méthode diffèrent. La question n'est donc pas close.
+- `modeles_par_tache` (U10a), gravité discutée en phase 7 : la passer en low retire un point à `M` et à `S`, sans changer le verdict.
+
+### Écarts, coût et limites
+
+- **Plafond relevé** de 42 à 46 puis 50 $, avec l'accord d'Anaël. Compté : 44,56 $, dont 34,79 $ pour les 24 essais retenus et 9,77 $ pour cinq essais écartés (6,25 $ sont des réserves au plafond, pas une dépense mesurée).
+- **Cinq essais rejoués, chacun avec accord nommé** : trois coupés par un arrêt du PC (`N/frugal-9-3/e2`, `M/usine-6-12/e1` et `e3`), deux arrêtés par le contrôle d'isolement (`S/usine-6-12/e2`, fichier vide créé puis supprimé hors du clone ; `N/frugal-9-3/e1`, noms de quatre dossiers listés). Aucune lecture de solution constatée. Les rejeux ont été joués en dernier : l'ordre tiré au sort n'est pas respecté pour eux.
+- **Lecture : 6,29 $** en équivalent API (2,87 et 3,42 $), borne basse calculée sur les transcriptions. Isolement des deux lecteurs contrôlé.
+- Deux stories, trois essais, un seul lecteur par story. Fichiers Markdown exclus des correctifs lus.
+- Pièces : `_hors-depot/banc-0.34.0-p8/lecture/` (comptes, preuves, consigne, sondes, empreintes).

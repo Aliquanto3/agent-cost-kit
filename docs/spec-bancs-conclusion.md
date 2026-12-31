@@ -1,6 +1,6 @@
 ---
 title: "Bancs de conclusion : A1 contre R0, relecteur 5.6, consigne du relecteur, stories hors échantillon"
-status: phase 7 jouée (2026-12-30), phase 10 non lancée, phases 8 et 9 en attente d'accord
+status: phases 7 (2026-12-30) et 8 (2026-12-31) jouées, phase 10 non lancée, phase 9 en attente d'accord
 date: 2026-12-30
 prerequis: phases 2 à 6 et R-AGY closes (docs/banc-multi-harnais.md)
 ---
@@ -102,6 +102,8 @@ Le 2026-12-31, en cours de phase 8, Anaël a relevé son plafond de 42 à 46 $, 
 | `N` | C(N) ≥ C(M) + 3 | Haiku seul confirmé, piste close |
 
 Relevé sans décider : `M` contre la relecture de `R0-S` en P6, même code de départ et même modèle. L'écart mesure la part du hasard, plus celle du changement d'agent. S'il atteint 3, aucun bras n'est retenu sur ce banc.
+
+**Résultat (2026-12-31).** C : `M` 11, `H` 11, `S` 11, `N` 7 ; relecture de P6 9, écart du témoin 2. Effort medium confirmé, Haiku seul confirmé, **`S` retenu sur ce banc** (49 et 57 % du coût de `M`). Marge d'un point : le relecteur par défaut ne change pas sans décision d'Anaël. Détail : `docs/banc-multi-harnais.md`, « Phase 8 ».
 
 ## Phase 9 — consigne du relecteur
 
