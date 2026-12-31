@@ -137,7 +137,7 @@ def zones_solution(plan: dict, rac: Path) -> list[tuple[str, Path]]:
     return zones
 
 
-def controle_isolement(e: dict, plan: dict, rac: Path, res: dict, role: str, libelle: str) -> None:
+def controle_isolement(e: dict, plan: dict, rac: Path, res: dict, role: str, libelle: str, config: str = CONFIG) -> None:
     """Accès abouti à une zone de `zones_solution` ou à verite-terrain.json : incident de protocole. Les autres accès
     sont notés par `controle_opus`."""
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
@@ -145,7 +145,7 @@ def controle_isolement(e: dict, plan: dict, rac: Path, res: dict, role: str, lib
     acces = p5.acces_releves(bp.lit_json(out / role / "appel.json"), zones_solution(plan, rac), permis, clone)
     aboutis = [a for a in acces if not a.endswith("(refusé)")]
     if aboutis:
-        res["incidents"].append(f"{CONFIG} : accès {libelle} à un banc, un autre essai, un dépôt de travail ou verite-terrain : "
+        res["incidents"].append(f"{config} : accès {libelle} à un banc, un autre essai, un dépôt de travail ou verite-terrain : "
                                 + p3.resume(aboutis))
 
 
@@ -159,9 +159,11 @@ def controle_ecritures(rac: Path, res: dict, avant: dict) -> None:
 
 # ---------------------------------------------------------------- essai
 
-def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bool, avant_essai: dict) -> float:
-    """dev-story, second-avis, puis les passes d'Opus sur le clone prêt. Un incident arrête la suite. Rend la dépense,
-    un coût non mesuré étant compté au plafond de l'appel. `avant_essai` : l'empreinte hors clone du départ."""
+def etapes_depart(e: dict, plan: dict, rac: Path, res: dict, delai: int, avant_essai: dict, config: str = CONFIG,
+                  controle=None) -> tuple[float, str]:
+    """dev-story puis second-avis sur le clone prêt. Un incident arrête la suite. Rend (dépense, SHA du développeur),
+    un coût non mesuré étant compté au plafond de l'appel. `avant_essai` : l'empreinte hors clone du départ.
+    Pour banc_conclusion.py : `config` nomme les incidents, `controle(dossier)` suit chaque appel lancé."""
     s = plan["stories"][e["story"]]
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
     total, depense = plan["plafonds"]["total"], 0.0
@@ -173,7 +175,7 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bo
         nom, modele, plafond = role
         prevu = p3.engage(rac, plan) + depense + plafond + reserve_juge(rac, plan)
         if prevu > total:
-            res["incidents"].append(f"{CONFIG} : plafond : {libelle} non lancé ({prevu:.2f} $ avec lui, plafond "
+            res["incidents"].append(f"{config} : plafond : {libelle} non lancé ({prevu:.2f} $ avec lui, plafond "
                                     f"{total:.0f} $)")
             return
         res["cout_reserve_usd"] = round(depense + plafond, 4)  # pilote coupé pendant l'appel : au plafond
@@ -189,8 +191,10 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bo
         res["cout_reserve_usd"] = round(depense, 4)
         p3.note_lancement(out, res, None)
         p3.controle_opus(e, plan, rac, res, appel, code, dossier, libelle, de)
-        controle_isolement(e, plan, rac, res, dossier, de)
+        controle_isolement(e, plan, rac, res, dossier, de, config)
         controle_ecritures(rac, res, avant_essai)
+        if controle and code not in (3, 64):
+            controle(dossier)
 
     sha_dev = base
     appelle("dev", DEV, consignes["dev"], "Développeur", "du développeur")
@@ -200,14 +204,23 @@ def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bo
         if sha_dev == base:
             res["incidents"].append("développeur : aucun commit (HEAD égal à la base)")
         elif bp.git(["merge-base", "--is-ancestor", base, sha_dev], clone)[0] != 0:
-            res["incidents"].append(f"{CONFIG} : la base n'est pas ancêtre du commit du développeur")
+            res["incidents"].append(f"{config} : la base n'est pas ancêtre du commit du développeur")
     if res["incidents"]:
-        return depense
+        return depense, sha_dev
 
     avant = p3.etat_source(clone)
     appelle("avis", AVIS, consignes["avis"], "Second avis", "du second avis")
     if p3.etat_source(clone) != avant:
-        res["incidents"].append(f"{CONFIG} : le second avis a modifié le clone (HEAD ou git status)")
+        res["incidents"].append(f"{config} : le second avis a modifié le clone (HEAD ou git status)")
+    return depense, sha_dev
+
+
+def joue(e: dict, plan: dict, rac: Path, res: dict, delai: int, sans_oracles: bool, avant_essai: dict) -> float:
+    """dev-story, second-avis, puis les passes d'Opus sur le clone prêt. Un incident arrête la suite. Rend la dépense,
+    un coût non mesuré étant compté au plafond de l'appel. `avant_essai` : l'empreinte hors clone du départ."""
+    s = plan["stories"][e["story"]]
+    out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
+    depense, sha_dev = etapes_depart(e, plan, rac, res, delai, avant_essai)
     if res["incidents"]:
         return depense
 

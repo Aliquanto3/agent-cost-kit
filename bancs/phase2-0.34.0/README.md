@@ -210,7 +210,11 @@ Un JSON par story et par lecteur, sous `lecture/`. Chaque table a une entrée pa
 |---|---|---|
 | 7 et 10 | `1`, `2` (jusqu'à 4 en phase 10 si la phase 7 le demande), puis `"arbitrage"` | `{"phase": 7, "story": "usine-6-12", "lecteur": 1, "gravites": {"U01": "medium", "N03": "low"}, "presents": {"L01": ["U01"], "L02": []}}` |
 | 8 | `1` | `{"phase": 8, "story": "usine-6-12", "lecteur": 1, "gravites": {"U01": "medium"}, "corriges": {"C01": ["U01"]}, "regressions": {"C01": []}}` |
+| 11, liste (avant `lecture`) | aucun champ `lecteur` | `{"phase": 11, "story": "usine-6-11", "gravites": {"U01": "high"}, "titres": {"U01": "..."}, "presents": {"D1": ["U01"], "D2": [], "D3": []}}` |
+| 11, comptes | `1` | `{"phase": 11, "story": "usine-6-11", "lecteur": 1, "gravites": {"U01": "high", "N01": "high"}, "corriges": {"C01": ["N01"]}, "regressions": {"C01": []}, "presents_ajouts": {"D1": ["N01"], "D2": [], "D3": []}}` |
 | 9 | `1` | `{"phase": 9, "story": "usine-6-11", "lecteur": 1, "vues": {"V01": ["f01"]}, "faux": {"V01": 0}}` |
+
+Phase 11 : `liste --phase 11`, `figer` la liste de chaque story, puis `lecture`, `figer` les comptes et `decision`. `gravites` des comptes reprend celles de la liste ; `presents_ajouts` (défauts ajoutés présents au départ) est obligatoire si un ajout figure dans `corriges`.
 
 `presents` : défauts qui restent dans le livré. `corriges`, `regressions` : ce que le correctif répare ou casse. `vues` : fiches relevées par un constat étiqueté ; `faux` : nombre de constats medium ou plus qui sont faux. L'arbitrage se fige après les lecteurs et ne change que leurs désaccords.
 

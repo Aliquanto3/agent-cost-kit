@@ -193,16 +193,17 @@ Sinon Opus reste, et la question est close jusqu'à un nouveau modèle. Même re
 
 ## Commandes du pilote
 
-`uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py <commande> --phase 7|8|9|10`
+`uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py <commande> --phase 7|8|9|10|11`
 
 | Commande | Effet | Payant |
 |---|---|---|
 | `plan` | régénère `plans/P<n>.json` | non |
 | `verifier` | poste, agents, quotas, disque, sources présentes et intactes ; liste ce qui manque | non |
 | `prep` | sources, specs, clones | non |
-| `run [--only ID,..] [--rejouer] [--sans-quota]` | essais des phases 8 à 10 ; refusé (64) en phase 7 | **oui** |
+| `run [--only ID,..] [--rejouer] [--sans-quota]` | essais des phases 8 à 11 ; refusé (64) en phase 7 | **oui** |
 | `statut`, `bilan` | état, coûts par bras et par story | non |
-| `lecture [--rejouer]` | paquet en aveugle, correspondance à part et non affichée | non |
+| `liste [--rejouer]` | phase 11 seulement : par story, les trois départs en aveugle (D1 à D3), pour la liste de défauts | non |
+| `lecture [--rejouer]` | paquet en aveugle, correspondance à part et non affichée ; en phase 11, refusé tant que la liste de chaque story n'est pas figée | non |
 | `figer <comptes.json>..` | contrôle le format, écrit les sha256 et l'heure | non |
 | `decision` | applique la règle de la phase aux comptes figés ; refuse sans eux | non |
 
@@ -240,7 +241,14 @@ Pilote : `bancs/phase2-0.34.0/banc_conclusion.py` ; tests : `tests/test_banc_con
 10. **Coût de `A1` en phase 7** : le développeur et le second avis de R-AGY y sont ajoutés (2,42 et 2,59 $ en moyenne).
 11. **Noms de modèles dans les paquets** : ceux qui font partie du code livré (`claude-haiku-5-5`, `mistral-large-latest`) restent ; ils ne disent rien de la configuration.
 
-**Fichiers d'autres phases touchés**, par paramètre optionnel ou valeur par défaut : `banc_p4.passes_opus` (`claude`, `plafond`, `consigne_passe`), `banc_p5.ecrit_aveugle` (`nom_correspondance`), `banc_p6.reserve_juge` (plan sans juge), `banc_r_agy.dossier_clone` et `lectures_interdites` (configuration inconnue).
+**Phase 11, choix du pilote** (aucun essai, aucun modèle lancé)
+
+- Une relecture dont le départ manque est refusée (code 3) sans écrire de résultat ; la série continue avec les autres essais.
+- Réglage servi au départ : `sonnet`/`medium` pour le développeur ; modèle seul pour le second avis (`haiku`).
+- Comptes : une régression déjà présente dans le départ est refusée, comme un défaut corrigé qui n'y était pas.
+- Paquets des correctifs hors Markdown, comme en phase 8.
+
+**Fichiers d'autres phases touchés**, par paramètre optionnel ou valeur par défaut : `banc_p6.etapes_depart` (première partie de `joue`, extraite) et `controle_isolement` (`config`), `banc_p5.ecrit_aveugle` (`largeur`), `banc_p4.passes_opus` (`claude`, `plafond`, `consigne_passe`), `banc_p5.ecrit_aveugle` (`nom_correspondance`), `banc_p6.reserve_juge` (plan sans juge), `banc_r_agy.dossier_clone` et `lectures_interdites` (configuration inconnue).
 
 **À faire avant de payer** : libérer du disque (seuil de 25 Go), réinstaller les agents Vibe et valider les fiches f01, f03, f09, f10 et f13 (phase 9), rendre la décision de la phase 7 (phase 10).
 

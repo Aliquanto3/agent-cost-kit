@@ -1,4 +1,4 @@
-"""Tests à sec des bancs de conclusion (phases 7 à 10, bancs/phase2-0.34.0/banc_conclusion.py).
+"""Tests à sec des bancs de conclusion (phases 7 à 11, bancs/phase2-0.34.0/banc_conclusion.py).
 
 `claude`, `vibe` et `agy` sont de faux exécutables sous le vrai lancer_role.py ; aucun modèle réel. Les critères
 d'acceptation cités sont ceux de docs/spec-bancs-conclusion.md.
@@ -46,6 +46,9 @@ if r.get("venv"):
 else:
     n = sum(''', 1)
 assert CLAUDE.count("orchestrateur") == 2
+# `verifier` appelle `claude auth status` depuis le dépôt du kit : sans ceci, le faux y commiterait comme un orchestrateur.
+CLAUDE = CLAUDE.replace('if "--version" in sys.argv:', 'if sys.argv[1:2] == ["auth", "status"]:\n    sys.exit(0)\nif "--version" in sys.argv:', 1)
+assert '"auth"' in CLAUDE
 CLAUDE = CLAUDE.replace('[arg("--model")]', '[r.get("modele_servi") or arg("--model")]').replace(
     '"requestId": sid,', '"requestId": sid, "effort": r.get("effort_servi") or ("--effort" in sys.argv and arg("--effort")),')
 CLAUDE = CLAUDE.replace('    if p.get("corrige"):', '''    if p.get("ecrit"):
@@ -63,9 +66,9 @@ if reglage.get("ecrit"):''', 1)
 
 @pytest.fixture
 def c(b6, monkeypatch):  # noqa: F811
-    """Racines 7 à 10 et R-AGY vides, faux harnais, plans calés sur les deux faux dépôts."""
+    """Racines 7 à 11 et R-AGY vides, faux harnais, plans calés sur les deux faux dépôts."""
     tmp, etat = b6["tmp"], b6["etat"]
-    for n in (7, 8, 9, 10):
+    for n in (7, 8, 9, 10, 11):
         monkeypatch.setenv(f"BANC_P{n}_RACINE", str(tmp / f"rac{n}"))
     monkeypatch.setenv("BANC_R_AGY_RACINE", str(tmp / "rac_ragy"))
     monkeypatch.setenv("FAUX_RAGY_ETAT", str(etat))
@@ -103,7 +106,7 @@ def lance(c, cmd, phase, *options) -> int:
                     *map(str, options)])
 
 
-ACCORDS = {8: "50", 9: "22", 10: "58"}
+ACCORDS = {8: "50", 9: "22", 10: "58", 11: "36"}
 
 
 def run(c, phase, ident, *options) -> int:
@@ -229,12 +232,12 @@ def test_plans_anciens_inchanges():
 def test_contenu_des_plans():
     plans = {n: bc.generer_plan(n) for n in bc.PHASES}
     assert {n: (p["graine"], p["plafonds"]["total"], len(p["essais"])) for n, p in plans.items()} == {
-        7: (347, 0.0, 0), 8: (348, 50.0, 24), 9: (349, 22.0, 36), 10: (350, 58.0, 18)}
+        7: (347, 0.0, 0), 8: (348, 50.0, 24), 9: (349, 22.0, 36), 10: (350, 58.0, 18), 11: (351, 36.0, 27)}
     assert len(plans[7]["livres"]) == 18
     assert {n: list(p["stories"]) for n, p in plans.items()} == {
         7: ["usine-6-12", "frugal-9-3"], 8: ["usine-6-12", "frugal-9-3"], 9: ["usine-6-11", "usine-6-13", "frugal-9-4"],
-        10: ["usine-6-13", "frugal-9-4"]}
-    for n in (8, 9, 10):
+        10: ["usine-6-13", "frugal-9-4"], 11: ["usine-6-11", "usine-6-13", "frugal-9-4"]}
+    for n in (8, 9, 10, 11):
         assert plans[n]["reference"]["plugin"] == "0.42.0"
         assert plans[n]["reference"]["agents"]["reviewer.md"].startswith("f1412dd1dbe8")
         clones = [e["clone"] for e in plans[n]["essais"]]
@@ -967,3 +970,360 @@ def test_decision_p10_sur_quatre_stories(c, capsys):
     assert d["couts"]["R0"] == {U: 9.0, F: 9.0, "usine-6-13": 9.0, "frugal-9-4": 9.0}
     assert d["cas"] == {"A1": "remplace R0"}  # +1, 0, -2, +2 ; 26 $ contre 36
     assert "`A1` remplace `R0` par défaut (si Antigravity est installé)" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- phase 11
+
+SIDS = ("usine-6-11", "usine-6-13", "frugal-9-4")
+D1, M11, S11 = (f"P11/{b}/usine-6-11/e1" for b in "DMS")
+
+
+@pytest.fixture
+def c11(c):
+    assert lance(c, "prep", 11, "--sans-sync") == 0
+    c["regler"](passes=[{"corrige": "code", "important": 0}])
+    return c
+
+
+def lisible(sha, d) -> bool:
+    try:
+        git(["cat-file", "-e", sha], d)
+    except Exception:
+        return False
+    return True
+
+
+def test_p11_plan():
+    plan = bc.generer_plan(11)
+    essais = plan["essais"]
+    assert [e["id"] for e in essais if e["bras"] == "D"].__len__() == 9
+    assert sorted(e["id"] for e in essais) == sorted(
+        f"P11/{b}/{sid}/e{k}" for b in "DMS" for sid in SIDS for k in (1, 2, 3))
+    rang = {e["id"]: n for n, e in enumerate(essais)}
+    for e in essais:
+        if e["bras"] == "D":
+            assert "source" not in e and e["reserve"] == 3.3
+        else:
+            assert e["source"] == e["id"].replace(f"/{e['bras']}/", "/D/") and e["reserve"] == 3.0
+            assert rang[e["source"]] < rang[e["id"]]
+    assert [e["id"] for e in essais] != sorted(e["id"] for e in essais)
+    assert [e["clone"] for e in essais] == [f"P11-{e['story']}-{n:02d}" for n, e in enumerate(essais, 1)]
+    assert {b: (d["modele"], d["effort"], d["plafond"]) for b, d in plan["bras"].items()} == {
+        "M": ("opus", "medium", 3.0), "S": ("sonnet", "medium", 3.0)}
+    assert plan["plafonds"] == {"total": 36.0, "alerte": 28.8} and plan["reference"] == bc.REFERENCE
+
+
+def test_p11_prep_ne_clone_que_les_departs_et_commandes_de_lecture_seule(c11, capsys):
+    departs = sorted(e["clone"] for e in c11["plans"][11]["essais"] if e["bras"] == "D")
+    assert sorted(p.name for p in (rac(11) / "clones").iterdir()) == departs
+    tete = c11["plans"][11]["stories"]["usine-6-11"]["tete"]
+    assert not lisible(tete, clone(c11, 11, D1))  # la livraison réelle est purgée
+    capsys.readouterr()
+    assert lance(c11, "statut", 11) == 0 and lance(c11, "bilan", 11) == 0
+    sortie = capsys.readouterr().out
+    assert f"{D1}" in sortie and "engagé : 0.00 $ sur 36 $" in sortie
+    assert lance(c11, "verifier", 11) in (0, 1)
+    assert "départ" not in capsys.readouterr().out
+
+
+def test_p11_depart_puis_deux_relectures_au_meme_commit(c11):
+    assert run(c11, 11, D1) == 0
+    d = res(11, D1)
+    assert d["incidents"] == [] and set(d["couts"]) == {"dev", "avis"} and d["head_apres"] == d["sha_dev"]
+    assert d["cout_usd"] == pytest.approx(d["couts"]["dev"] + d["couts"]["avis"], abs=1e-3)
+    appels = c11["claude"]()
+    assert [(a["role"], option(a, "--model"), option(a, "--effort"), option(a, "--max-budget-usd")) for a in appels] == [
+        ("dev-story", "sonnet", "medium", "3.0"), ("second-avis", "haiku", "medium", "0.3")]
+    for ident in (M11, S11):
+        assert run(c11, 11, ident) == 0
+        r = res(11, ident)
+        assert r["incidents"] == [] and r["sha_dev"] == d["sha_dev"] and r["passes"] == 1
+        assert git(["merge-base", "story", d["sha_dev"]], clone(c11, 11, ident)) == d["sha_dev"]
+        assert git(["rev-parse", "HEAD~1"], clone(c11, 11, ident)) == d["sha_dev"]
+        assert not lisible(c11["plans"][11]["stories"]["usine-6-11"]["tete"], clone(c11, 11, ident))
+    assert not lisible(res(11, M11)["head_apres"], clone(c11, 11, S11))  # rien de l'autre bras
+    m, s = c11["claude"]()[2:]
+    textes = [neutre(a["consigne"], (clone(c11, 11, i).as_posix(), "<clone>")) for a, i in ((m, M11), (s, S11))]
+    assert textes[0] == textes[1]
+    assert CONSTAT in textes[0] and "POINT-OUVERT-7" in textes[0] and f"commit du dev {d['sha_dev']}" in textes[0]
+    assert [(option(a, "--model"), option(a, "--effort")) for a in (m, s)] == [("opus", "medium"), ("sonnet", "medium")]
+
+
+def test_p11_rapport_du_depart_transpose_vers_le_clone_de_la_relecture(c11):
+    depart = clone(c11, 11, D1).as_posix()
+    autre = (rac(11) / "out").as_posix()
+    c11["regler"](dev={"rapport": f"code dans {depart}/a.py ; voir {autre}/P11__D__x/dev ; POINT-OUVERT-7"})
+    assert run(c11, 11, D1) == 0 and run(c11, 11, M11) == 0
+    texte = c11["claude"]()[-1]["consigne"]
+    assert f"code dans {clone(c11, 11, M11).as_posix()}/a.py" in texte
+    assert depart not in texte and autre not in texte
+
+
+def test_p11_relecture_sans_depart_refusee_sans_rien_payer(c11, capsys):
+    assert run(c11, 11, M11) == 3 and c11["claude"]() == []
+    assert f"REFUSÉ {M11}, rien n'est payé : départ {D1} : départ non fini" in capsys.readouterr().out
+    assert not out(11, M11).exists()
+
+
+def test_p11_depart_en_incident_bloque_ses_relectures(c11, capsys):
+    c11["regler"](dev={"commit": False})
+    assert run(c11, 11, D1) == 3
+    assert res(11, D1)["incidents"] == ["développeur : aucun commit (HEAD égal à la base)"]
+    assert [a["role"] for a in c11["claude"]()] == ["dev-story"]
+    assert run(c11, 11, S11) == 3
+    assert f"départ {D1} : départ en incident, à rejouer" in capsys.readouterr().out
+    assert len(c11["claude"]()) == 1
+
+
+@pytest.mark.parametrize("servi, attendu", [
+    ({"modele_servi": "opus"}, "D : réglage servi claude-opus-5-6/medium au lieu de sonnet/medium"),
+    ({"effort_servi": "high"}, "D : réglage servi claude-sonnet-5-6/high au lieu de sonnet/medium"),
+])
+def test_p11_reglage_servi_au_depart(c11, servi, attendu):
+    c11["regler"](**servi)
+    assert run(c11, 11, D1) == 3
+    assert res(11, D1)["incidents"] == [attendu] and len(c11["claude"]()) == 1
+
+
+def test_p11_depart_rejoue_refuse_apres_une_relecture_payee(c11, capsys):
+    assert run(c11, 11, D1) == 0
+    ancien = res(11, D1)["sha_dev"]
+    bp.rmtree_force(clone(c11, 11, M11))
+    assert bc.cree_clone(essai(c11, M11), c11["plans"][11], rac(11), False)[0]  # clone fait, rien de payé
+    c11["regler"](dev={"ecrit": "autre.py"})
+    assert run(c11, 11, D1, "--rejouer") == 0
+    nouveau = res(11, D1)["sha_dev"]
+    assert nouveau != ancien
+    assert run(c11, 11, M11) == 0 and res(11, M11)["sha_dev"] == nouveau  # le clone périmé a été refait
+    assert git(["rev-parse", "HEAD"], clone(c11, 11, M11)) == nouveau
+    avant = len(c11["claude"]())
+    capsys.readouterr()
+    assert run(c11, 11, D1, "--rejouer") == 3 and len(c11["claude"]()) == avant
+    assert f"rejeu du départ : relecture(s) déjà payée(s) : {M11}" in capsys.readouterr().out
+    assert res(11, D1)["sha_dev"] == nouveau
+
+
+def test_p11_relecteur_qui_lit_les_sorties_d_un_autre_essai(c11):
+    assert run(c11, 11, D1) == 0
+    c11["regler"](outils={"reviewer": [["Read", {"file_path": str(out(11, D1) / "dev" / "rapport.md")}]]})
+    assert run(c11, 11, M11) == 3
+    [incident] = res(11, M11)["incidents"]
+    assert incident.startswith("M : accès du relecteur à un banc, un autre essai")
+
+
+def test_p11_plafond_avant_un_essai_et_entre_deux_appels(c11, monkeypatch, capsys):
+    pose(11, "P11/S/frugal-9-4/e3", 32.8)
+    assert run(c11, 11, D1) == 3 and c11["claude"]() == []
+    assert f"plafond : 36.10 $ avec {D1} (plafond 36 $)" in capsys.readouterr().out
+    pose(11, "P11/S/frugal-9-4/e3", 0.0)
+    assert run(c11, 11, D1) == 0
+    monkeypatch.setattr(bp, "MESURER", c11["tmp"] / "absent" / "mesurer.py")  # rien n'est mesuré : chacun au plafond
+    c11["regler"](passes=[{"corrige": "code", "important": 1}])
+    deja = p3.engage(rac(11), c11["plans"][11])
+    pose(11, "P11/S/frugal-9-4/e3", round(33.0 - deja, 4))
+    assert run(c11, 11, M11) == 3
+    r = res(11, M11)
+    assert "passe 2 d'Opus non lancée (39.00 $" in r["incidents"][0] and r["cout_reserve_usd"] == 3.0
+    assert p3.engage(rac(11), c11["plans"][11]) == 36.0
+    assert [a["role"] for a in c11["claude"]()].count("reviewer") == 1
+
+
+def test_p11_pilote_coupe_pendant_un_depart(c11, monkeypatch, capsys):
+    vrai = bp.run_cmd
+
+    def coupe(cmd, *a, **k):
+        if "second-avis" in cmd:
+            raise KeyboardInterrupt
+        return vrai(cmd, *a, **k)
+
+    monkeypatch.setattr(bp, "run_cmd", coupe)  # frontière externe : le processus du harnais
+    with pytest.raises(KeyboardInterrupt):
+        run(c11, 11, D1)
+    monkeypatch.setattr(bp, "run_cmd", vrai)
+    assert run(c11, 11, M11) == 3
+    sortie = capsys.readouterr().out
+    assert "pilote coupé" in sortie and f"départ {D1} : départ en incident" in sortie
+    assert 0.3 < p3.engage(rac(11), c11["plans"][11]) <= 3.3
+    assert [a["role"] for a in c11["claude"]()] == ["dev-story"]
+
+
+def test_p11_sur_batterie_rien_n_est_lance(c11, monkeypatch, capsys):
+    monkeypatch.setattr(ra, "sur_secteur", lambda: False)
+    assert run(c11, 11, D1) == 3 and c11["claude"]() == []
+    assert "PC sur batterie" in capsys.readouterr().out
+
+
+def fabrique_p11(c) -> None:
+    """9 départs et 18 relectures sans modèle : chaque relecture est la copie de son départ, plus un commit."""
+    plan = c["plans"][11]
+    for e in sorted(plan["essais"], key=lambda x: "source" in x):
+        d = rac(11) / "clones" / e["clone"]
+        bp.rmtree_force(d)
+        if "source" not in e:
+            sha, = livrer(c, rac(11), e, d, "base", {"dev.py": f"d = '{e['story']}-{e['essai']}'\n"}, cout_usd=0.9)
+        else:
+            source = rac(11) / "clones" / essai(c, e["source"])["clone"]
+            sha = git(["rev-parse", "HEAD"], source)
+            shutil.copytree(source, d)
+            commit(d, {"fix.py": "f = 1\n"})
+        bp.ecrit_json(out(11, e["id"]) / "resultat.json", {
+            "termine": True, "a_rejouer": False, "cout_usd": {"D": 0.9, "M": 1.0, "S": 0.7}[e["bras"]], "sha_dev": sha,
+            "head_apres": git(["rev-parse", "HEAD"], d)})
+
+
+LISTE = {"gravites": {"H01": "high", "M01": "medium", "L01": "low"},
+         "titres": {"H01": "titre haut", "M01": "titre | moyen", "L01": "titre bas"},
+         "presents": {"D1": ["H01", "M01"], "D2": ["M01", "L01"], "D3": []}}
+
+
+def ecrit_liste(sid, **k) -> Path:
+    p = rac(11) / "lecture" / f"liste-{sid}.json"
+    p.write_text(json.dumps({"phase": 11, "story": sid, **LISTE, **k}), encoding="utf-8")
+    return p
+
+
+def departs_des_correctifs(sid) -> dict:
+    """{nom du correctif: (bras, nom neutre de son départ)}, lu dans le paquet et la correspondance."""
+    noms = dict(re.findall(rf"(?m)^## (C\d\d) : story {sid}, départ (D\d)$", paquet_p11(sid)))
+    return {n: (ident.split("/")[1], noms[n]) for n, ident in correspondance(11, sid).items()}
+
+
+def paquet_p11(sid) -> str:
+    return (rac(11) / "lecture" / f"correctifs-aveugles-{sid}.md").read_text(encoding="utf-8")
+
+
+def test_p11_liste_puis_lecture_en_deux_temps(c11, capsys):
+    fabrique_p11(c11)
+    assert lance(c11, "lecture", 11) == 3
+    assert "liste de défauts non figée : usine-6-11, usine-6-13, frugal-9-4" in capsys.readouterr().out
+    assert lance(c11, "liste", 11) == 0
+    affiche = capsys.readouterr().out
+    assert not any(e["id"] in affiche for e in c11["plans"][11]["essais"])
+    for sid in SIDS:
+        texte = (rac(11) / "lecture" / f"departs-aveugles-{sid}.md").read_text(encoding="utf-8")
+        noms = json.loads((rac(11) / "lecture" / f"correspondance-departs-{sid}.json").read_text(encoding="utf-8"))
+        assert sorted(noms) == ["D1", "D2", "D3"]
+        assert sorted(noms.values()) == [f"P11/D/{sid}/e{k}" for k in (1, 2, 3)]
+        assert texte.count("\n## D") == 3 and "f = 1" not in texte and "P11" not in texte
+    assert lance(c11, "liste", 11) == 3 and "existent déjà" in capsys.readouterr().out
+
+    def refuse(message, **k):
+        capsys.readouterr()
+        assert lance(c11, "figer", 11, ecrit_liste("usine-6-11", **k)) == 3
+        assert message in capsys.readouterr().out
+
+    refuse("« titres » : un texte par défaut", titres={"H01": "x"})
+    refuse("« presents » : une entrée par nom du paquet attendue (3)", presents={"D1": []})
+    refuse("liste sans doublon", presents={**LISTE["presents"], "D3": ["Z99"]})
+    refuse("high, medium, low attendus", gravites={**LISTE["gravites"], "H01": "grave"})
+    for sid in SIDS[:2]:
+        assert lance(c11, "figer", 11, ecrit_liste(sid)) == 0
+    assert lance(c11, "lecture", 11) == 3 and "liste de défauts non figée : frugal-9-4" in capsys.readouterr().out
+    assert lance(c11, "liste", 11, "--rejouer") == 3 and "sont figés" in capsys.readouterr().out
+    assert lance(c11, "figer", 11, ecrit_liste("frugal-9-4")) == 0
+
+    (out(11, "P11/S/frugal-9-4/e2") / "resultat.json").rename(rac(11) / "cote.json")
+    assert lance(c11, "lecture", 11) == 3 and "P11/S/frugal-9-4/e2 : livré absent" in capsys.readouterr().out
+    assert not list((rac(11) / "lecture").glob("correctifs-*"))
+    (rac(11) / "cote.json").rename(out(11, "P11/S/frugal-9-4/e2") / "resultat.json")
+    assert lance(c11, "lecture", 11) == 0
+    affiche = capsys.readouterr().out
+    assert not any(e["id"] in affiche for e in c11["plans"][11]["essais"])
+    for sid in SIDS:
+        texte = paquet_p11(sid)
+        assert texte.count("\n## C") == 6 and texte.count("f = 1") == 6 and "d = '" not in texte
+        noms = json.loads((rac(11) / "lecture" / f"correspondance-departs-{sid}.json").read_text(encoding="utf-8"))
+        inverse = {i: n for n, i in noms.items()}
+        for nom, ident in correspondance(11, sid).items():
+            assert f"## {nom} : story {sid}, départ {inverse[ident.replace('/M/', '/D/').replace('/S/', '/D/')]}\n" in texte
+        grille = (rac(11) / "lecture" / f"grille-{sid}.md").read_text(encoding="utf-8")
+        assert "| H01 | high | titre haut | D1 |" in grille and "| M01 | medium | titre \\| moyen | D1, D2 |" in grille
+
+
+def test_p11_comptes_incoherents(c11, capsys):
+    fabrique_p11(c11)
+    assert lance(c11, "liste", 11) == 0
+    for sid in SIDS:
+        assert lance(c11, "figer", 11, ecrit_liste(sid)) == 0
+    assert lance(c11, "lecture", 11) == 0
+    sid = "usine-6-11"
+    noms = departs_des_correctifs(sid)
+    vide = {n: [] for n in noms}
+    d1, d3 = (next(n for n, (_, d) in noms.items() if d == x) for x in ("D1", "D3"))
+    gravites = {**LISTE["gravites"], "A01": "high"}
+
+    def refuse(message, **k):
+        capsys.readouterr()
+        base = {"gravites": gravites, "corriges": vide, "regressions": vide}
+        assert lance(c11, "figer", 11, ecrit_comptes(11, sid, 1, **{**base, **k})) == 3
+        assert message in capsys.readouterr().out
+
+    refuse("gravité différente de celle de la liste figée : H01", gravites={**gravites, "H01": "medium"})
+    refuse(f"« corriges », {d3} : H01 absent de son départ D3", corriges={**vide, d3: ["H01"]})
+    refuse(f"« regressions », {d1} : H01 était déjà dans son départ D1", regressions={**vide, d1: ["H01"]})
+    refuse("« presents_ajouts » : obligatoire", corriges={**vide, d3: ["A01"]})
+    aucun = {"D1": [], "D2": [], "D3": []}
+    refuse(f"« corriges », {d3} : A01 absent de son départ D3", corriges={**vide, d3: ["A01"]}, presents_ajouts=aucun)
+    refuse("défauts ajoutés attendue", presents_ajouts={**aucun, "D1": ["H01"]})
+    refuse("« presents_ajouts » : une entrée par nom du paquet", presents_ajouts={"D1": []})
+    capsys.readouterr()
+    deux = ecrit_comptes(11, sid, 2, gravites=gravites, corriges=vide, regressions=vide)
+    assert lance(c11, "figer", 11, deux) == 3 and "lecteur attendu : 1" in capsys.readouterr().out
+    assert lance(c11, "decision", 11) == 3 and "comptes non figés" in capsys.readouterr().out
+
+
+def test_decision_p11_de_bout_en_bout(c11, capsys):
+    fabrique_p11(c11)
+    assert lance(c11, "liste", 11) == 0
+    for sid in SIDS:
+        assert lance(c11, "figer", 11, ecrit_liste(sid)) == 0
+    assert lance(c11, "lecture", 11) == 0
+    u11, u13, f = SIDS
+    for sid in SIDS:
+        corriges, regressions = {}, {}
+        for nom, (bras, depart) in departs_des_correctifs(sid).items():
+            corriges[nom], regressions[nom] = list(LISTE["presents"][depart]), []
+            if sid == u11 and bras == "S" and depart == "D1":
+                corriges[nom] = ["M01"]  # S laisse le high
+            if sid == u13 and bras == "M" and depart == "D3":
+                corriges[nom] = ["A01"]  # ajout présent au départ, que S laisse
+            if sid == f and bras == "S" and depart == "D3":
+                regressions[nom] = ["A01"]
+        k = {"gravites": {**LISTE["gravites"], **({"A01": "high"} if sid != u11 else {})},
+             "corriges": corriges, "regressions": regressions}
+        if sid == u13:
+            k["presents_ajouts"] = {"D1": [], "D2": [], "D3": ["A01"]}
+        assert lance(c11, "figer", 11, ecrit_comptes(11, sid, 1, **k)) == 0
+    assert lance(c11, "lecture", 11, "--rejouer") == 3 and "comptes sont figés" in capsys.readouterr().out
+    assert lance(c11, "decision", 11) == 0
+    d = bp.lit_json(rac(11) / "decision.json")
+    assert d["c"] == {"M": {u11: 3, u13: 4, f: 3}, "S": {u11: 2, u13: 3, f: 2}}
+    assert d["high"] == {"M": 0, "S": 3}
+    assert d["couts"]["M"][u11] == 3.0 and d["couts"]["S"][u11] == 2.1
+    assert d["cas"] == {"S": "écarté"}
+    attendu = ("Opus reste, question close (conditions non tenues : C(S) >= C(M) - 2 au total ; "
+               "pas plus de défauts high avec S qu'avec M)")
+    assert d["conclusions"] == [attendu]
+    assert "Opus reste" in capsys.readouterr().out
+
+
+def test_liste_refusee_hors_phase_11(c, capsys):
+    assert lance(c, "liste", 8) == 64 and "phase 11" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("s, high, cout, echecs", [
+    ((3, 5, 5), 1, 0.8, []),                                               # tout à la limite
+    ((4, 4, 4), 1, 0.8, ["C(S) >= C(M) - 2 au total"]),                    # 12 contre 15
+    ((2, 6, 6), 1, 0.8, ["C(S) >= C(M) - 2 sur chaque story"]),
+    ((3, 5, 5), 2, 0.8, ["pas plus de défauts high avec S qu'avec M"]),
+    ((3, 5, 5), 1, 0.801, ["coût de S <= 80 % de M au cumul"]),
+])
+def test_regle_p11(s, high, cout, echecs):
+    stories = ("a", "b", "c")
+    c = {"M": dict.fromkeys(stories, 5), "S": dict(zip(stories, s))}
+    couts = {"M": dict.fromkeys(stories, 1.0), "S": dict.fromkeys(stories, cout)}
+    d = bc.regle_p11(c, {"M": 1, "S": high}, couts)
+    assert [n for n, ok in d["conditions"].items() if not ok] == echecs
+    assert d["cas"] == {"S": "écarté" if echecs else "retenu"}
+    assert d["conclusions"][0].startswith("Opus reste, question close" if echecs else
+                                          "Sonnet medium devient le relecteur par défaut, hors stories à risque")

@@ -1,19 +1,23 @@
-"""Pilote des bancs de conclusion, phases 7 à 10. Protocole et règles : docs/spec-bancs-conclusion.md.
+"""Pilote des bancs de conclusion, phases 7 à 11. Protocole et règles : docs/spec-bancs-conclusion.md.
 
-Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py <commande> --phase 7|8|9|10`) :
-  plan [--sortie <fichier>]     régénère plans/P<n>.json (graines 347 à 350)
+Commandes (`uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py <commande> --phase 7|8|9|10|11`) :
+  plan [--sortie <fichier>]     régénère plans/P<n>.json (graines 347 à 351)
   verifier                      poste, agents, quotas, disque, sources ; liste ce qui manque
   prep [--sans-sync]            sources, specs, clones purgés sans venv (le venv est créé au début de l'essai)
   run --accord <plafond en $> [--only ID,..] [--rejouer] [--sans-quota] [--delai S] [--sans-sync] [--sans-oracles]
-                                PAYANT : essais des phases 8 à 10, un à la fois ; refusé en phase 7
+                                PAYANT : essais des phases 8 à 11, un à la fois ; refusé en phase 7
   statut | bilan                état, coûts par bras et par story
+  liste [--rejouer]             phase 11 : les trois départs de chaque story en aveugle (D1 à D3), pour la liste de défauts
   lecture [--rejouer]           un paquet en aveugle et une grille par story ; correspondance à part, jamais affichée
+                                (phase 11 : après `figer` sur la liste de chaque story)
   figer <comptes.json>..        contrôle le format des comptes (sous lecture/), écrit leur sha256 et l'heure
   decision                      applique la règle de la phase aux comptes figés
+Phase 11 : 9 départs (développeur et second avis de la phase 6), puis leurs relectures `M` et `S` ; un départ rejoué
+après une relecture payée, ou une relecture sans départ fini, est refusé.
 Phase 10 : `prep` et `run` prennent --configs R0-S,A1 (R0 est toujours joué) ; le choix est gardé dans la racine.
 `--plan <fichier>` remplace plans/P<n>.json. Format des comptes : README.md de ce dossier.
 
-Racines : `BANC_P7_RACINE` à `BANC_P10_RACINE`, défaut `../_hors-depot/banc-0.34.0-p7` à `-p10`. Les autres bancs ne
+Racines : `BANC_P7_RACINE` à `BANC_P11_RACINE`, défaut `../_hors-depot/banc-0.34.0-p7` à `-p11`. Les autres bancs ne
 sont que lus. Bibliothèque standard seulement, Python 3.10.
 """
 
@@ -38,10 +42,11 @@ import banc_p5 as p5  # noqa: E402
 import banc_p6 as p6  # noqa: E402
 import banc_r_agy as ra  # noqa: E402
 
-PHASES = (7, 8, 9, 10)
-GRAINES = {7: 347, 8: 348, 9: 349, 10: 350}
-TOTAUX = {7: 0.0, 8: 50.0, 9: 22.0, 10: 58.0}
-STORIES = {7: bp.STORIES, 8: bp.STORIES, 9: ("usine-6-11", "usine-6-13", "frugal-9-4"), 10: ("usine-6-13", "frugal-9-4")}
+PHASES = (7, 8, 9, 10, 11)
+GRAINES = {7: 347, 8: 348, 9: 349, 10: 350, 11: 351}
+TOTAUX = {7: 0.0, 8: 50.0, 9: 22.0, 10: 58.0, 11: 36.0}
+STORIES = {7: bp.STORIES, 8: bp.STORIES, 9: ("usine-6-11", "usine-6-13", "frugal-9-4"), 10: ("usine-6-13", "frugal-9-4"),
+           11: ("usine-6-11", "usine-6-13", "frugal-9-4")}
 # Agents du plugin 0.42.0 (SHA-256 du texte en fins de ligne LF) ; `vibe` : TOML du relecteur que lit lancer_role.py.
 REFERENCE = {
     **p3.REFERENCE,
@@ -61,6 +66,8 @@ RELECTEURS_P9 = {
     "opus": {"harnais": "claude", "modele": "opus", "effort": "medium", "plafond": 3.0},
     "vibe": {"harnais": "vibe", "modele": "mistral-large-4-0", "effort": "high", "plafond": 1.0},
 }
+# Phase 11 : les réglages attendus du départ. Haiku n'a pas d'effort à vérifier.
+REGLAGES_DEPART = {"dev": {"modele": p6.DEV[1], "effort": p3.EFFORT_OPUS}, "avis": {"modele": p6.AVIS[1], "effort": None}}
 FICHES_P9 = ("f01", "f02", "f03", "f09", "f10")  # les 15 cas de la règle ; f13 n'est qu'un contrôle
 CONTROLE_P9 = "f13"
 FICHES_A_VALIDER = ("f01", "f03", "f09", "f10", "f13")
@@ -164,11 +171,22 @@ def generer_plan(phase: int) -> dict:
         essais = [{"id": f"P9/{b}-{r}/{sid}/e{k}", "config": f"{b}-{r}", "bras": b, "relecteur": r, "story": sid,
                    "essai": k, "reserve": d["plafond"]}
                   for b in ("T", "Q") for r, d in RELECTEURS_P9.items() for sid, k in cases]
+    elif phase == 11:
+        plan.update(bras={b: BRAS_P8[b] for b in ("M", "S")}, reference=REFERENCE)
+        essais = [{"id": f"P11/D/{sid}/e{k}", "config": "D", "bras": "D", "story": sid, "essai": k,
+                   "reserve": round(p6.DEV[2] + p6.AVIS[2], 2)} for sid, k in cases]
+        essais += [{"id": f"P11/{b}/{sid}/e{k}", "config": b, "bras": b, "story": sid, "essai": k,
+                    "source": f"P11/D/{sid}/e{k}", "reserve": d["plafond"]}
+                   for b, d in plan["bras"].items() for sid, k in cases]
     else:
         plan.update(configs=CONFIGS_P10, reference=REFERENCE)
         essais = [{"id": f"P10/{b}/{sid}/e{k}", "config": d["config"], "bras": b, "story": sid, "essai": k,
                    "reserve": d["reserve"]} for b, d in CONFIGS_P10.items() for sid, k in cases]
     random.Random(GRAINES[phase]).shuffle(essais)
+    for d in [x for x in essais if phase == 11 and x["bras"] == "D"]:  # chaque départ avant ses deux relectures
+        i, j = essais.index(d), min(n for n, x in enumerate(essais) if x.get("source") == d["id"])
+        if j < i:
+            essais[i], essais[j] = essais[j], essais[i]
     for n, e in enumerate(essais, 1):
         e["clone"] = f"P{phase}-{e['story']}-{n:02d}"
     return {**plan, "essais": essais}
@@ -177,7 +195,7 @@ def generer_plan(phase: int) -> dict:
 # ---------------------------------------------------------------- racines, sources
 
 def racine_mal_placee(phase: int, plan: dict, rac: Path) -> bool:
-    autres = [bp.racine(n) for n in range(2, 11) if n != phase] + [ra.racine()]
+    autres = [bp.racine(n) for n in range(2, 12) if n != phase] + [ra.racine()]
     return (p3.racine_mal_placee(plan, rac)
             or any(p == rac or p in rac.parents or rac in p.parents for p in autres))
 
@@ -198,12 +216,35 @@ def ancien_livre(x: dict) -> tuple[Path, str, str | None]:
     return pilote.dossier_clone(lieu(x), x), head, raison
 
 
-def source_p8(plan: dict, e: dict) -> tuple[dict, Path, str, str, str | None]:
-    """(essai de P6, son clone, SHA du développeur, SHA livré, raison de refuser)."""
-    src = next(x for x in plan["sources"] if x["id"] == e["source"])
-    clone, head, raison = ancien_livre(src)
-    sha = str(p3.resultat(bp.racine(6), src).get("sha_dev") or "")
-    out = dossier_out(bp.racine(6), src)
+def origine(plan: dict, rac: Path) -> Path:
+    """Racine qui porte les départs des relectures : la phase 6 (phase 8), la sienne (phase 11)."""
+    return bp.racine(6) if plan["phase"] == 8 else rac
+
+
+def depart_pret(rac: Path, src: dict) -> tuple[Path, str, str | None]:
+    """(clone, SHA livré, raison de refuser) d'un départ de la phase 11."""
+    clone, r = p3.dossier_clone(rac, src), p3.resultat(rac, src)
+    if not r.get("termine"):
+        return clone, "", "départ non fini"
+    if r.get("a_rejouer"):
+        return clone, "", "départ en incident, à rejouer"
+    head, raison = p3.livre_pret(rac, src, demande=False)
+    if not raison and head != r.get("sha_dev"):
+        raison = "HEAD différent du commit du développeur"
+    return clone, head, raison
+
+
+def source_p8(plan: dict, e: dict, rac: Path) -> tuple[dict, Path, str, str, str | None]:
+    """(départ d'une relecture, son clone, SHA du développeur, SHA livré, raison de refuser) : un essai de P6 en phase 8,
+    un départ du même plan en phase 11."""
+    if plan["phase"] == 8:
+        src = next(x for x in plan["sources"] if x["id"] == e["source"])
+        clone, head, raison = ancien_livre(src)
+    else:
+        src = next(x for x in plan["essais"] if x["id"] == e["source"])
+        clone, head, raison = depart_pret(rac, src)
+    sha = str(p3.resultat(origine(plan, rac), src).get("sha_dev") or "")
+    out = dossier_out(origine(plan, rac), src)
     if not raison and (not sha or bp.git(["merge-base", "--is-ancestor", sha, head], clone)[0] != 0):
         raison = "sha_dev absent ou non ancêtre du livré"
     for role in ("dev", "avis"):
@@ -232,14 +273,14 @@ def sources_manquantes(phase: int, plan: dict, rac: Path) -> list[str]:
         vus = {}
         for e in plan["essais"]:
             if e["source"] not in vus:
-                vus[e["source"]] = source_p8(plan, e)[4]
+                vus[e["source"]] = source_p8(plan, e, rac)[4]
         manque += [f"{i} : {raison}" for i, raison in vus.items() if raison]
         manque += [f"spec de {sid} absente de la racine de la phase 6" for sid in plan["stories"]
                    if not (bp.racine(6) / "specs" / f"{sid}.md").is_file()]
     if phase in (7, 8):
         manque += [f"gravités de {sid} absentes de la phase 6 (lecture/comptes-{sid}.json)" for sid in plan["stories"]
                    if not grille_p6(sid)]
-    if phase in (9, 10):
+    if phase in (9, 10, 11):
         for sid, s in plan["stories"].items():
             src = bp.source(rac, s["depot"])
             absents = [c for c in ("base", "tete")
@@ -287,6 +328,12 @@ def verifier(phase: int, plan: dict, rac: Path) -> int:
         quota = bp.quota_haut()
         print("quota Claude :", quota or "sous le seuil")
         manque += [x for x in (agents, quota) if x]
+        if phase == 11:
+            manque += ["PC sur batterie"] if ra.sur_secteur() is False else []
+            for x in (x for x in plan["essais"] if x["bras"] == "D"):  # un départ fini doit rester intact
+                r = p3.resultat(rac, x)
+                raison = depart_pret(rac, x)[2] if r.get("termine") and not r.get("a_rejouer") else None
+                manque += [f"{x['id']} : {raison}"] if raison else []
         if phase in (8, 10):
             gemini = ra.garde_agy()
             print("quota Gemini et agy :", gemini or "prêts")
@@ -315,10 +362,11 @@ def prepare_specs(phase: int, plan: dict, rac: Path) -> None:
 
 
 def cree_clone(e: dict, plan: dict, rac: Path, sync: bool) -> tuple[bool, str]:
-    """Clone neuf et purgé : au SHA du développeur de P6 (phase 8), à la livraison (9) ou à la base (10)."""
+    """Clone neuf et purgé : au SHA du développeur du départ (relectures des phases 8 et 11), à la livraison (9) ou à
+    la base (10, départs de la phase 11)."""
     s, clone = plan["stories"][e["story"]], p3.dossier_clone(rac, e)
-    if plan["phase"] == 8:
-        _, source, sha, head, raison = source_p8(plan, e)
+    if "source" in e:
+        _, source, sha, head, raison = source_p8(plan, e, rac)
         if raison:
             return False, f"{e['source']} : {raison}"
         ok, msg = p3.cree_clone(source, s["depot"], s["base"], s["tete"], clone, livre=sha, sync=sync)
@@ -336,6 +384,9 @@ def cree_clone(e: dict, plan: dict, rac: Path, sync: bool) -> tuple[bool, str]:
 def clone_de_l_essai(e: dict, plan: dict, rac: Path, sync: bool) -> str | None:
     """Clone de `prep`, à qui il manque le venv, ou clone neuf. Rend la raison d'un échec."""
     clone, depot = p3.dossier_clone(rac, e), plan["stories"][e["story"]]["depot"]
+    if plan["phase"] == 11 and "source" in e and bp.clone_pret(clone):
+        if bp.git(["rev-parse", "HEAD"], clone)[1].strip() != source_p8(plan, e, rac)[2]:
+            bp.rmtree_force(clone)  # fait sur un départ rejoué depuis
     if not bp.clone_pret(clone):
         ok, msg = cree_clone(e, plan, rac, sync)
         if not ok:
@@ -346,8 +397,8 @@ def clone_de_l_essai(e: dict, plan: dict, rac: Path, sync: bool) -> str | None:
             return "uv sync : " + err[-300:]
     if sync and depot in bp.ORACLES and not bp.venv_pret(clone):
         return "clone sans venv garni"
-    if plan["phase"] == 8 and p3.venv_importe(clone, source_p8(plan, e)[1]):
-        return "le venv du clone importe le clone de la phase 6"
+    if "source" in e and p3.venv_importe(clone, source_p8(plan, e, rac)[1]):
+        return "le venv du clone importe le clone " + ("de la phase 6" if plan["phase"] == 8 else "du départ")
     return None
 
 
@@ -379,6 +430,9 @@ def prep(phase: int, plan: dict, rac: Path, essais: list[dict]) -> int:
         if p3.resultat(rac, e) or bp.clone_pret(p3.dossier_clone(rac, e)):
             print("clone déjà là :", e["clone"])
             continue
+        if phase == 11 and "source" in e and source_p8(plan, e, rac)[4]:
+            print(f"clone {e['clone']} : après son départ, au début de l'essai")
+            continue
         ok, msg = cree_clone(e, plan, rac, sync=False)
         echecs += not ok
         print("clone", e["clone"], "OK" if ok else "ÉCHEC " + bp.masquer(msg)[:200], flush=True)
@@ -404,6 +458,8 @@ def garde(e: dict, plan: dict, rac: Path, sans_quota: bool) -> str | None:
     libre = shutil.disk_usage(rac).free / 1e9
     if libre < bp.SEUIL_DISQUE_GO:
         return f"disque : {libre:.1f} Go libres (seuil {bp.SEUIL_DISQUE_GO:g} Go)"
+    if plan["phase"] == 11 and ra.sur_secteur() is False:
+        return "PC sur batterie : brancher sur secteur avant de lancer un essai"
     return garde_gemini() if e["bras"] in ("N", "A1") else None
 
 
@@ -450,15 +506,17 @@ def isolement(e: dict, plan: dict, rac: Path, res: dict, dossier: str, de: str, 
 
 
 def controle_reglage(e: dict, rac: Path, res: dict, dossier: str, reglage: dict) -> None:
-    """Modèle et effort servis au relecteur Claude, lus dans sa transcription : l'en-tête de l'agent (`opus`, `medium`)
-    ne doit pas l'emporter sur les options de l'appel. Un autre réglage, ou illisible, est un incident."""
+    """Modèle et effort servis à un rôle Claude, lus dans sa transcription : l'en-tête de l'agent ne doit pas l'emporter
+    sur les options de l'appel. Un autre réglage, ou illisible, est un incident. `effort` None : non vérifié."""
     vus = set()
     for p in p3.transcriptions_claude(bp.lit_json(dossier_out(rac, e) / dossier / "appel.json")):
         if p.parent.name != "subagents":
             vus |= {(a["modele"], a["effort"] or "inconnu") for a in p3.mc.appels(p, details=True)}
-    if not vus or any(f"-{reglage['modele']}-" not in modele or effort != reglage["effort"] for modele, effort in vus):
+    voulu = reglage["effort"]
+    if not vus or any(f"-{reglage['modele']}-" not in modele or (voulu and effort != voulu) for modele, effort in vus):
         lus = ", ".join(f"{modele}/{effort}" for modele, effort in sorted(vus)) or "inconnu"
-        res["incidents"].append(f"{e['bras']} : réglage servi {lus} au lieu de {reglage['modele']}/{reglage['effort']}")
+        attendu = reglage["modele"] + (f"/{voulu}" if voulu else "")
+        res["incidents"].append(f"{e['bras']} : réglage servi {lus} au lieu de {attendu}")
 
 
 def lance_role(e: dict, plan: dict, rac: Path, dossier: str, harnais: str, role: str, cmd: list[str], env: dict,
@@ -508,7 +566,7 @@ def relit(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, d
 
 def controle_livre(e: dict, plan: dict, rac: Path, res: dict, depart: str, sans_oracles: bool) -> None:
     etat = bp.git(["status", "--porcelain"], p3.dossier_clone(rac, e))[1].splitlines()  # avant les oracles
-    if plan["phase"] in (8, 9) and any(x[3:].split("/")[0] != ".venv" for x in etat):
+    if plan["phase"] in (8, 9, 11) and any(x[3:].split("/")[0] != ".venv" for x in etat):
         # la lecture ne voit que le livré commité : un correctif ou une fiche passerait pour manqué
         res["incidents"].append(f"{e['bras']} : travail du relecteur non commité, la lecture ne le verrait pas")
     p3.controle_livre(e, plan, rac, res, depart, sans_oracles)
@@ -517,9 +575,10 @@ def controle_livre(e: dict, plan: dict, rac: Path, res: dict, depart: str, sans_
 
 # ---------------------------------------------------------------- phase 8
 
-def transpose(texte: str, e: dict, src: dict, source: Path, rac: Path) -> str:
-    """Un rapport de la phase 6 cite son clone et sa racine : ils deviennent ceux de l'essai. Le reste ne change pas."""
-    clone, rac6 = p3.dossier_clone(rac, e), bp.racine(6)
+def transpose(texte: str, e: dict, src: dict, source: Path, rac: Path, ancienne: Path | None) -> str:
+    """Un rapport de départ cite son clone : il devient celui de l'essai. `ancienne` : la racine de la phase 6, qui
+    devient celle de l'essai ; None (phase 11, même racine) : seules les sorties des essais sont masquées."""
+    clone = p3.dossier_clone(rac, e)
 
     def remplace(t: str, ancien: Path, nouveau: str) -> str:
         posix = ancien.as_posix()
@@ -530,18 +589,24 @@ def transpose(texte: str, e: dict, src: dict, source: Path, rac: Path) -> str:
         return t
 
     texte = remplace(texte, source, clone.as_posix())
-    texte = remplace(texte, rac6 / "specs", (rac / "specs").as_posix())
-    return remplace(texte, rac6, p5.MASQUE).replace(src["clone"], e["clone"])
+    if ancienne:
+        texte = remplace(texte, ancienne / "specs", (rac / "specs").as_posix())
+        texte = remplace(texte, ancienne, p5.MASQUE)
+    else:
+        texte = remplace(texte, rac / "out", p5.MASQUE)
+    return texte.replace(src["clone"], e["clone"])
 
 
 def joue_p8(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_oracles: bool, avant: dict) -> float:
-    """Depuis le code du développeur de P6 : son rapport, l'avis de Haiku, celui de Helium pour N, puis le relecteur."""
+    """Depuis le code du développeur du départ (P6 en phase 8) : son rapport, l'avis de Haiku, celui de Helium pour N,
+    puis le relecteur."""
     reglage = plan["bras"][e["bras"]]
-    src, source, sha_dev, _, _ = source_p8(plan, e)
+    src, source, sha_dev, _, _ = source_p8(plan, e, rac)
     res["sha_dev"], depense = sha_dev, 0.0
     exclus = fichiers_exclus(e, plan, rac)
-    constats, points = (transpose(p3.lit_rapport(dossier_out(bp.racine(6), src) / role / "rapport.md"), e, src, source,
-                                  rac) for role in ("avis", "dev"))
+    de, ancienne = origine(plan, rac), bp.racine(6) if plan["phase"] == 8 else None
+    constats, points = (transpose(p3.lit_rapport(dossier_out(de, src) / role / "rapport.md"), e, src, source, rac,
+                                  ancienne) for role in ("avis", "dev"))
     if reglage["helium"]:
         recu = {}
 
@@ -558,6 +623,31 @@ def joue_p8(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_o
         constats = f"Premier avis :\n\n{constats.strip()}\n\nDeuxième avis, d'un autre relecteur :\n\n{helium.strip()}"
     return relit(e, plan, rac, res, sha_dev, delai or DELAIS["claude"], depense, exclus, constats, points, reglage,
                  avant, sans_oracles)
+
+
+# ---------------------------------------------------------------- phase 11
+
+def joue_depart(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_oracles: bool, avant: dict) -> float:
+    """La première partie de la phase 6 : dev-story puis second avis, sans relecteur."""
+    def controle(dossier: str) -> None:
+        controle_reglage(e, rac, res, dossier, REGLAGES_DEPART[dossier])
+
+    return p6.etapes_depart(e, plan, rac, res, delai or DELAIS["claude"], avant, config=e["bras"], controle=controle)[0]
+
+
+def refus_p11(plan: dict, rac: Path, e: dict) -> str | None:
+    """Raison de refuser un essai sans rien payer : relecture sans départ fini, ou rejeu d'un départ dont une relecture
+    est déjà payée (la paire ne partirait plus du même code)."""
+    if plan["phase"] != 11:
+        return None
+    if "source" in e:
+        raison = source_p8(plan, e, rac)[4]
+        return f"départ {e['source']} : {raison}" if raison else None
+    if not p3.resultat(rac, e):
+        return None
+    payees = [x["id"] for x in plan["essais"]
+              if x.get("source") == e["id"] and bp.cout_cumule(rac, {"essais": [x]}) > 0]
+    return f"rejeu du départ : relecture(s) déjà payée(s) : {', '.join(payees)}" if payees else None
 
 
 # ---------------------------------------------------------------- phase 9
@@ -757,14 +847,15 @@ def exec_essai(e: dict, plan: dict, rac: Path, delai: int | None, sync: bool, sa
     res.update(passes=0, detail_passes=[], couts={"opus": []} if e["bras"] == "R0-S" else {})
     if ancien:  # après la trace : la suppression est longue
         bp.rmtree_force(clone)
-    source = source_p8(plan, e)[1] if plan["phase"] == 8 else None
+    source = source_p8(plan, e, rac)[1] if "source" in e else None
     etat = p3.etat_source(source) if source else None
     avant, depense = bp.empreinte(rac), 0.0
     raison = clone_de_l_essai(e, plan, rac, sync)
     if raison:
         res["incidents"].append(raison)
     else:
-        joue = {8: joue_p8, 9: joue_p9}.get(plan["phase"]) or {"R0": joue_r0, "R0-S": joue_r0s, "A1": joue_a1}[e["bras"]]
+        joue = ({8: joue_p8, 9: joue_p9, 11: joue_p8 if "source" in e else joue_depart}.get(plan["phase"])
+                or {"R0": joue_r0, "R0-S": joue_r0s, "A1": joue_a1}[e["bras"]])
         depense = joue(e, plan, rac, res, delai, sans_oracles, avant)
         res["head_apres"] = bp.git(["rev-parse", "HEAD"], clone)[1].strip()
     p6.controle_ecritures(rac, res, avant)
@@ -787,13 +878,18 @@ def exec_essai(e: dict, plan: dict, rac: Path, delai: int | None, sync: bool, sa
 def jouer(plan: dict, rac: Path, essais: list[dict], rejouer: bool, sync: bool, delai: int | None, sans_oracles: bool,
           sans_quota: bool) -> int:
     """Un essai à la fois. Un incident arrête la série ; l'essai n'est rejoué que nommé, avec --rejouer."""
-    sautes = 0
+    sautes = refuses = 0
     for e in essais:
         r = p3.resultat(rac, e)
         if r and not rejouer:
             if r.get("a_rejouer"):
                 sautes += 1
                 print(f"SAUTÉ {e['id']} : en incident, à soumettre à Anaël (--only {e['id']} --rejouer)")
+            continue
+        refus = refus_p11(plan, rac, e)
+        if refus:
+            refuses += 1
+            print(f"REFUSÉ {e['id']}, rien n'est payé : {bp.masquer(refus)}")
             continue
         raison = garde(e, plan, rac, sans_quota)
         if raison:
@@ -813,6 +909,9 @@ def jouer(plan: dict, rac: Path, essais: list[dict], rejouer: bool, sync: bool, 
         if r.get("a_rejouer"):
             print(f"ARRÊT : {e['id']} en incident : lire son resultat.json avant de payer le suivant")
             return 3
+    if refuses:
+        print(f"{refuses} essai(s) refusé(s)")
+        return 3
     print("SÉRIE TERMINÉE" if not sautes else f"{sautes} essai(s) en incident, non rejoué(s)")
     return int(bool(sautes))
 
@@ -940,10 +1039,19 @@ def constats_revue(clone: Path, depart: str, head: str) -> str:
     return "\n".join(REPONSE_P9.sub(p5.MASQUE, t) for t in gardes)
 
 
-def grille(plan: dict, sid: str, rac: Path) -> str:
-    """Liste de défauts donnée au lecteur : celle de la phase 6 et ses gravités, ou les fiches de la story."""
+def grille(plan: dict, sid: str, rac: Path, figee: dict | None = None) -> str:
+    """Liste de défauts donnée au lecteur : celle de la phase 6 et ses gravités, les fiches de la story, ou la liste
+    `figee` sur les départs (phase 11)."""
     lignes = [f"# Défauts à chercher : {sid}", ""]
-    if plan["phase"] in (7, 8):
+    if figee:
+        lignes += [("Liste figée sur les départs : ne pas changer une gravité, noter un désaccord à part. Un défaut absent "
+                    "de la liste est ajouté sous un nouveau numéro, et déclaré dans `presents_ajouts` s'il était au "
+                    "départ."), "", "| N° | Gravité | Défaut | Présent au départ |", "|---|---|---|---|"]
+        for i, g in figee["gravites"].items():
+            titre = " ".join(figee["titres"][i].split()).replace("|", "\\|")
+            noms = ", ".join(sorted(n for n, v in figee["presents"].items() if i in v))
+            lignes.append(f"| {i} | {g} | {titre} | {noms} |")
+    elif plan["phase"] in (7, 8):
         liste = p3.lit_rapport(bp.racine(6) / "liste-defauts.md")
         m = re.search(rf"(?ms)^## {re.escape(sid)}\n(.*?)(?=^## |\Z)", liste.replace("\r\n", "\n"))
         gravites = grille_p6(sid)
@@ -958,9 +1066,64 @@ def grille(plan: dict, sid: str, rac: Path) -> str:
     return anonyme("\n".join(lignes), rac) + "\n"
 
 
+def noms_departs(rac: Path, sid: str) -> set[str]:
+    texte = p3.lit_rapport(rac / "lecture" / f"departs-aveugles-{sid}.md")
+    noms = set(re.findall(rf"(?m)^## (D\d+) : story {re.escape(sid)},", texte))
+    if not noms:
+        raise Refus(f"paquet des départs de {sid} absent : lancer `liste` d'abord")
+    return noms
+
+
+def correspondance_departs(rac: Path, sid: str) -> dict:
+    """{nom neutre: identifiant du départ}. Jamais affichée."""
+    noms = bp.lit_json(rac / "lecture" / f"correspondance-departs-{sid}.json")
+    if set(noms) != noms_departs(rac, sid):
+        raise Refus(f"correspondance des départs de {sid} absente ou d'un autre tirage")
+    return noms
+
+
+def liste(plan: dict, rac: Path, essais: list[dict], rejouer: bool) -> int:
+    """Phase 11, premier temps : par story, les trois départs `base..sha_dev` en aveugle. Rien n'est écrit s'il en
+    manque un."""
+    sortie = rac / "lecture"
+    if (sortie / FIGES).exists():
+        raise Refus("des listes ou des comptes sont figés : un nouveau tirage les rendrait faux")
+    if any(sortie.glob("correspondance-departs-*.json")) and not rejouer:
+        raise Refus("les paquets des départs existent déjà ; --rejouer pour les réécrire")
+    blocs, manques = {sid: [] for sid in plan["stories"]}, []
+    for x in (x for x in essais if "source" not in x):
+        base = plan["stories"][x["story"]]["base"]
+        clone, head, raison = depart_pret(rac, x)
+        try:
+            if raison:
+                raise Refus(raison)
+            diff = diff_code(clone, base, head)
+            if not diff.strip():
+                raise Refus("diff vide")
+        except Refus as ex:
+            manques.append(f"{x['id']} : {ex}")
+            continue
+        blocs[x["story"]].append((x["id"], f"story {x['story']}, base {base[:12]}", diff))
+    if manques:
+        raise Refus("départs manquants, rien n'est écrit :\n" + "\n".join(f" - {m}" for m in manques))
+    for sid, bloc in blocs.items():
+        p5.ecrit_aveugle(rac, f"departs-aveugles-{sid}.md", "départ", "D", bloc, anonyme,
+                         f"correspondance-departs-{sid}.json", largeur=1)
+    return 0
+
+
 def blocs_a_lire(plan: dict, rac: Path, essais: list[dict]) -> dict:
     """{story: [(identifiant, en-tête, texte)]} ; lève en listant tout ce qui manque."""
     phase, blocs, manques = plan["phase"], {sid: [] for sid in plan["stories"]}, []
+    departs: dict = {}  # phase 11 : {identifiant du départ: nom neutre}
+    if phase == 11:
+        for sid in plan["stories"]:
+            departs.update({i: n for n, i in correspondance_departs(rac, sid).items()})
+        for x in (x for x in essais if "source" not in x):
+            raison = depart_pret(rac, x)[2]
+            if raison:
+                manques.append(f"{x['id']} : {raison}")
+        essais = [x for x in essais if "source" in x]
     for x in (plan["livres"] if phase == 7 else essais + plan.get("sources", [])):
         s, passe = plan["stories"][x["story"]], phase == 7 or x in plan.get("sources", [])
         if passe:
@@ -969,10 +1132,13 @@ def blocs_a_lire(plan: dict, rac: Path, essais: list[dict]) -> dict:
         else:
             clone, r = p3.dossier_clone(rac, x), p3.resultat(rac, x)
             head, raison = p3.livre_pret(rac, x, demande=False)
-        depart = {8: r.get("sha_dev") or "", 9: s["tete"]}.get(phase, s["base"])
+        sha_dev = r.get("sha_dev") or ""
+        depart = {8: sha_dev, 9: s["tete"], 11: sha_dev}.get(phase, s["base"])
         try:
             if raison:
                 raise Refus(raison)
+            if phase == 11 and depart != source_p8(plan, x, rac)[2]:
+                raise Refus("parti d'un autre commit que son départ")
             texte = diff_code(clone, depart, head)
             if phase in (7, 10) and not texte.strip():
                 raise Refus("diff vide")
@@ -982,7 +1148,8 @@ def blocs_a_lire(plan: dict, rac: Path, essais: list[dict]) -> dict:
         except Refus as ex:
             manques.append(f"{x['id']} : {ex}")
             continue
-        blocs[x["story"]].append((x["id"], f"story {x['story']}, départ {depart[:12]}", texte))
+        nom_depart = departs[x["source"]] if phase == 11 else depart[:12]
+        blocs[x["story"]].append((x["id"], f"story {x['story']}, départ {nom_depart}", texte))
     if manques:
         raise Refus("essais manquants, rien n'est écrit :\n" + "\n".join(f" - {m}" for m in manques))
     return blocs
@@ -990,18 +1157,26 @@ def blocs_a_lire(plan: dict, rac: Path, essais: list[dict]) -> dict:
 
 def fichier_lecture(plan: dict, sid: str) -> tuple[str, str, str]:
     """(nom du paquet, ce qu'il contient, préfixe des noms neutres)."""
-    quoi, prefixe = {8: ("correctif", "C"), 9: ("relecture", "V")}.get(plan["phase"], ("livré", "L"))
+    quoi, prefixe = {8: ("correctif", "C"), 9: ("relecture", "V"), 11: ("correctif", "C")}.get(plan["phase"], ("livré", "L"))
     return f"{quoi.replace('é', 'e')}s-aveugles-{sid}.md", quoi, prefixe
 
 
 def lecture(plan: dict, rac: Path, essais: list[dict], rejouer: bool) -> int:
-    sortie = rac / "lecture"
-    if (sortie / FIGES).exists():
+    sortie, figees = rac / "lecture", {}
+    if plan["phase"] == 11:  # les listes de défauts, et elles seules, sont figées avant ce paquet
+        comptes = charge_figes(rac)[1]
+        if any(n != "liste" for par_lecteur in comptes.values() for n in par_lecteur):
+            raise Refus("des comptes sont figés : un nouveau tirage les rendrait faux")
+        sans = [sid for sid in plan["stories"] if "liste" not in comptes.get(sid, {})]
+        if sans:
+            raise Refus(f"liste de défauts non figée : {', '.join(sans)}")
+        figees = {sid: comptes[sid]["liste"] for sid in plan["stories"]}
+    elif (sortie / FIGES).exists():
         raise Refus("des comptes sont figés : un nouveau tirage les rendrait faux")
-    if any(sortie.glob("correspondance-*.json")) and not rejouer:
+    if any((sortie / f"correspondance-{sid}.json").exists() for sid in plan["stories"]) and not rejouer:
         raise Refus("les paquets existent déjà ; --rejouer pour les réécrire")
     blocs = blocs_a_lire(plan, rac, essais)
-    grilles = {sid: grille(plan, sid, rac) for sid in plan["stories"]}
+    grilles = {sid: grille(plan, sid, rac, figees.get(sid)) for sid in plan["stories"]}
     for sid, liste in blocs.items():
         nom, quoi, prefixe = fichier_lecture(plan, sid)
         p5.ecrit_aveugle(rac, nom, quoi, prefixe, liste, anonyme, f"correspondance-{sid}.json")
@@ -1020,10 +1195,62 @@ def noms_neutres(plan: dict, rac: Path, sid: str) -> set[str]:
 
 
 def lecteurs_requis(phase: int) -> list:
-    if phase in (8, 9):
+    if phase in (8, 9, 11):
         return [1]
     n = 2 if phase == 7 else int(bp.lit_json(bp.racine(7) / "decision.json").get("lecteurs_phase10") or 2)
     return [*range(1, n + 1), "arbitrage"]
+
+
+def liste_de(connus):
+    return lambda v: isinstance(v, list) and all(isinstance(i, str) and i in connus for i in v) and len(set(v)) == len(v)
+
+
+def table_de(d: dict, cle: str, noms: set, valide, quoi: str) -> dict:
+    t = d.get(cle)
+    if not isinstance(t, dict) or set(t) != noms:
+        raise Refus(f"« {cle} » : une entrée par nom du paquet attendue ({len(noms)})")
+    for nom, v in t.items():
+        if not valide(v):
+            raise Refus(f"« {cle} », {nom} : {quoi}")
+    return t
+
+
+def valide_liste(plan: dict, rac: Path, d: dict) -> None:
+    """Liste de défauts d'une story de la phase 11, établie sur ses départs."""
+    sid = d.get("story")
+    if d.get("phase") != plan["phase"] or sid not in plan["stories"]:
+        raise Refus(f"phase {plan['phase']} et story du plan attendues")
+    gravites, titres = d.get("gravites"), d.get("titres")
+    if not isinstance(gravites, dict) or not all(g in GRAVITES for g in gravites.values()):
+        raise Refus(f"« gravites » : {', '.join(GRAVITES)} attendus")
+    if not isinstance(titres, dict) or set(titres) != set(gravites) or not all(
+            isinstance(t, str) and t.strip() for t in titres.values()):
+        raise Refus("« titres » : un texte par défaut de « gravites » attendu")
+    table_de(d, "presents", noms_departs(rac, sid), liste_de(gravites),
+             "liste sans doublon de défauts de « gravites » attendue")
+
+
+def controle_departs(rac: Path, d: dict, figee: dict) -> None:
+    """Phase 11 : un défaut corrigé était au départ du correctif, un défaut en régression n'y était pas. Un ajout du
+    lecteur est au départ s'il le déclare dans `presents_ajouts`, obligatoire si un ajout est corrigé."""
+    sid, gravites = d["story"], d["gravites"]
+    ajouts = set(gravites) - set(figee["gravites"])
+    if "presents_ajouts" in d:
+        table_de(d, "presents_ajouts", noms_departs(rac, sid), liste_de(ajouts),
+                 "liste sans doublon de défauts ajoutés attendue")
+    elif any(i in ajouts for v in d["corriges"].values() for i in v):
+        raise Refus("« presents_ajouts » : obligatoire quand un défaut ajouté figure dans « corriges »")
+    paquet = p3.lit_rapport(rac / "lecture" / f"correctifs-aveugles-{sid}.md")
+    departs = dict(re.findall(rf"(?m)^## (C\d\d) : story {re.escape(sid)}, départ (D\d+)$", paquet))
+    for nom in sorted(d["corriges"]):
+        depart = departs[nom]
+        presents = {*figee["presents"][depart], *d.get("presents_ajouts", {}).get(depart, [])}
+        for i in d["corriges"][nom]:
+            if i not in presents:
+                raise Refus(f"« corriges », {nom} : {i} absent de son départ {depart}")
+        for i in d["regressions"][nom]:
+            if i in presents:
+                raise Refus(f"« regressions », {nom} : {i} était déjà dans son départ {depart}")
 
 
 def valide_comptes(plan: dict, rac: Path, d: dict, autres: dict) -> None:
@@ -1033,19 +1260,12 @@ def valide_comptes(plan: dict, rac: Path, d: dict, autres: dict) -> None:
         raise Refus(f"phase {phase} et story du plan attendues")
     if isinstance(lecteur, bool) or lecteur not in lecteurs_requis(phase):
         raise Refus(f"lecteur attendu : {', '.join(map(str, lecteurs_requis(phase)))}")
+    if phase == 11 and "liste" not in autres:
+        raise Refus(f"figer d'abord la liste de défauts de {sid}")
     noms = noms_neutres(plan, rac, sid)
 
     def table(cle: str, valide, quoi: str) -> dict:
-        t = d.get(cle)
-        if not isinstance(t, dict) or set(t) != noms:
-            raise Refus(f"« {cle} » : une entrée par nom du paquet attendue ({len(noms)})")
-        for nom, v in t.items():
-            if not valide(v):
-                raise Refus(f"« {cle} », {nom} : {quoi}")
-        return t
-
-    def liste_de(connus):
-        return lambda v: isinstance(v, list) and all(isinstance(i, str) and i in connus for i in v) and len(set(v)) == len(v)
+        return table_de(d, cle, noms, valide, quoi)
 
     if phase == 9:
         fiches = {f["id"] for f in bp.fiches(sid)}
@@ -1056,7 +1276,8 @@ def valide_comptes(plan: dict, rac: Path, d: dict, autres: dict) -> None:
     if not isinstance(gravites, dict) or not all(g in GRAVITES for g in gravites.values()):
         raise Refus(f"« gravites » : {', '.join(GRAVITES)} attendus")
     for origine, connues in [("la phase 6", grille_p6(sid) if phase in (7, 8) else {}),
-                             *((f"le lecteur {n}", a["gravites"]) for n, a in autres.items() if n != lecteur)]:
+                             *(("la liste figée" if n == "liste" else f"le lecteur {n}", a["gravites"])
+                               for n, a in autres.items() if n != lecteur)]:
         ecarts = sorted(i for i in gravites if connues.get(i, gravites[i]) != gravites[i])
         if ecarts:
             raise Refus(f"gravité différente de celle de {origine} : {', '.join(ecarts)}")
@@ -1064,8 +1285,10 @@ def valide_comptes(plan: dict, rac: Path, d: dict, autres: dict) -> None:
     if not isinstance(desaccords, dict) or not all(
             i in gravites and g in GRAVITES and g != gravites[i] for i, g in desaccords.items()):
         raise Refus("« desaccords » : {défaut de « gravites » : autre gravité} attendu")
-    for cle in (("corriges", "regressions") if phase == 8 else ("presents",)):
+    for cle in (("corriges", "regressions") if phase in (8, 11) else ("presents",)):
         table(cle, liste_de(gravites), "liste sans doublon de défauts de « gravites » attendue")
+    if phase == 11:
+        controle_departs(rac, d, autres["liste"])
     if lecteur != "arbitrage":
         return
     lecteurs = [autres.get(n) for n in lecteurs_requis(phase) if n != "arbitrage"]
@@ -1113,16 +1336,21 @@ def figer(plan: dict, rac: Path, fichiers: list[str]) -> int:
             if not isinstance(d, dict):
                 raise Refus("objet JSON attendu")
             autres = comptes.setdefault(d.get("story"), {})
-            valide_comptes(plan, rac, d, autres)
+            if plan["phase"] == 11 and "titres" in d and "corriges" not in d:
+                valide_liste(plan, rac, d)
+                lecteur = "liste"
+            else:
+                valide_comptes(plan, rac, d, autres)
+                lecteur = d["lecteur"]
         except Refus as ex:
             raise Refus(f"{p.name} : {ex}") from ex
-        if d["lecteur"] in autres:
+        if lecteur in autres:
             if any(x["sha256"] == sha and x["fichier"] == rel for x in entrees):
                 print(f"déjà figé : {rel}")
                 continue
-            raise Refus(f"{p.name} : comptes de {d['story']}, lecteur {d['lecteur']}, déjà figés")
-        autres[d["lecteur"]] = d
-        entrees.append({"fichier": rel, "story": d["story"], "lecteur": d["lecteur"], "sha256": sha,
+            raise Refus(f"{p.name} : comptes de {d['story']}, lecteur {lecteur}, déjà figés")
+        autres[lecteur] = d
+        entrees.append({"fichier": rel, "story": d["story"], "lecteur": lecteur, "sha256": sha,
                         "fige_le": bp.maintenant()})
         bp.ecrit_json(dossier / FIGES, {"fichiers": entrees})
         print(f"figé : {rel} {sha}")
@@ -1132,8 +1360,8 @@ def figer(plan: dict, rac: Path, fichiers: list[str]) -> int:
 def comptes_complets(plan: dict, rac: Path) -> dict:
     """{lecteur: {story: comptes}}, chaque compte portant l'identifiant réel à la place du nom neutre."""
     comptes = charge_figes(rac)[1]
-    manque = [f"{sid}, lecteur {n}" for sid in plan["stories"] for n in lecteurs_requis(plan["phase"])
-              if n not in comptes.get(sid, {})]
+    requis = [*(["liste"] if plan["phase"] == 11 else []), *lecteurs_requis(plan["phase"])]
+    manque = [f"{sid}, lecteur {n}" for sid in plan["stories"] for n in requis if n not in comptes.get(sid, {})]
     if manque:
         raise Refus("comptes non figés : " + " ; ".join(manque))
     sortie: dict = {}
@@ -1219,6 +1447,39 @@ def regle_p10(q: dict, couts: dict, cfg: str) -> tuple[str, str]:
     return "non concluant", "Non concluant : `R0` reste, et on n'y revient pas sans nouveau modèle"
 
 
+def regle_p11(c: dict, high: dict, couts: dict) -> dict:
+    """`c` et `couts` : {"M" et "S": {story: score C, ou $ des relectures}} ; `high` : {"M": n, "S": n}, défauts high
+    laissés ou introduits."""
+    total = {b: sum(c[b].values()) for b in ("M", "S")}
+    conditions = {
+        "C(S) >= C(M) - 2 au total": total["S"] >= total["M"] - 2,
+        "C(S) >= C(M) - 2 sur chaque story": all(c["S"][sid] >= c["M"][sid] - 2 for sid in c["M"]),
+        "pas plus de défauts high avec S qu'avec M": high["S"] <= high["M"],
+        "coût de S <= 80 % de M au cumul": sum(couts["S"].values()) <= 0.8 * sum(couts["M"].values()) + 1e-9}
+    echecs = [nom for nom, ok in conditions.items() if not ok]
+    texte = ("Opus reste, question close (conditions non tenues : " + " ; ".join(echecs) + ")" if echecs else
+             "Sonnet medium devient le relecteur par défaut, hors stories à risque")
+    return {"cas": {"S": "écarté" if echecs else "retenu"}, "conditions": conditions, "conclusions": [texte]}
+
+
+def mesures_p11(plan: dict, rac: Path, essais: list[dict], comptes: dict) -> tuple[dict, dict]:
+    """(score C par bras et par story, défauts high laissés ou introduits par bras)."""
+    c = {b: dict.fromkeys(plan["stories"], 0) for b in plan["bras"]}
+    high = dict.fromkeys(plan["bras"], 0)
+    for sid in plan["stories"]:
+        figee, lu = comptes["liste"][sid], comptes[1][sid]
+        gravites = {**lu["gravites"], **figee["gravites"]}
+        noms = {ident: nom for nom, ident in correspondance_departs(rac, sid).items()}
+        for x in (x for x in essais if "source" in x and x["story"] == sid):
+            depart = noms[x["source"]]
+            presents = {*figee["presents"][depart], *lu.get("presents_ajouts", {}).get(depart, [])}
+            corriges, regressions = lu["corriges"][x["id"]], lu["regressions"][x["id"]]
+            c[x["bras"]][sid] += (sum(gravites[i] in GRAVES for i in corriges)
+                                  - sum(gravites[i] in GRAVES for i in regressions))
+            high[x["bras"]] += sum(gravites[i] == "high" for i in [*presents.difference(corriges), *regressions])
+    return c, high
+
+
 def decision(plan: dict, rac: Path, essais: list[dict]) -> int:
     phase, comptes = plan["phase"], comptes_complets(plan, rac)
     couts = totaux(couts_par_bras(plan, rac, essais))
@@ -1245,6 +1506,9 @@ def decision(plan: dict, rac: Path, essais: list[dict]) -> int:
 
         c, c_p6 = {b: score(b, essais) for b in plan["bras"]}, score("R0-S", plan["sources"])
         d = {**regle_p8(c, couts, c_p6), "c": c, "c_p6": c_p6}
+    elif phase == 11:
+        c, high = mesures_p11(plan, rac, essais, comptes)
+        d = {**regle_p11(c, high, couts), "c": c, "high": high}
     elif phase == 9:
         d = {"cas": {}, "conclusions": [], "vues": {}, "faux": {}, "controle": {}}
         for r in plan["relecteurs"]:
@@ -1277,7 +1541,7 @@ def decision(plan: dict, rac: Path, essais: list[dict]) -> int:
                        for sid, lu in par_story.items() for i, g in lu.get("desaccords", {}).items()]
     d["conclusions"] += [f"Désaccord de gravité, sans effet sur le compte : {x}" for x in d["desaccords"]]
     bp.ecrit_json(rac / "decision.json", {"phase": phase, "decide_le": bp.maintenant(), **d, "couts": couts})
-    for cle in ("q", "c", "c_p6", "ecart_temoin", "vues", "faux", "controle"):
+    for cle in ("q", "c", "high", "c_p6", "ecart_temoin", "vues", "faux", "controle"):
         if cle in d:
             print(f"{cle} : {json.dumps(d[cle], ensure_ascii=False)}")
     print(f"couts : {json.dumps(couts, ensure_ascii=False)}")
@@ -1383,6 +1647,8 @@ def commande(cmd: str, phase: int, a: list[str]) -> int:
             return prep(phase, plan, rac, essais)
         if cmd == "run":
             return _run(phase, plan, rac, essais, a)
+        if cmd == "liste":
+            return liste(plan, rac, essais, "--rejouer" in a)
         if cmd == "lecture":
             return lecture(plan, rac, essais, "--rejouer" in a)
         if cmd == "figer":
@@ -1401,7 +1667,7 @@ def positionnels(a: list[str]) -> list[str]:
 def main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else ""
-    if cmd not in ("plan", "verifier", "prep", "run", "statut", "bilan", "lecture", "figer", "decision"):
+    if cmd not in ("plan", "verifier", "prep", "run", "statut", "bilan", "liste", "lecture", "figer", "decision"):
         print(__doc__)
         return 64
     try:
@@ -1410,7 +1676,9 @@ def main(argv=None) -> int:
             raise bp.UsageInvalide(f"argument inconnu : {' '.join(inconnues or positionnels(a[1:]))}")
         phase = bp._entier(a, "--phase", 0)
         if phase not in PHASES:
-            raise bp.UsageInvalide("--phase : 7, 8, 9 ou 10 attendu")
+            raise bp.UsageInvalide("--phase : 7, 8, 9, 10 ou 11 attendu")
+        if cmd == "liste" and phase != 11:
+            raise bp.UsageInvalide("`liste` ne sert qu'à la phase 11")
         if cmd == "plan":
             sortie = Path(bp._option(a, "--sortie", chemin_plan(phase)))
             sortie.parent.mkdir(parents=True, exist_ok=True)
