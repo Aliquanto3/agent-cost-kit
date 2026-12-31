@@ -103,7 +103,7 @@ def lance(c, cmd, phase, *options) -> int:
                     *map(str, options)])
 
 
-ACCORDS = {8: "42", 9: "22", 10: "58"}
+ACCORDS = {8: "46", 9: "22", 10: "58"}
 
 
 def run(c, phase, ident, *options) -> int:
@@ -229,7 +229,7 @@ def test_plans_anciens_inchanges():
 def test_contenu_des_plans():
     plans = {n: bc.generer_plan(n) for n in bc.PHASES}
     assert {n: (p["graine"], p["plafonds"]["total"], len(p["essais"])) for n, p in plans.items()} == {
-        7: (347, 0.0, 0), 8: (348, 42.0, 24), 9: (349, 22.0, 36), 10: (350, 58.0, 18)}
+        7: (347, 0.0, 0), 8: (348, 46.0, 24), 9: (349, 22.0, 36), 10: (350, 58.0, 18)}
     assert len(plans[7]["livres"]) == 18
     assert {n: list(p["stories"]) for n, p in plans.items()} == {
         7: ["usine-6-12", "frugal-9-3"], 8: ["usine-6-12", "frugal-9-3"], 9: ["usine-6-11", "usine-6-13", "frugal-9-4"],
@@ -582,18 +582,18 @@ def test_p10_non_lancee_sans_la_phase_7_ou_si_elle_ecarte_tout(c, capsys):
 # ---------------------------------------------------------------- plafond, accord (critères 6 et 7)
 
 def test_plafond_avant_un_essai(c8, capsys):
-    pose(8, "P8/S/frugal-9-3/e3", 39.1)
-    assert run(c8, 8, M1) == 3  # 39,1 + 3
-    assert "plafond : 42.10 $ avec P8/M/usine-6-12/e1 (plafond 42 $)" in capsys.readouterr().out
+    pose(8, "P8/S/frugal-9-3/e3", 43.1)
+    assert run(c8, 8, M1) == 3  # 43,1 + 3
+    assert "plafond : 46.10 $ avec P8/M/usine-6-12/e1 (plafond 46 $)" in capsys.readouterr().out
     assert run(c8, 8, N1) == 3 and c8["claude"]() == [] == c8["agy"]()
-    pose(8, "P8/S/frugal-9-3/e3", 39.0)
-    assert run(c8, 8, M1) == 0  # 42 pile
+    pose(8, "P8/S/frugal-9-3/e3", 43.0)
+    assert run(c8, 8, M1) == 0  # 46 pile
 
 
 @pytest.mark.parametrize("ident, engage, appels, manque", [
-    (M1, 37.0, ["reviewer"], "passe 2 d'Opus non lancée (43.00 $"),
-    (H1, 37.0, ["reviewer"], "passe 2 d'Opus non lancée (46.00 $"),
-    (N1, 36.0, ["reviewer"], "passe 2 d'Opus non lancée (42.60 $"),
+    (M1, 41.0, ["reviewer"], "passe 2 d'Opus non lancée (47.00 $"),
+    (H1, 41.0, ["reviewer"], "passe 2 d'Opus non lancée (50.00 $"),
+    (N1, 40.0, ["reviewer"], "passe 2 d'Opus non lancée (46.60 $"),
 ])
 def test_plafond_entre_deux_appels_chacun_a_son_maximum(c8, monkeypatch, ident, engage, appels, manque):
     monkeypatch.setattr(bp, "MESURER", c8["tmp"] / "absent" / "mesurer.py")  # rien n'est mesuré : chacun au plafond
@@ -603,7 +603,7 @@ def test_plafond_entre_deux_appels_chacun_a_son_maximum(c8, monkeypatch, ident, 
     r = res(8, ident)
     assert [x["role"] for x in c8["claude"]()] == appels and manque in r["incidents"][0]
     assert r["cout_usd"] is None
-    assert p3.engage(rac(8), c8["plans"][8]) == round(engage + r["cout_reserve_usd"], 4) <= 42
+    assert p3.engage(rac(8), c8["plans"][8]) == round(engage + r["cout_reserve_usd"], 4) <= 46
 
 
 def test_plafond_entre_le_developpeur_et_le_second_avis_de_a1(c10, monkeypatch):
@@ -638,7 +638,7 @@ def test_agents_et_quota_claude(c8, capsys):
 def test_run_exige_l_accord_exact_et_refuse_la_phase_7(c8, capsys):
     for accord in ([], ["--accord", "41"], ["--accord", "quarante"], ["--accord", "nan"]):
         assert lance(c8, "run", 8, "--only", M1, "--sans-sync", "--sans-oracles", *accord) == 64
-    assert "--accord 42 attendu" in capsys.readouterr().out
+    assert "--accord 46 attendu" in capsys.readouterr().out
     assert lance(c8, "run", 7, "--accord", "0") == 64
     assert "phase 7 : aucun essai" in capsys.readouterr().out
     assert c8["claude"]() == [] == c8["agy"]() and not (rac(8) / "out").exists()
@@ -647,8 +647,8 @@ def test_run_exige_l_accord_exact_et_refuse_la_phase_7(c8, capsys):
 def test_plan_modifie_refuse_par_run_et_decision(c8, capsys):
     p = c8["tmp"] / "banc" / "plans" / "P8.json"
     plan = json.loads(p.read_text(encoding="utf-8"))
-    for cle, valeur, accord in (("plafonds", {"total": 90.0, "alerte": 72.0}, "90"), ("essais", plan["essais"][:3], "42"),
-                                ("bras", {**plan["bras"], "H": plan["bras"]["M"]}, "42")):
+    for cle, valeur, accord in (("plafonds", {"total": 90.0, "alerte": 72.0}, "90"), ("essais", plan["essais"][:3], "46"),
+                                ("bras", {**plan["bras"], "H": plan["bras"]["M"]}, "46")):
         p.write_text(json.dumps({**plan, cle: valeur}), encoding="utf-8")
         assert lance(c8, "run", 8, "--accord", accord, "--sans-sync", "--sans-oracles") == 64
         assert lance(c8, "decision", 8) == 64
@@ -705,7 +705,7 @@ def test_incident_arrete_la_serie_et_ne_se_rejoue_que_nomme(c8, capsys):
     sans_helium = [e["id"] for e in c8["plans"][8]["essais"] if e["bras"] != "N"]
     premier, second = sans_helium[:2]
     serie = ("--only", ",".join(sans_helium[:2]))
-    base = ["run", 8, "--accord", 42, "--sans-sync", "--sans-oracles"]
+    base = ["run", 8, "--accord", 46, "--sans-sync", "--sans-oracles"]
     assert lance(c8, *base, *serie) == 3
     assert f"{premier} en incident" in capsys.readouterr().out
     assert len(c8["claude"]()) == 1 and not out(8, second).exists()
