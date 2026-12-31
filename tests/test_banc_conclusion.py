@@ -47,7 +47,7 @@ else:
     n = sum(''', 1)
 assert CLAUDE.count("orchestrateur") == 2
 # `verifier` appelle `claude auth status` depuis le dépôt du kit : sans ceci, le faux y commiterait comme un orchestrateur.
-CLAUDE = CLAUDE.replace('if "--version" in sys.argv:', 'if sys.argv[1:2] == ["auth", "status"]:\n    sys.exit(0)\nif "--version" in sys.argv:', 1)
+CLAUDE = CLAUDE.replace('if "--version" in sys.argv:', 'if sys.argv[1:3] == ["auth", "status"]:\n    sys.exit(0)\nif "--version" in sys.argv:', 1)
 assert '"auth"' in CLAUDE
 CLAUDE = CLAUDE.replace('[arg("--model")]', '[r.get("modele_servi") or arg("--model")]').replace(
     '"requestId": sid,', '"requestId": sid, "effort": r.get("effort_servi") or ("--effort" in sys.argv and arg("--effort")),')
@@ -1022,8 +1022,10 @@ def test_p11_prep_ne_clone_que_les_departs_et_commandes_de_lecture_seule(c11, ca
     assert lance(c11, "statut", 11) == 0 and lance(c11, "bilan", 11) == 0
     sortie = capsys.readouterr().out
     assert f"{D1}" in sortie and "engagé : 0.00 $ sur 36 $" in sortie
+    avant = git(["rev-parse", "HEAD"], bp.KIT)
     assert lance(c11, "verifier", 11) in (0, 1)
     assert "départ" not in capsys.readouterr().out
+    assert c11["claude"]() == [] and git(["rev-parse", "HEAD"], bp.KIT) == avant  # ni rôle lancé, ni commit dans le kit
 
 
 def test_p11_depart_puis_deux_relectures_au_meme_commit(c11):
