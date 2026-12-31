@@ -213,7 +213,7 @@ def consigne_interrompus(plan: dict, rac: Path) -> None:
     for e in plan["essais"] + relus(plan):
         out = rac / "out" / e["id"].replace("/", "__")
         lance = bp.lit_json(out / LANCE)
-        if not lance or (out / "resultat.json").exists():
+        if not lance or bp.lit_json(out / "resultat.json"):  # illisible (poste éteint) : comme absent
             continue
         coupe = "essai interrompu (pilote coupé)"
         bp.ecrit_json(out / "resultat.json", {**lance, "notes": [], "incidents": [coupe], "termine": True,

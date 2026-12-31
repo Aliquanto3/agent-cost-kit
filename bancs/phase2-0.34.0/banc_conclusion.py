@@ -107,6 +107,8 @@ NOMS_REVELATEURS = re.compile(
     r"(?:opus|sonnet|haiku|claude|vibe|mistral)\b)")
 # Un avis de Haiku qui se nomme, sans toucher à un identifiant du code relu (`claude-haiku-5-5`).
 NOM_HAIKU = re.compile(r"(?i)(?<![\w:/.-])haiku(?![\w:/-]|\.\w)")
+# Phase 11 : un relecteur qui se nomme dans un commentaire ou un test, même réserve pour les identifiants du code.
+SIGNATURE_P11 = re.compile(r"(?i)\bco-authored-by:.*|(?<![\w:/.-])(?:claude\s+)?(?:opus|sonnet)(?![\w:/-]|\.\w)")
 REPONSE_P9 = re.compile(r"(?i)\bquestions?\s*(?:n°\s*)?[1-3]\b|\bQ[1-3]\b|\b(?:les\s+)?trois\s+questions\b")
 # Défauts que la lecture de la phase 6 a dédoublés ou ajoutés : son rapport les définit à côté de ses résultats, que le
 # lecteur ne doit pas voir. Repris ici sans eux.
@@ -564,9 +566,13 @@ def relit(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, d
     return depense
 
 
+def non_commites(clone: Path) -> list[str]:
+    """Lignes de `git status`, `.venv` excepté (créé par le banc) ; ce que git ignore n'y est pas."""
+    return [x for x in bp.git(["status", "--porcelain"], clone)[1].splitlines() if x[3:].split("/")[0] != ".venv"]
+
+
 def controle_livre(e: dict, plan: dict, rac: Path, res: dict, depart: str, sans_oracles: bool) -> None:
-    etat = bp.git(["status", "--porcelain"], p3.dossier_clone(rac, e))[1].splitlines()  # avant les oracles
-    if plan["phase"] in (8, 9, 11) and any(x[3:].split("/")[0] != ".venv" for x in etat):
+    if plan["phase"] in (8, 9, 11) and non_commites(p3.dossier_clone(rac, e)):  # avant les oracles
         # la lecture ne voit que le livré commité : un correctif ou une fiche passerait pour manqué
         res["incidents"].append(f"{e['bras']} : travail du relecteur non commité, la lecture ne le verrait pas")
     p3.controle_livre(e, plan, rac, res, depart, sans_oracles)
@@ -628,9 +634,25 @@ def joue_p8(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_o
 # ---------------------------------------------------------------- phase 11
 
 def joue_depart(e: dict, plan: dict, rac: Path, res: dict, delai: int | None, sans_oracles: bool, avant: dict) -> float:
-    """La première partie de la phase 6 : dev-story puis second avis, sans relecteur."""
+    """La première partie de la phase 6 : dev-story puis second avis, sans relecteur. Les relectures partent du commit du
+    développeur : un travail non commité est un incident, avant de payer le second avis."""
+    clone = p3.dossier_clone(rac, e)
+    avant_dev = set(non_commites(clone))  # ce que la création du venv a pu changer n'est pas du développeur
+
     def controle(dossier: str) -> None:
         controle_reglage(e, rac, res, dossier, REGLAGES_DEPART[dossier])
+        if dossier != "dev":
+            return
+        oublies = [x[3:] for x in non_commites(clone) if x not in avant_dev]
+        if oublies:
+            res["incidents"].append("D : travail du développeur non commité, les relectures partiraient sans lui : "
+                                    + p3.resume(oublies))
+        ignores = [x for x in bp.git(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"],
+                                     clone)[1].splitlines()
+                   if not any(n.startswith((".", "__pycache__")) or n.endswith(".egg-info") for n in x.split("/") if n)]
+        if ignores:  # `data/` d'un test, ou un fichier livré que .gitignore cache : à lire, sans arrêter
+            res["notes"].append("fichiers ignorés par git, absents des relectures : " + p3.resume(ignores))
+            print(f"AVIS {e['id']} : {res['notes'][-1]}", flush=True)
 
     return p6.etapes_depart(e, plan, rac, res, delai or DELAIS["claude"], avant, config=e["bras"], controle=controle)[0]
 
@@ -1003,6 +1025,10 @@ def anonyme(texte: str, rac: Path) -> str:
     return NOMS_REVELATEURS.sub(p5.MASQUE, texte)
 
 
+def anonyme_p11(texte: str, rac: Path) -> str:
+    return SIGNATURE_P11.sub(p5.MASQUE, anonyme(texte, rac))
+
+
 def diff_code(clone: Path, depart: str, head: str) -> str:
     rc, diff, err = bp.git(["diff", "--no-renames", "--no-ext-diff", "--no-textconv", depart, head, "--", ".",
                             ":(exclude,icase,glob)**/*.md"], clone)
@@ -1045,8 +1071,8 @@ def grille(plan: dict, sid: str, rac: Path, figee: dict | None = None) -> str:
     lignes = [f"# Défauts à chercher : {sid}", ""]
     if figee:
         lignes += [("Liste figée sur les départs : ne pas changer une gravité, noter un désaccord à part. Un défaut absent "
-                    "de la liste est ajouté sous un nouveau numéro, et déclaré dans `presents_ajouts` s'il était au "
-                    "départ."), "", "| N° | Gravité | Défaut | Présent au départ |", "|---|---|---|---|"]
+                    "de la liste est ajouté sous un nouveau numéro, et `presents_ajouts` dit dans quels départs "
+                    "il se trouvait déjà (listes vides s'il n'y était pas)."), "", "| N° | Gravité | Défaut | Présent au départ |", "|---|---|---|---|"]
         for i, g in figee["gravites"].items():
             titre = " ".join(figee["titres"][i].split()).replace("|", "\\|")
             noms = ", ".join(sorted(n for n, v in figee["presents"].items() if i in v))
@@ -1107,7 +1133,7 @@ def liste(plan: dict, rac: Path, essais: list[dict], rejouer: bool) -> int:
     if manques:
         raise Refus("départs manquants, rien n'est écrit :\n" + "\n".join(f" - {m}" for m in manques))
     for sid, bloc in blocs.items():
-        p5.ecrit_aveugle(rac, f"departs-aveugles-{sid}.md", "départ", "D", bloc, anonyme,
+        p5.ecrit_aveugle(rac, f"departs-aveugles-{sid}.md", "départ", "D", bloc, anonyme_p11,
                          f"correspondance-departs-{sid}.json", largeur=1)
     return 0
 
@@ -1179,7 +1205,8 @@ def lecture(plan: dict, rac: Path, essais: list[dict], rejouer: bool) -> int:
     grilles = {sid: grille(plan, sid, rac, figees.get(sid)) for sid in plan["stories"]}
     for sid, liste in blocs.items():
         nom, quoi, prefixe = fichier_lecture(plan, sid)
-        p5.ecrit_aveugle(rac, nom, quoi, prefixe, liste, anonyme, f"correspondance-{sid}.json")
+        p5.ecrit_aveugle(rac, nom, quoi, prefixe, liste, anonyme_p11 if plan["phase"] == 11 else anonyme,
+                         f"correspondance-{sid}.json")
         (sortie / f"grille-{sid}.md").write_text(grilles[sid], encoding="utf-8", newline="\n")
     return 0
 
@@ -1226,20 +1253,27 @@ def valide_liste(plan: dict, rac: Path, d: dict) -> None:
     if not isinstance(titres, dict) or set(titres) != set(gravites) or not all(
             isinstance(t, str) and t.strip() for t in titres.values()):
         raise Refus("« titres » : un texte par défaut de « gravites » attendu")
-    table_de(d, "presents", noms_departs(rac, sid), liste_de(gravites),
-             "liste sans doublon de défauts de « gravites » attendue")
+    presents = table_de(d, "presents", noms_departs(rac, sid), liste_de(gravites),
+                        "liste sans doublon de défauts de « gravites » attendue")
+    nulle_part = sorted(set(gravites).difference(*presents.values()))
+    if nulle_part:  # une fois la liste figée, aucun correctif ne pourrait en être crédité
+        raise Refus(f"« presents » : défauts dans aucun départ : {', '.join(nulle_part)}")
 
 
 def controle_departs(rac: Path, d: dict, figee: dict) -> None:
     """Phase 11 : un défaut corrigé était au départ du correctif, un défaut en régression n'y était pas. Un ajout du
-    lecteur est au départ s'il le déclare dans `presents_ajouts`, obligatoire si un ajout est corrigé."""
+    lecteur est au départ s'il le déclare dans `presents_ajouts`, obligatoire dès qu'il y a un ajout."""
     sid, gravites = d["story"], d["gravites"]
     ajouts = set(gravites) - set(figee["gravites"])
+    absents = sorted(set(figee["gravites"]) - set(gravites))
+    if absents:
+        raise Refus(f"« gravites » : défauts de la liste figée absents : {', '.join(absents)}")
+    if ajouts and "presents_ajouts" not in d:
+        raise Refus(f"« presents_ajouts » : obligatoire, avec les départs où se trouve chaque ajout ({', '.join(sorted(ajouts))}) "
+                    "ou des listes vides")
     if "presents_ajouts" in d:
         table_de(d, "presents_ajouts", noms_departs(rac, sid), liste_de(ajouts),
                  "liste sans doublon de défauts ajoutés attendue")
-    elif any(i in ajouts for v in d["corriges"].values() for i in v):
-        raise Refus("« presents_ajouts » : obligatoire quand un défaut ajouté figure dans « corriges »")
     paquet = p3.lit_rapport(rac / "lecture" / f"correctifs-aveugles-{sid}.md")
     departs = dict(re.findall(rf"(?m)^## (C\d\d) : story {re.escape(sid)}, départ (D\d+)$", paquet))
     for nom in sorted(d["corriges"]):

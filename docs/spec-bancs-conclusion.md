@@ -1,11 +1,11 @@
 ---
 title: "Bancs de conclusion : A1 contre R0, relecteur 5.6, consigne du relecteur, stories hors échantillon"
-status: phases 7 (2026-12-30) et 8 (2026-12-31) jouées, phase 10 non lancée, phases 9 et 11 en attente d'accord
+status: phases 7 (2026-12-30) et 8 (2026-12-31) jouées, phase 10 non lancée, phase 11 accordée le 2026-12-31 (36 $ d'essais au plus, lecture en plus) et pas encore jouée, phase 9 en attente d'accord
 date: 2026-12-30
 prerequis: phases 2 à 6 et R-AGY closes (docs/banc-multi-harnais.md)
 ---
 
-# Bancs de conclusion (phases 7 à 10)
+# Bancs de conclusion (phases 7 à 11)
 
 Demandé par Anaël le 2026-12-30 : conclure sur les points en suspens du kit 0.42.0. Protocoles et règles figés avant tout essai. **Aucun essai payant sans son feu vert, banc par banc.**
 
@@ -155,7 +155,7 @@ Le dernier cas ferme la question exprès : un troisième banc coûterait plus qu
 
 ## Phase 11 — Sonnet relecteur, sur d'autres stories (ajoutée le 2026-12-31)
 
-**Question.** La phase 8 donne Sonnet à égalité avec Opus (11 contre 11), à un point du seuil, sur deux stories. Le résultat tient-il sur des stories différentes ? Anaël a choisi le 2026-12-31 de garder Opus par défaut et de vérifier. **Protocole et règle figés avant tout essai ; pilote pas encore écrit.**
+**Question.** La phase 8 donne Sonnet à égalité avec Opus (11 contre 11), à un point du seuil, sur deux stories. Le résultat tient-il sur des stories différentes ? Anaël a choisi le 2026-12-31 de garder Opus par défaut et de vérifier. **Protocole et règle figés avant tout essai ; pilote écrit et testé à sec. Accord d'Anaël le 2026-12-31 : 36 $ d'essais au plus, lecture en plus.**
 
 **Matière.** `usine-6-11` (doublons), `usine-6-13` (observabilité) et `frugal-9-4` (installation de modèles), 3 départs par story. Chaque départ est un développement neuf (`dev-story`, Sonnet medium) suivi d'un second avis Haiku, comme en P6. Les livrés du corpus ne servent pas de départ : ils sont déjà relus, et ce qu'il y reste échappe à tous les relecteurs.
 
@@ -245,7 +245,8 @@ Pilote : `bancs/phase2-0.34.0/banc_conclusion.py` ; tests : `tests/test_banc_con
 
 - Une relecture dont le départ manque est refusée (code 3) sans écrire de résultat ; la série continue avec les autres essais.
 - Réglage servi au départ : `sonnet`/`medium` pour le développeur ; modèle seul pour le second avis (`haiku`).
-- Comptes : une régression déjà présente dans le départ est refusée, comme un défaut corrigé qui n'y était pas.
+- Comptes : une régression déjà présente dans le départ est refusée, comme un défaut corrigé qui n'y était pas. `gravites` reprend toute la liste figée, et `presents_ajouts` est obligatoire dès qu'il y a un ajout.
+- Départ : un travail du développeur non commité est un incident, avant le second avis. Un fichier que git ignore n'est qu'une note, car les tests en créent (`data/`).
 - Paquets des correctifs hors Markdown, comme en phase 8.
 
 **Fichiers d'autres phases touchés**, par paramètre optionnel ou valeur par défaut : `banc_p6.etapes_depart` (première partie de `joue`, extraite) et `controle_isolement` (`config`), `banc_p5.ecrit_aveugle` (`largeur`), `banc_p4.passes_opus` (`claude`, `plafond`, `consigne_passe`), `banc_p5.ecrit_aveugle` (`nom_correspondance`), `banc_p6.reserve_juge` (plan sans juge), `banc_r_agy.dossier_clone` et `lectures_interdites` (configuration inconnue).
@@ -288,3 +289,24 @@ Relu : `e9d2811..f5e424d`. Aucun constat Important, aucun code changé, aucun mo
 - Plan figé, sans défaut : les quatre plans commités passent `controle_plan` sans écart ni avis.
 - **Nit**, low, noté : phase 9, l'effort servi à Vibe n'est pas lu, seul son modèle l'est. `T` et `Q` reçoivent la même option : la comparaison n'est pas biaisée.
 - Complexité : 0 constat.
+
+### Passe 3 (2026-12-31, SHA revu 52cb3fa1f14e5c959afe027ef0077ffcbc3d2735, CI absente sur ce SHA, non poussé ; verte sur b99715c)
+
+Relu : `b99715c..52cb3fa`, la phase 11 seule. Ni protocole, ni règle, ni plafond, ni plan changés. Aucun modèle lancé.
+
+- **Important**, high, second avis 1, corrigé : un travail du développeur non commité passait sans incident, et les relectures partaient sans lui. C'est un incident de la phase 11, avant de payer le second avis ; la phase 6 ne change pas. `.venv` et ce que la création du venv a modifié sont exclus. Les fichiers ignorés par git donnent une note : `frugal-ai-workbench` ignore `lib/`, `models/` et `tests/fixtures/*`, où un livré peut se perdre, mais aussi `data/`, que ses tests créent.
+- **Important**, medium, second avis 2, corrigé : `figer` refuse des comptes dont `gravites` ne couvre pas toute la liste figée.
+- **Important**, medium, second avis 3, corrigé : `presents_ajouts` est obligatoire dès qu'il y a un ajout. Un ajout déclaré au départ et compté en régression était déjà refusé ; il l'est maintenant aussi quand le lecteur oublie de le déclarer.
+- **Nit**, low, second avis 4, corrigé en partie : la coupure du pilote est simulée sur `subprocess.run`, la frontière du processus, et non plus sur `run_cmd`. Gardés : `sur_secteur` (alimentation du poste) et `bp.MESURER` (un chemin), même motif qu'en passe 1.
+- **Important**, medium, coupure du poste, corrigé : `ecrit_json` ne forçait pas l'écriture sur le disque. Un `resultat.json` vide après une coupure de courant effaçait un coût payé du cumul, et l'essai repartait sans `--rejouer`. L'écriture est forcée (`fsync`), et un résultat illisible à côté d'un `lance.json` est repris comme un essai interrompu, compté à sa réserve. Code commun aux phases 2 à 11, mêmes octets écrits.
+- **Nit**, low, paquet aveugle, corrigé : un relecteur qui se nomme (« Opus : », `Co-Authored-By`) est masqué en phase 11, sans toucher à `claude-sonnet-5-5`, qui est du code relu. Aucun cas dans les deux paquets de correctifs de la phase 8.
+- **Nit**, low, corrigé : un défaut de la liste présent dans aucun départ est refusé avant d'être figé ; aucun correctif n'aurait pu en être crédité ensuite.
+- **Nit**, medium, tests, corrigé : `52cb3fa` ne couvrait que `auth status`. Les faux `claude` (phase 6 et suivantes), `vibe` et `agy` s'arrêtent maintenant avant d'écrire si leur dossier n'est pas sous celui du test. Le faux de `test_banc_p2.py` ne commite que dans le clone nommé par sa consigne, sauf son rôle `vibe`, qui prend le dossier courant : non changé.
+- Coupure pendant un départ ou une relecture, sans autre défaut : coût compté au plafond de l'appel, reprise par `--only <id> --rejouer` sur un clone neuf, départ figé dès qu'une relecture est payée, même coupée (tests ajoutés).
+- `M` et `S`, sans défaut : même commit, même avis, même rapport ; les consignes ne diffèrent que par le nom du clone. Le paquet ne contient aucun message de commit.
+- Comptes légitimes, sans défaut : une variante grave corrigée et remplacée par une plus légère donne un corrigé et une régression, acceptés (test ajouté).
+- Réglage servi, sans défaut : les transcriptions réelles de la phase 6 rendent `claude-sonnet-5-6/medium` pour le développeur et `claude-haiku-5-5` pour le second avis, et rien d'autre. `uv.lock` est à jour aux trois bases.
+- Python 3.10 : le pilote s'importe sous 3.10. Linux : non exécuté ici, la CI le dira après le push.
+- Complexité : 0 constat.
+
+Proposé pour REVIEW.md : « Faux harnais (`claude`, `vibe`, `agy`) : il refuse d'écrire ou de commiter hors du dossier temporaire du test. »

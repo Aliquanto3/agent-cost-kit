@@ -48,6 +48,8 @@ if sys.argv[1:3] == ["usage", "--json"]:
     print(json.dumps({"command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
         {"window": "5h", "remaining_fraction": cfg.get("reste_gemini", 0.85)}]}]}}}))
     sys.exit(0)
+if etat.resolve().parent not in Path.cwd().resolve().parents:
+    sys.exit("faux harnais lancé hors du dossier de test : rien n'est écrit")
 
 def arg(nom):
     return sys.argv[sys.argv.index(nom) + 1]

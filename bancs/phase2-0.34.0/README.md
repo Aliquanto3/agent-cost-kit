@@ -214,7 +214,7 @@ Un JSON par story et par lecteur, sous `lecture/`. Chaque table a une entrée pa
 | 11, comptes | `1` | `{"phase": 11, "story": "usine-6-11", "lecteur": 1, "gravites": {"U01": "high", "N01": "high"}, "corriges": {"C01": ["N01"]}, "regressions": {"C01": []}, "presents_ajouts": {"D1": ["N01"], "D2": [], "D3": []}}` |
 | 9 | `1` | `{"phase": 9, "story": "usine-6-11", "lecteur": 1, "vues": {"V01": ["f01"]}, "faux": {"V01": 0}}` |
 
-Phase 11 : `liste --phase 11`, `figer` la liste de chaque story, puis `lecture`, `figer` les comptes et `decision`. `gravites` des comptes reprend celles de la liste ; `presents_ajouts` (défauts ajoutés présents au départ) est obligatoire si un ajout figure dans `corriges`.
+Phase 11 : `liste --phase 11`, `figer` la liste de chaque story, puis `lecture`, `figer` les comptes et `decision`. `gravites` des comptes reprend toute la liste ; `presents_ajouts` (départs où se trouvait chaque défaut ajouté) est obligatoire dès qu'il y a un ajout, avec des listes vides s'il n'était dans aucun départ. Une fois la liste figée, un défaut qu'on y a oublié pour un départ s'ajoute sous un nouveau numéro.
 
 `presents` : défauts qui restent dans le livré. `corriges`, `regressions` : ce que le correctif répare ou casse. `vues` : fiches relevées par un constat étiqueté ; `faux` : nombre de constats medium ou plus qui sont faux. L'arbitrage se fige après les lecteurs et ne change que leurs désaccords.
 

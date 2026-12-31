@@ -9,6 +9,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -54,6 +56,13 @@ CLAUDE = CLAUDE.replace('[arg("--model")]', '[r.get("modele_servi") or arg("--mo
 CLAUDE = CLAUDE.replace('    if p.get("corrige"):', '''    if p.get("ecrit"):
         Path(p["ecrit"]).write_text("x", encoding="utf-8")
     if p.get("corrige"):''')
+CLAUDE = CLAUDE.replace('''    sortie = [d.get("rapport", "")]
+''', '''    for nom, texte in d.get("apres", {}).items():  # écrit après le commit
+        Path(nom).parent.mkdir(exist_ok=True)
+        Path(nom).write_text(texte, encoding="utf-8")
+    sortie = [d.get("rapport", "")]
+''', 1)
+assert '"apres"' in CLAUDE
 assert CLAUDE.count("_servi") == 2 and CLAUDE.count('p["ecrit"]') == 1
 VIBE = FAUX_VIBE.replace("if reglage.get(\"ecrit\"):", '''if reglage.get("commite"):
     import subprocess
@@ -1131,22 +1140,83 @@ def test_p11_plafond_avant_un_essai_et_entre_deux_appels(c11, monkeypatch, capsy
 
 
 def test_p11_pilote_coupe_pendant_un_depart(c11, monkeypatch, capsys):
-    vrai = bp.run_cmd
+    vrai = subprocess.run
 
     def coupe(cmd, *a, **k):
         if "second-avis" in cmd:
             raise KeyboardInterrupt
         return vrai(cmd, *a, **k)
 
-    monkeypatch.setattr(bp, "run_cmd", coupe)  # frontière externe : le processus du harnais
+    monkeypatch.setattr(subprocess, "run", coupe)  # frontière externe : le processus du harnais
     with pytest.raises(KeyboardInterrupt):
         run(c11, 11, D1)
-    monkeypatch.setattr(bp, "run_cmd", vrai)
+    monkeypatch.setattr(subprocess, "run", vrai)
+    (out(11, D1) / "resultat.json").write_bytes(b"\0" * 64)  # ce que laisse un poste éteint pendant l'écriture
+    (clone(c11, 11, D1) / "reste.py").write_text("x", encoding="utf-8")
     assert run(c11, 11, M11) == 3
     sortie = capsys.readouterr().out
     assert "pilote coupé" in sortie and f"départ {D1} : départ en incident" in sortie
     assert 0.3 < p3.engage(rac(11), c11["plans"][11]) <= 3.3
     assert [a["role"] for a in c11["claude"]()] == ["dev-story"]
+    deja = p3.engage(rac(11), c11["plans"][11])
+    assert run(c11, 11, D1, "--rejouer") == 0
+    d = res(11, D1)
+    assert not (clone(c11, 11, D1) / "reste.py").exists() and d["rejeux"] == 1  # clone neuf
+    assert p3.engage(rac(11), c11["plans"][11]) == pytest.approx(deja + d["cout_usd"], abs=1e-3)
+
+
+def test_p11_pilote_coupe_pendant_une_relecture(c11, monkeypatch):
+    assert run(c11, 11, D1) == 0
+    depart, vrai = p3.engage(rac(11), c11["plans"][11]), subprocess.run
+
+    def coupe(cmd, *a, **k):
+        if "reviewer" in cmd:
+            (clone(c11, 11, S11) / "reste.py").write_text("x", encoding="utf-8")
+            raise KeyboardInterrupt
+        return vrai(cmd, *a, **k)
+
+    monkeypatch.setattr(subprocess, "run", coupe)  # frontière externe : le processus du harnais
+    with pytest.raises(KeyboardInterrupt):
+        run(c11, 11, S11)
+    monkeypatch.setattr(subprocess, "run", vrai)
+    assert run(c11, 11, D1, "--rejouer") == 3  # la relecture coupée est comptée payée : son départ ne bouge plus
+    assert p3.engage(rac(11), c11["plans"][11]) == pytest.approx(depart + 3.0, abs=1e-3)
+    assert run(c11, 11, S11, "--rejouer") == 0
+    r = res(11, S11)
+    assert r["sha_dev"] == res(11, D1)["sha_dev"] and r["rejeux_precedents"] == 3.0
+    assert not (clone(c11, 11, S11) / "reste.py").exists()
+
+
+def test_p11_travail_du_developpeur_non_commite(c11):
+    """Incident avant le second avis ; ce que git ignore n'est qu'une note."""
+    c11["regler"](dev={"apres": {"oubli.py": "x", ".gitignore": "cache_x/\n__pycache__/\n", "cache_x/f": "x",
+                                 "__pycache__/f": "x"}})
+    assert run(c11, 11, D1) == 3
+    r = res(11, D1)
+    [incident] = r["incidents"]
+    assert incident == ("D : travail du développeur non commité, les relectures partiraient sans lui : "
+                        ".gitignore, oubli.py")
+    assert "fichiers ignorés par git, absents des relectures : cache_x/" in r["notes"]
+    assert [a["role"] for a in c11["claude"]()] == ["dev-story"]
+    assert run(c11, 11, M11) == 3 and len(c11["claude"]()) == 1
+
+
+def test_faux_claude_refuse_d_ecrire_hors_du_dossier_de_test(c):
+    """Lancé dans un dépôt hors de `tmp`, le faux s'arrête avant d'écrire : le dépôt du kit ne reçoit ni fichier ni commit."""
+    avant = bp.empreinte(rac(11))
+    faux = [sys.executable, str(c["tmp"] / "bin" / "faux_claude.py")]
+    if os.name != "nt":
+        faux = [str(c["tmp"] / "bin" / "claude")]
+    p = subprocess.run([*faux, "--model", "opus"], cwd=bp.KIT, capture_output=True, stdin=subprocess.DEVNULL)
+    assert p.returncode == 1 and b"hors du dossier de test" in p.stderr
+    assert bp.empreinte(rac(11)) == avant and c["claude"]() == []
+
+
+def test_p11_masque_une_signature_pas_un_identifiant():
+    texte = ("+# Corrigé par Sonnet 5.6\n+# Opus : borne\n+Co-Authored-By: Claude Opus 5.6 <x@example.invalid>\n"
+             "+m = 'claude-sonnet-5-5'\n+sonnet_id = opus.x\n")
+    assert bc.anonyme_p11(texte, rac(11)) == ("+# [masqué] 5.6\n+# [masqué] : borne\n+[masqué]\n"
+                                             "+m = 'claude-sonnet-5-5'\n+sonnet_id = opus.x\n")
 
 
 def test_p11_sur_batterie_rien_n_est_lance(c11, monkeypatch, capsys):
@@ -1217,6 +1287,7 @@ def test_p11_liste_puis_lecture_en_deux_temps(c11, capsys):
     refuse("« titres » : un texte par défaut", titres={"H01": "x"})
     refuse("« presents » : une entrée par nom du paquet attendue (3)", presents={"D1": []})
     refuse("liste sans doublon", presents={**LISTE["presents"], "D3": ["Z99"]})
+    refuse("défauts dans aucun départ : L01", presents={**LISTE["presents"], "D2": ["M01"]})
     refuse("high, medium, low attendus", gravites={**LISTE["gravites"], "H01": "grave"})
     for sid in SIDS[:2]:
         assert lance(c11, "figer", 11, ecrit_liste(sid)) == 0
@@ -1254,17 +1325,23 @@ def test_p11_comptes_incoherents(c11, capsys):
     d1, d3 = (next(n for n, (_, d) in noms.items() if d == x) for x in ("D1", "D3"))
     gravites = {**LISTE["gravites"], "A01": "high"}
 
+    aucun = {"D1": [], "D2": [], "D3": []}
+
     def refuse(message, **k):
         capsys.readouterr()
-        base = {"gravites": gravites, "corriges": vide, "regressions": vide}
+        base = {"gravites": gravites, "corriges": vide, "regressions": vide, "presents_ajouts": aucun}
         assert lance(c11, "figer", 11, ecrit_comptes(11, sid, 1, **{**base, **k})) == 3
         assert message in capsys.readouterr().out
 
     refuse("gravité différente de celle de la liste figée : H01", gravites={**gravites, "H01": "medium"})
     refuse(f"« corriges », {d3} : H01 absent de son départ D3", corriges={**vide, d3: ["H01"]})
     refuse(f"« regressions », {d1} : H01 était déjà dans son départ D1", regressions={**vide, d1: ["H01"]})
-    refuse("« presents_ajouts » : obligatoire", corriges={**vide, d3: ["A01"]})
-    aucun = {"D1": [], "D2": [], "D3": []}
+    refuse("défauts de la liste figée absents : L01, M01", gravites={"H01": "high", "A01": "high"})
+    refuse(f"« regressions », {d3} : A01 était déjà dans son départ D3", regressions={**vide, d3: ["A01"]},
+           presents_ajouts={**aucun, "D3": ["A01"]})
+    sans = ecrit_comptes(11, sid, 1, gravites=gravites, corriges=vide, regressions={**vide, d3: ["A01"]})
+    assert lance(c11, "figer", 11, sans) == 3
+    assert "« presents_ajouts » : obligatoire, avec les départs où se trouve chaque ajout (A01)" in capsys.readouterr().out
     refuse(f"« corriges », {d3} : A01 absent de son départ D3", corriges={**vide, d3: ["A01"]}, presents_ajouts=aucun)
     refuse("défauts ajoutés attendue", presents_ajouts={**aucun, "D1": ["H01"]})
     refuse("« presents_ajouts » : une entrée par nom du paquet", presents_ajouts={"D1": []})
@@ -1272,6 +1349,9 @@ def test_p11_comptes_incoherents(c11, capsys):
     deux = ecrit_comptes(11, sid, 2, gravites=gravites, corriges=vide, regressions=vide)
     assert lance(c11, "figer", 11, deux) == 3 and "lecteur attendu : 1" in capsys.readouterr().out
     assert lance(c11, "decision", 11) == 3 and "comptes non figés" in capsys.readouterr().out
+    # une variante grave corrigée, remplacée par une plus légère : un corrigé et une régression, compte légitime
+    assert lance(c11, "figer", 11, ecrit_comptes(11, sid, 1, gravites={**gravites, "A01": "medium"}, presents_ajouts=aucun,
+                                                 corriges={**vide, d1: ["H01"]}, regressions={**vide, d1: ["A01"]})) == 0
 
 
 def test_decision_p11_de_bout_en_bout(c11, capsys):
@@ -1293,8 +1373,8 @@ def test_decision_p11_de_bout_en_bout(c11, capsys):
                 regressions[nom] = ["A01"]
         k = {"gravites": {**LISTE["gravites"], **({"A01": "high"} if sid != u11 else {})},
              "corriges": corriges, "regressions": regressions}
-        if sid == u13:
-            k["presents_ajouts"] = {"D1": [], "D2": [], "D3": ["A01"]}
+        if sid != u11:
+            k["presents_ajouts"] = {"D1": [], "D2": [], "D3": ["A01"] if sid == u13 else []}
         assert lance(c11, "figer", 11, ecrit_comptes(11, sid, 1, **k)) == 0
     assert lance(c11, "lecture", 11, "--rejouer") == 3 and "comptes sont figés" in capsys.readouterr().out
     assert lance(c11, "decision", 11) == 0
