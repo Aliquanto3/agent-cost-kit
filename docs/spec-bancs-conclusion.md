@@ -1,6 +1,6 @@
 ---
 title: "Bancs de conclusion : A1 contre R0, relecteur 5.6, consigne du relecteur, stories hors échantillon"
-status: phases 7 (2026-12-30) et 8 (2026-12-31) jouées, phase 10 non lancée, phase 9 en attente d'accord
+status: phases 7 (2026-12-30) et 8 (2026-12-31) jouées, phase 10 non lancée, phases 9 et 11 en attente d'accord
 date: 2026-12-30
 prerequis: phases 2 à 6 et R-AGY closes (docs/banc-multi-harnais.md)
 ---
@@ -152,6 +152,37 @@ Texte ajouté, figé :
 Le dernier cas ferme la question exprès : un troisième banc coûterait plus que l'économie attendue, environ 0,8 $ par story.
 
 **Limite.** Les deux specs ont été écrites après le code : `usine-6-13` déclare dans ses reports une partie de f09, `frugal-9-4` décrit ses fichiers. Elles aident également toutes les configurations.
+
+## Phase 11 — Sonnet relecteur, sur d'autres stories (ajoutée le 2026-12-31)
+
+**Question.** La phase 8 donne Sonnet à égalité avec Opus (11 contre 11), à un point du seuil, sur deux stories. Le résultat tient-il sur des stories différentes ? Anaël a choisi le 2026-12-31 de garder Opus par défaut et de vérifier. **Protocole et règle figés avant tout essai ; pilote pas encore écrit.**
+
+**Matière.** `usine-6-11` (doublons), `usine-6-13` (observabilité) et `frugal-9-4` (installation de modèles), 3 départs par story. Chaque départ est un développement neuf (`dev-story`, Sonnet medium) suivi d'un second avis Haiku, comme en P6. Les livrés du corpus ne servent pas de départ : ils sont déjà relus, et ce qu'il y reste échappe à tous les relecteurs.
+
+**Bras.** `M` (Opus medium) et `S` (Sonnet medium) relisent les 9 mêmes départs, avec le même avis : 18 relectures, 1 à 3 passes. Ordre tiré au sort. Garde-fous de la phase 8, dont un rejeu sur accord nommé seulement.
+
+**Lecture.** Un lecteur Opus par story, en aveugle, score C de la phase 8. Aucune grille n'existe pour ces stories : le lecteur établit la liste et les gravités sur les trois départs, puis elle est figée (sha256) **avant** qu'il reçoive les correctifs.
+
+| Poste | Base mesurée | Attendu |
+|---|---|---:|
+| 9 développements et avis | 0,82 $ (P6) | 7,40 $ |
+| 9 relectures `M` | 1,47 $ (P8) | 13,30 $ |
+| 9 relectures `S` | 0,78 $ (P8) | 7,00 $ |
+| **Essais** | plafond **36 $** | **27,70 $** |
+| Lecture, liste comprise | 2,87 à 3,42 $ par story (P8), sans la liste | 10 à 14 $ |
+
+**Règle, sur les 9 paires nouvelles.** Sonnet medium devient le relecteur par défaut si les quatre conditions tiennent :
+
+1. C(S) ≥ C(M) - 2 au total ;
+2. C(S) ≥ C(M) - 2 sur chaque story ;
+3. pas plus de défauts high laissés ou introduits par `S` que par `M` ;
+4. coût de `S` ≤ 80 % de celui de `M` au cumul.
+
+Sinon Opus reste, et la question est close jusqu'à un nouveau modèle. Même retenu, Sonnet ne relit pas les stories à risque ou transverses, qui restent à Opus.
+
+**Ce que ce banc peut dire.** En phase 8, l'écart `S` - `M` varie d'environ 1,5 point d'une paire à l'autre. Par une approximation normale, la condition 1 seule accepte environ 7 fois sur 10 un Sonnet qui vaut Opus, et moins d'une fois sur 10 un Sonnet qui corrige un défaut de moins par story. Un refus ne prouvera donc pas que Sonnet est moins bon.
+
+**Rentabilité.** Le gain mesuré est de 0,69 $ par story : environ 40 $ de banc se remboursent après une soixantaine de stories relues par Sonnet.
 
 ## Hors banc
 
