@@ -2,7 +2,7 @@
 title: "Banc Neon : agy dans lancer_role.py, Neon développeur (M7) et second relecteur (M8)"
 status: draft
 date: 2026-12-24
-source: "Demande d'Anaël du 2026-12-24 (abonnement Antigravity relevé). Reprend les stories 5.2 et 5.3 de docs/spec-sonde-antigravity-cli.md (branche wip/tour-2026-12-21)"
+source: "Demande d'Anaël du 2026-12-24 (abonnement Antigravity relevé). Reprend les stories 5.2 et 5.3 de docs/spec-sonde-antigravity-cli.md"
 ---
 
 # Banc Neon

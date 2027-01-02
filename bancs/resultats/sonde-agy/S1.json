@@ -1,0 +1,16 @@
+{
+  "sonde": "S1",
+  "debut": "2026-12-21T11:55:38+01:00",
+  "agy": "1.6.1",
+  "commandes": {
+    "agy --version": {"code": 0, "sortie": "1.6.1"},
+    "agy login --status": {"code": 0, "sortie": "Signed in (Google OAuth), connexion partagée avec l'application"},
+    "agy models": {"code": 0, "fichier": "S1-models.txt", "nombre": 23}
+  },
+  "neon": ["gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh"],
+  "carbon": ["gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high"],
+  "autres": ["gemini-helium-{low..xhigh}", "gemini-4-hydrogen-{low..xhigh}", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "claude-opus-5-5-{low,medium,high}", "claude-sonnet-5-5-{low,medium,high}"],
+  "flash": false,
+  "resultat": "réussie",
+  "notes": "agy models écrit « Fetching available models... » sur stderr. Mise à jour automatique (AGY_CLI_DISABLE_AUTO_UPDATE) non essayée : réglage permanent et non documenté, en attente de l'accord d'Anaël."
+}
