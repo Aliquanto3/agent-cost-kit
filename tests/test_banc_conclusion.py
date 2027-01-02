@@ -1037,7 +1037,7 @@ def test_p11_prep_ne_clone_que_les_departs_et_commandes_de_lecture_seule(c11, ca
     assert c11["claude"]() == [] and git(["rev-parse", "HEAD"], bp.KIT) == avant  # ni rôle lancé, ni commit dans le kit
 
 
-def test_p11_depart_puis_deux_relectures_au_meme_commit(c11):
+def test_p11_depart_puis_deux_relectures_au_meme_commit(c11, monkeypatch):
     assert run(c11, 11, D1) == 0
     d = res(11, D1)
     assert d["incidents"] == [] and set(d["couts"]) == {"dev", "avis"} and d["head_apres"] == d["sha_dev"]
@@ -1045,13 +1045,16 @@ def test_p11_depart_puis_deux_relectures_au_meme_commit(c11):
     appels = c11["claude"]()
     assert [(a["role"], option(a, "--model"), option(a, "--effort"), option(a, "--max-budget-usd")) for a in appels] == [
         ("dev-story", "sonnet", "medium", "3.0"), ("second-avis", "haiku", "medium", "0.3")]
-    for ident in (M11, S11):
+    for ident, heure in ((M11, "12:00:00"), (S11, "12:00:01")):
+        # Dans la même seconde, les deux faux correctifs donneraient le même commit, donc le même sha.
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"2027-01-01T{heure}+0000")
         assert run(c11, 11, ident) == 0
         r = res(11, ident)
         assert r["incidents"] == [] and r["sha_dev"] == d["sha_dev"] and r["passes"] == 1
         assert git(["merge-base", "story", d["sha_dev"]], clone(c11, 11, ident)) == d["sha_dev"]
         assert git(["rev-parse", "HEAD~1"], clone(c11, 11, ident)) == d["sha_dev"]
         assert not lisible(c11["plans"][11]["stories"]["usine-6-11"]["tete"], clone(c11, 11, ident))
+    assert res(11, M11)["head_apres"] != res(11, S11)["head_apres"]
     assert not lisible(res(11, M11)["head_apres"], clone(c11, 11, S11))  # rien de l'autre bras
     m, s = c11["claude"]()[2:]
     textes = [neutre(a["consigne"], (clone(c11, 11, i).as_posix(), "<clone>")) for a, i in ((m, M11), (s, S11))]
