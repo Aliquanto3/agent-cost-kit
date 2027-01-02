@@ -457,7 +457,7 @@ Protocole : `docs/spec-bancs-conclusion.md`. Quatre réglages du relecteur repar
 
 - **Effort `medium` confirmé** : `high` corrige autant (11 contre 11) pour 24 % de plus.
 - **Avis de Helium en plus de Haiku : écarté** (7 contre 11), piste close.
-- **Sonnet medium retenu sur ce banc** : même score qu'Opus medium (11), pour 57 % du coût sur `usine-6-12` et 49 % sur `frugal-9-3`. La marge n'est que d'un point : voir « Sensibilité ». Le relecteur par défaut du kit reste Opus tant qu'Anaël n'a pas tranché.
+- **Sonnet medium retenu sur ce banc** : même score qu'Opus medium (11), pour 57 % du coût sur `usine-6-12` et 49 % sur `frugal-9-3`. La marge n'est que d'un point : voir « Sensibilité ». Anaël a gardé Opus et demandé une vérification ; la phase 11 l'a confirmé.
 - Témoin : Opus medium 11, relecture de la phase 6 au même réglage 9. L'écart (2) reste sous la limite de 3 qui aurait annulé le banc.
 
 ### Score C par essai, comptes figés en aveugle
@@ -476,7 +476,7 @@ Une seule régression medium+ sur les 30 correctifs, chez `S` (`frugal-9-3` e2) 
 
 - `S` doit atteindre 10. Avec un point de moins il passe encore, avec deux il échoue.
 - D'un essai à l'autre, à réglage égal, le score va de 0 à 4. Un écart d'un ou deux points entre deux bras ne prouve rien : le banc dit que Sonnet n'est pas visiblement moins bon ici, pas qu'il vaut Opus.
-- Une mesure antérieure va dans l'autre sens : sur 10 stories, en contre-revue avec les modèles 5.5, Sonnet manquait la plupart des défauts qu'Opus trouvait (`docs/mesures.md`). Modèles, stories et méthode diffèrent. La question n'est donc pas close.
+- Une mesure antérieure va dans l'autre sens : sur 10 stories, en contre-revue avec les modèles 5.5, Sonnet manquait la plupart des défauts qu'Opus trouvait (`docs/mesures.md`). Modèles, stories et méthode diffèrent. La phase 11 a repris la question sur d'autres stories.
 - `modeles_par_tache` (U10a), gravité discutée en phase 7 : la passer en low retire un point à `M` et à `S`, sans changer le verdict.
 
 ### Écarts, coût et limites
@@ -486,3 +486,45 @@ Une seule régression medium+ sur les 30 correctifs, chez `S` (`frugal-9-3` e2) 
 - **Lecture : 6,29 $** en équivalent API (2,87 et 3,42 $), borne basse calculée sur les transcriptions. Isolement des deux lecteurs contrôlé.
 - Deux stories, trois essais, un seul lecteur par story. Fichiers Markdown exclus des correctifs lus.
 - Pièces : `_hors-depot/banc-0.34.0-p8/lecture/` (comptes, preuves, consigne, sondes, empreintes).
+
+## Phase 11 — Sonnet relecteur, sur d'autres stories, 2027-01-01 et 02
+
+Protocole et règle : `docs/spec-bancs-conclusion.md`, figés avant les essais. Neuf développements neufs (Sonnet medium, puis second avis Haiku) sur trois stories absentes de la phase 8, chacun relu par Opus medium (`M`) et par Sonnet medium (`S`). Un lecteur Opus par story, en aveugle : liste des défauts figée sur les départs, puis jugement des correctifs. Niveau `indicatif`.
+
+### Décision
+
+**Opus medium reste le relecteur par défaut. Question close jusqu'à un nouveau modèle.**
+
+| Condition pour passer à Sonnet | Mesure | Tenue |
+|---|---|---|
+| C(S) ≥ C(M) - 2 au total | 5 contre 6 | oui |
+| C(S) ≥ C(M) - 2 sur chaque story | 0 et 0 ; 3 et 3 ; 2 et 3 (`S` et `M`) | oui |
+| Pas plus de défauts high laissés ou introduits | 1 contre 0 | **non** |
+| Coût de `S` ≤ 80 % de `M` | 6,11 $ contre 12,40 $, soit 49 % | oui |
+
+Le défaut high, `frugal-9-4` N01 : ouvrir la Base documentaire pendant une installation de modèle casse tout l'écran (`ReferenceError`). Opus le corrige et ajoute un test ; Sonnet, sur le même départ et avec le même avis, ne touche pas au fichier fautif. Verdict du lecteur relu dans le code par l'orchestrateur avant de lever l'anonymat.
+
+### Comptes, figés en aveugle
+
+| Story | Medium+ au départ (D1, D2, D3) | Corrigés par `M` | Corrigés par `S` | Coût `M` | Coût `S` |
+|---|---|---:|---:|---:|---:|
+| `usine-6-11` | 0, 0, 0 | 0 | 0 | 2,68 $ | 1,32 $ |
+| `usine-6-13` | 1, 1, 1 (le même défaut) | 3 | 3 | 4,40 $ | 2,02 $ |
+| `frugal-9-4` | 1 high, 1 medium, 1 medium | 3 | 2 | 5,32 $ | 2,77 $ |
+| **Total** | **6** | **6** | **5** | **12,40 $** | **6,11 $** |
+
+Aucune régression, quelle que soit la gravité, dans les 18 correctifs. Défauts low corrigés, hors règle : 12 par `M`, 8 par `S`.
+
+### Ce que ce résultat vaut
+
+- **Il tient à un seul défaut.** Les départs étaient presque propres : 6 défauts medium+ sur 9 développements, dont trois fois le même. Le banc départage mal, et il ne prouve pas que Sonnet est moins bon en moyenne.
+- La règle avait mis les défauts high à part, avant les essais : c'est sur eux qu'on paie Opus. Un défaut high manqué sur un écran cassé justifie de garder 0,70 $ de plus par relecture.
+- Phases 8 et 11 réunies, 15 paires : 17 pour Opus, 16 pour Sonnet, pour environ la moitié du coût. Sonnet reste un choix défendable pour une story mécanique, ce que le kit dit déjà.
+
+### Écarts, coût et limites
+
+- **Essais : 29,56 $** comptés sur 36 : 26,30 $ pour les 27 essais retenus, 3,26 $ pour trois essais écartés. **Lecture : 8,37 $** en équivalent API, borne basse calculée sur les transcriptions. Isolement des trois lecteurs contrôlé.
+- **Trois essais rejoués, chacun avec accord nommé**, tous du bras `M` : `frugal-9-4/e3` et `usine-6-13/e2` sur fausse alerte d'isolement (`cd ..` depuis un sous-dossier, donc retour dans son propre clone ; aucune lecture interdite), `usine-6-11/e2` coupé par un redémarrage du PC. Les correctifs écartés n'ont pas été lus. Rejeux joués en dernier, hors de l'ordre tiré au sort.
+- À corriger avant un prochain banc : le contrôle d'isolement ne suit pas le dossier courant d'une commande à l'autre.
+- Un seul lecteur par story, Opus, qui juge aussi des correctifs d'Opus sans savoir lesquels. Fichiers Markdown exclus des correctifs lus. SDK `langfuse` absent : l'envoi réel n'a pas été exécuté sur `usine-6-13`. Suites complètes non lancées par les lecteurs.
+- Pièces : `_hors-depot/banc-0.34.0-p11/lecture/` (listes, comptes, preuves, empreintes).

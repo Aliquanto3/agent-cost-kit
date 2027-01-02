@@ -1,6 +1,6 @@
 ---
 title: "Bancs de conclusion : A1 contre R0, relecteur 5.6, consigne du relecteur, stories hors échantillon"
-status: phases 7 (2026-12-30) et 8 (2026-12-31) jouées, phase 10 non lancée, phase 11 accordée le 2026-12-31 (36 $ d'essais au plus, lecture en plus) et pas encore jouée, phase 9 en attente d'accord
+status: phases 7 (2026-12-30), 8 (2026-12-31) et 11 (2027-01-02) jouées, phase 10 non lancée, phase 9 en attente d'accord
 date: 2026-12-30
 prerequis: phases 2 à 6 et R-AGY closes (docs/banc-multi-harnais.md)
 ---
@@ -182,6 +182,8 @@ Sinon Opus reste, et la question est close jusqu'à un nouveau modèle. Même re
 
 **Ce que ce banc peut dire.** En phase 8, l'écart `S` - `M` varie d'environ 1,5 point d'une paire à l'autre. Par une approximation normale, la condition 1 seule accepte environ 7 fois sur 10 un Sonnet qui vaut Opus, et moins d'une fois sur 10 un Sonnet qui corrige un défaut de moins par story. Un refus ne prouvera donc pas que Sonnet est moins bon.
 
+**Résultat (2027-01-02).** C : `M` 6, `S` 5. Conditions 1, 2 et 4 tenues (coût de `S` : 49 % de `M`), condition 3 non : `S` laisse un défaut high que `M` corrige sur le même départ. **Opus reste le relecteur par défaut, question close jusqu'à un nouveau modèle.** Détail : `docs/banc-multi-harnais.md`, « Phase 11 ».
+
 **Rentabilité.** Le gain mesuré est de 0,69 $ par story : environ 40 $ de banc se remboursent après une soixantaine de stories relues par Sonnet.
 
 ## Hors banc
@@ -251,7 +253,7 @@ Pilote : `bancs/phase2-0.34.0/banc_conclusion.py` ; tests : `tests/test_banc_con
 
 **Fichiers d'autres phases touchés**, par paramètre optionnel ou valeur par défaut : `banc_p6.etapes_depart` (première partie de `joue`, extraite) et `controle_isolement` (`config`), `banc_p5.ecrit_aveugle` (`largeur`), `banc_p4.passes_opus` (`claude`, `plafond`, `consigne_passe`), `banc_p5.ecrit_aveugle` (`nom_correspondance`), `banc_p6.reserve_juge` (plan sans juge), `banc_r_agy.dossier_clone` et `lectures_interdites` (configuration inconnue).
 
-**À faire avant de payer** : libérer du disque (seuil de 25 Go), réinstaller les agents Vibe et valider les fiches f01, f03, f09, f10 et f13 (phase 9), rendre la décision de la phase 7 (phase 10).
+**À faire avant de payer** : libérer du disque (seuil de 25 Go), réinstaller les agents Vibe et valider les fiches f01, f03, f09, f10 et f13, et corriger la fausse alerte d'isolement vue en phase 11 (phase 9), rendre la décision de la phase 7 (phase 10).
 
 ## Revue
 
