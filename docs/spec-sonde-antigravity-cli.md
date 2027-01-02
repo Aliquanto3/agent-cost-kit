@@ -1,11 +1,13 @@
 ---
 title: "Lot sonde Antigravity CLI (à numéroter) — rouvrir M4 et M5"
-status: draft
+status: dépassée (2026-12-24), remplacée par docs/spec-banc-neon.md
 date: 2026-12-21
 source: "Étude docs/etudes/gemini-cli-2026-12-21.md ; demande d'Anaël du 2026-12-21 (préparer le lot de la sonde)"
 ---
 
 # Lot sonde Antigravity CLI — rouvrir M4 et M5
+
+> **Repris dans `master` le 2027-01-02**, tel que joué. Seule S1 a été consignée ici. La suite (sondes, constructeur `agy`, mesure des sessions) a été reprise par `docs/spec-banc-neon.md`.
 
 **Pourquoi.** La sonde P0.3 du banc 0.34.0 a échoué le 2026-12-21. Seule l'application de bureau Antigravity est installée, et aucune commande sans interaction n'a été trouvée. M4 et M5 ont donc été fermées en chaîne. Antigravity CLI (`agy`) est le successeur de Gemini CLI pour les comptes AI Pro depuis le 18 juin 2026. Il a un mode sans interaction documenté (`--input-format stream-json`, sortie JSON, règles d'outils) et utilise le quota AI Pro, Neon et Carbon compris. Ce lot vérifie la doc sur le poste, puis branche `agy` dans `lancer_role.py`.
 

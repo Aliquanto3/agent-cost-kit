@@ -1,11 +1,13 @@
 ---
 title: "Résultats des pistes libres Antigravity (Pistes 1, 2 et 3 : consigne relecteur, second avis léger, effort Neon et Carbon)"
-status: review
+status: joué (2026-12-25), repris dans master le 2027-01-02
 date: 2026-12-25
 branche: feat/banc-agy-pistes
 ---
 
 # Banc pistes libres Antigravity — Résultats (2026-12-24 / 2026-12-25)
+
+> **Repris dans `master` le 2027-01-02**, tel que joué. Depuis : la piste 4 (`R-AGY`) a été jouée, voir `docs/spec-banc-r-agy.md` ; sous Claude Code, l'avis de Helium n'a rien apporté dans la chaîne (`docs/banc-multi-harnais.md`, phases 4, 5 et 8) ; la consigne B reste à confirmer, et la phase 9 prévoit d'essayer une consigne voisine sur Opus et Vibe (`docs/spec-bancs-conclusion.md`). Aucun agent du kit n'a changé sur la foi de ce document.
 
 Travail isolé sur la branche `feat/banc-agy-pistes` (worktree `agent-cost-kit-wt-agy`, racine hors dépôt `_hors-depot/banc-agy-pistes`), strictement disjoint de la session Claude Code (`feat/banc-neon`). Protocole figé dans [spec-banc-agy-pistes.md](spec-banc-agy-pistes.md) ; journal complet des **93 essais retenus** (91,14 \$ eq. API + 0,10 \$ veille) dans [journal.csv](../bancs/resultats/agy-pistes/journal.csv).
 

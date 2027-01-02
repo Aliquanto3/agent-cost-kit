@@ -19,7 +19,7 @@ Demandé par Anaël le 2026-12-25, qui a ensuite demandé de l'enchaîner après
 
 | Fait | Source |
 |---|---|
-| Second avis isolé : Helium medium 10 fiches sur 27, Haiku 1 sur 27, aucun faux constat medium+ ; 0,191 $ contre 0,029 $ l'avis | `docs/banc-agy-pistes.md` (branche `feat/banc-agy-pistes`) |
+| Second avis isolé : Helium medium 10 fiches sur 27, Haiku 1 sur 27, aucun faux constat medium+ ; 0,191 $ contre 0,029 $ l'avis | `docs/banc-agy-pistes.md` |
 | Hydrogen medium : 7 sur 27, un faux constat medium+, 0,295 $ ; Helium et Hydrogen low : 1 et 0 sur 27 | idem |
 | Prix par million de jetons (entrée, sortie, lecture du cache) : Helium 1,50 / 7,50 / 0,075 $ ; Neon 3 / 15 / 0,15 $ ; Sonnet 5.6 2 / 10 / 0,10 $ | `tarifs.json` du kit |
 | R0 : 2,62 $ sur `usine-6-12` (dont Sonnet 0,69 $) et 3,81 $ sur `frugal-9-3` (dont Sonnet 1,26 $) | `docs/banc-multi-harnais.md` |

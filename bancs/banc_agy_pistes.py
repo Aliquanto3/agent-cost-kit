@@ -1,8 +1,8 @@
-"""Pilote isole des pistes libres Antigravity (branche feat/banc-agy-pistes).
+"""Pilote isole des pistes libres Antigravity (joué les 24 et 25 décembre 2026).
 
 Ne touche a aucun dossier ni fichier de la session Claude Code :
-- racine hors-depot dediee : C:/Users/Anael/Documents/GitHub/_hors-depot/banc-agy-pistes
-- resultats sur cette branche : bancs/resultats/agy-pistes/
+- racine hors-depot dediee : ../_hors-depot/banc-agy-pistes, ou BANC_AGY_RACINE
+- resultats : bancs/resultats/agy-pistes/
 
 Commandes :
   prep [--stories id1,id2] [--sans-sync]
@@ -14,11 +14,8 @@ Commandes :
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
-import posixpath
-import re
 import shutil
 import subprocess
 import sys
@@ -34,7 +31,7 @@ sys.path.insert(0, str(KIT / "scripts"))
 import lancer_role as lr  # noqa: E402
 import mesurer_couts as mc  # noqa: E402
 
-RACINE_DEFAUT = Path(r"C:\Users\Anael\Documents\GitHub\_hors-depot\banc-agy-pistes")
+RACINE_DEFAUT = KIT.parent / "_hors-depot" / "banc-agy-pistes"
 CORPUS_PATH = KIT / "bancs" / "corpus.json"
 CONSIGNE_CR_A = KIT / "bancs" / "consigne-contre-revue.md"
 AGENT_SA_CLAUDE = KIT / "agents" / "second-avis.md"

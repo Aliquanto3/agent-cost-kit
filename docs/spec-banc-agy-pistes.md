@@ -1,6 +1,6 @@
 ---
 title: "Banc pistes libres Antigravity — consigne relecteur, second avis léger, effort Neon/Carbon, référence tout-Antigravity"
-status: in_progress
+status: joué (2026-12-25), résultats dans docs/banc-agy-pistes.md
 date: 2026-12-24
 branche: feat/banc-agy-pistes
 ---
@@ -13,7 +13,7 @@ Travail isolé sur la branche `feat/banc-agy-pistes` (worktree `agent-cost-kit-w
 
 ## Relevé d'environnement (2026-12-24)
 
-- `agy` : **1.6.4** (`C:\Users\Anael\AppData\Local\agy\bin\agy.exe`)
+- `agy` : **1.6.4** (`%LOCALAPPDATA%\agy\bin\agy.exe`)
 - `claude` : **2.1.357 (Claude Code)**
 - Quota relevé avant les essais (`agy usage --json`) : Gemini Models 95,3 % hebdo / 98,0 % 5 h ; Claude and GPT models 100 % hebdo / 100 % 5 h (`agy` sert Claude Opus 5.5 et Sonnet 5.5, pas 5.6).
 - En concurrence avec les 18 contre-revues de Claude Code, la part de quota Gemini de chaque essai est consignée comme `non isolable` (seul le coût en équivalent API mesuré par `mesurer_couts.py` fait foi). Arrêt automatique si une fenêtre Gemini tombe à 15 % ou moins (marge au-dessus du seuil de 10 % de Claude Code).
