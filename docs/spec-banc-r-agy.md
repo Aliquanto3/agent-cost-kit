@@ -261,6 +261,8 @@ Le juge DeepSeek reste inconstant sur `f12` (jugé `ABSENT` 3/3 en `R-AGY`, `PRE
 
 ### Verdicts Étape 2 et conclusion (niveau `indicatif`)
 
+> **Corrigé le 2026-12-30 (phase 7)** : relu avec la même grille que `R0`, `A1` laisse 15 défauts medium+ contre 8. « Au moins au niveau de `R0` » ne tient pas ; `A1` face à `R-AGY` n'a pas été relu.
+
 1. **`A1` (Helium dev + Helium avis + Opus relecteur, script Python) est la meilleure configuration hybride** :
    - **Gagne nettement en qualité contre `R-AGY`** (`Q = 6` vs `13`, soit `-7` cumulé, seuil `≤ -3`) et devance même `R0` (`6` vs `11`), avec **3/3** sur `f04`, `/v1`, protection proxy, anti-fuite de clé et `aria-live`.
    - **Surcoût face à `R-AGY`** : `A1` coûte plus cher que `R-AGY` (**+46 %** sur `usine-6-12` : 2,42 \$ vs 1,66 \$ ; **+26 %** sur `frugal-9-3` : 2,59 \$ vs 2,06 \$). Ce surcoût est **accepté par Anaël (2026-12-29)** au vu du gain qualité (`A1` retenu par défaut avec `reviewer_harnais: "auto"`).

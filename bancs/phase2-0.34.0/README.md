@@ -185,3 +185,37 @@ uv run --no-project python bancs/phase2-0.34.0/banc_p2.py prep bancs/phase2-0.34
 ```
 
 Un dossier de sortie par appel (`out/<essai>/dev`, `avis`, `opus-1` à `opus-3`). `lecture` écrit `lecture/livres-aveugles.md` et `lecture/correspondance.json` (à n'ouvrir qu'après les comptes).
+
+## Phases 7 à 10 (bancs de conclusion)
+
+Protocoles et règles : `docs/spec-bancs-conclusion.md`. Un seul pilote, `banc_conclusion.py`, racines `BANC_P7_RACINE` à `BANC_P11_RACINE` (défaut `../_hors-depot/banc-0.34.0-p7` à `-p11`). Plafonds : 0, 50, 22, 58 et 36 $. Aucun essai payant sans le feu vert d'Anaël.
+
+```
+uv run --no-project python bancs/phase2-0.34.0/banc_conclusion.py verifier --phase 8
+... prep --phase 8                                              # phase 10 : --configs R0-S,A1 (R0 toujours joué)
+... run --phase 8 --accord 42 --only P8/M/usine-6-12/e1         # PAYANT : un essai seul, à contrôler
+... run --phase 8 --accord 42                                   # le reste, un essai à la fois
+... lecture --phase 8                                           # un paquet et une grille par story
+... figer --phase 8 <racine>/lecture/comptes-usine-6-12-1.json  # un fichier par story et par lecteur
+... decision --phase 8
+```
+
+Un incident arrête la série (code 3) ; l'essai n'est rejoué qu'avec `--only <id> --rejouer`. Le venv est créé au début de l'essai et supprimé à la fin. N'ouvrir `lecture/correspondance-<story>.json` qu'après `decision`.
+
+### Format des comptes
+
+Un JSON par story et par lecteur, sous `lecture/`. Chaque table a une entrée par nom du paquet, liste vide comprise. `gravites` (high, medium ou low) reprend la grille pour les défauts connus ; un défaut ajouté prend un nouveau numéro.
+
+| Phase | Lecteurs | Exemple |
+|---|---|---|
+| 7 et 10 | `1`, `2` (jusqu'à 4 en phase 10 si la phase 7 le demande), puis `"arbitrage"` | `{"phase": 7, "story": "usine-6-12", "lecteur": 1, "gravites": {"U01": "medium", "N03": "low"}, "presents": {"L01": ["U01"], "L02": []}}` |
+| 8 | `1` | `{"phase": 8, "story": "usine-6-12", "lecteur": 1, "gravites": {"U01": "medium"}, "corriges": {"C01": ["U01"]}, "regressions": {"C01": []}}` |
+| 11, liste (avant `lecture`) | aucun champ `lecteur` | `{"phase": 11, "story": "usine-6-11", "gravites": {"U01": "high"}, "titres": {"U01": "..."}, "presents": {"D1": ["U01"], "D2": [], "D3": []}}` |
+| 11, comptes | `1` | `{"phase": 11, "story": "usine-6-11", "lecteur": 1, "gravites": {"U01": "high", "N01": "high"}, "corriges": {"C01": ["N01"]}, "regressions": {"C01": []}, "presents_ajouts": {"D1": ["N01"], "D2": [], "D3": []}}` |
+| 9 | `1` | `{"phase": 9, "story": "usine-6-11", "lecteur": 1, "vues": {"V01": ["f01"]}, "faux": {"V01": 0}}` |
+
+Phase 11 : `liste --phase 11`, `figer` la liste de chaque story, puis `lecture`, `figer` les comptes et `decision`. `gravites` des comptes reprend toute la liste ; `presents_ajouts` (départs où se trouvait chaque défaut ajouté) est obligatoire dès qu'il y a un ajout, avec des listes vides s'il n'était dans aucun départ. Une fois la liste figée, un défaut qu'on y a oublié pour un départ s'ajoute sous un nouveau numéro.
+
+`presents` : défauts qui restent dans le livré. `corriges`, `regressions` : ce que le correctif répare ou casse. `vues` : fiches relevées par un constat étiqueté ; `faux` : nombre de constats medium ou plus qui sont faux. L'arbitrage se fige après les lecteurs et ne change que leurs désaccords.
+
+Phases 7, 8 et 10 : `desaccords`, facultatif, donne la gravité que le lecteur aurait choisie, par exemple `"desaccords": {"U01": "low"}`. Il n'entre dans aucun compte ; `decision` l'affiche pour la sensibilité.

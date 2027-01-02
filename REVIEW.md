@@ -41,3 +41,4 @@ Points que le relecteur (humain ou agent) vérifie à chaque story d'agent-cost-
 
 - Zéro mock de modules internes : on les exécute. Ne doubler que le système de fichiers hors du dépôt, l'horloge, `$.process.run` et les API de Claude Code.
 - Fichiers : `tmp_path` réel. Valeurs attendues écrites en dur, pas recalculées par la formule du code.
+- Banc à plusieurs bras : le modèle et l'effort servis se vérifient dans la transcription, jamais dans la commande seule.

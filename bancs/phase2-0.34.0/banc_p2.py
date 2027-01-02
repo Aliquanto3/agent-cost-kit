@@ -163,7 +163,10 @@ def ecrit_json(p, d) -> None:
     p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(d, ensure_ascii=False, indent=1))
+        f.flush()
+        os.fsync(f.fileno())  # poste éteint juste après : un coût payé ne devient pas un fichier vide
     os.replace(tmp, p)
 
 

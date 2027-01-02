@@ -33,6 +33,8 @@ if "--version" in sys.argv:
     print("9.9.9 (faux)")
     sys.exit(0)
 etat = Path(os.environ["FAUX_P3_ETAT"])
+if etat.resolve().parent not in Path.cwd().resolve().parents:
+    sys.exit("faux harnais lancé hors du dossier de test : rien n'est écrit")
 r = json.loads((etat / "p6.json").read_text(encoding="utf-8"))
 def arg(nom):
     return sys.argv[sys.argv.index(nom) + 1]

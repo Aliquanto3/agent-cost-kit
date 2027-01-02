@@ -79,6 +79,10 @@ CLONES_CFG = {
     "A2": "clones-a2",
     "A3": "clones-a3",
     "A4": "clones-a4",
+    # phase 10 (banc_conclusion.py) : un seul dossier
+    "R0-P10": "clones",
+    "R0-S": "clones",
+    "A1-P10": "clones",
 }
 ENTREE_AVIS = "entree-avis"
 DOSSIERS = (

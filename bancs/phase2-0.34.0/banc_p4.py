@@ -185,24 +185,29 @@ def joue_m9(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int,
 
 def passes_opus(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: int, depense: float,
                 appeles: list[str], exclus: list[str], constats: str, points: str | None = None,
-                reserve: float = 0.0, isolement=None) -> list[str]:
+                reserve: float = 0.0, isolement=None, claude: tuple[str, list[str]] | None = None,
+                plafond: float | None = None, consigne_passe=None) -> list[str]:
     """Les passes d'Opus depuis `sha_dev`, `depense` étant celle de l'essai avant elles. `reserve` : montant à garder
-    sous le plafond ; `isolement(role, aboutis)` : contrôle des accès d'une passe (défaut : celui de M9)."""
+    sous le plafond ; `isolement(role, aboutis)` : contrôle des accès d'une passe (défaut : celui de M9).
+    Pour banc_conclusion.py : `claude`, (rôle, options) de l'appel (défaut : Opus medium), son `plafond` en $, et
+    `consigne_passe(passe, depuis)` à la place de `consigne_opus`."""
+    cher = p3.MAX_OPUS_USD if plafond is None else plafond
     out, clone = rac / "out" / e["id"].replace("/", "__"), p3.dossier_clone(rac, e)
     total, avant, depuis = plan["plafonds"]["total"], sha_dev, sha_dev
     for passe in range(1, PASSES_MAX + 1):
         # l'essai en cours n'a pas de resultat.json : engage() ne le compte pas
-        prevu = p3.engage(rac, plan) + depense + p3.MAX_OPUS_USD + reserve
+        prevu = p3.engage(rac, plan) + depense + cher + reserve
         if prevu > total:
             res["incidents"].append(f"{e['config']} : plafond : passe {passe} d'Opus non lancée ({prevu:.2f} $ avec "
                                     f"elle, plafond {total:.0f} $)")
             break
-        consigne = consigne_opus(e, plan, rac, passe, depuis, exclus, constats, points)
+        consigne = (consigne_passe(passe, depuis) if consigne_passe else
+                    consigne_opus(e, plan, rac, passe, depuis, exclus, constats, points))
         # pilote coupé pendant la passe : le coût mesuré des appels finis, et cette passe au plus cher
-        res["cout_reserve_usd"] = round(depense + p3.MAX_OPUS_USD, 4)
+        res["cout_reserve_usd"] = round(depense + cher, 4)
         p3.note_lancement(out, res, None)
         role = f"opus-{passe}"
-        appel, code = p3.appelle_m8(plan, rac, e, role, consigne, delai)
+        appel, code = p3.appelle_m8(plan, rac, e, role, consigne, delai, claude=claude)
         res["code"] = code
         if code in (3, 64):
             res["incidents"].append(f"Opus passe {passe} : non lancé (code {code} : {appel.get('incident')})")
@@ -212,7 +217,7 @@ def passes_opus(e: dict, plan: dict, rac: Path, res: dict, sha_dev: str, delai: 
         cout = bp.cout_appels(out / role) or None
         res["couts"]["opus"].append(cout)
         res["non_mesure"] = bool(res.get("non_mesure")) or cout is None
-        depense += cout if cout is not None else p3.MAX_OPUS_USD
+        depense += cout if cout is not None else cher
         res["cout_reserve_usd"] = round(depense, 4)
         aboutis = p3.controle_opus(e, plan, rac, res, appel, code, role, f"Opus passe {passe}")
         # les racines de P2 et P3 portent la suite de R0 : y lire annule la comparaison
